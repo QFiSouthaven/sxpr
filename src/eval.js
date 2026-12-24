@@ -18,6 +18,7 @@
  * Updated for v0.9: fibers — fiber/resume/yield + evalGen mirror (SPEC.md §v0.9.1)
  * Updated for v0.10: with-output-to-string special form (SPEC.md §v0.10.3)
  * Updated for v0.11: equal?/vectors/handler stack — try-form handler invocation (SPEC.md §v0.11.3)
+ * Updated for v0.16: let*\/letrec scoping forms (SPEC.md §v0.16)
  */
 import { SxprError } from './errors.js';
 import { Sym, Closure, format, Macro, Fiber } from './ast.js';
@@ -53,6 +54,8 @@ const SPECIAL_FORMS = [
   'if',
   'set!',
   'let',
+  'let*',
+  'letrec',
   'cond',
   'when',
   'unless',
@@ -279,6 +282,25 @@ function runLoop(exp, env) {
           }
           expr = expr[expr.length - 1];
           continue;
+        }
+        case 'let*': {
+          // (let* ((x 1) (y (+ x 1))) body…) — v0.16 SEQUENTIAL semantics: the
+          // body lives in evalLetStar (below), following the `case 'do'`/evalDo
+          // and `case 'fiber'`/makeFiber precedent — inline locals (scope/b)
+          // enlarge runLoop's JS frame at every nesting level and let a native
+          // RangeError win over the MAX_DEPTH SxprError on 1001-paren non-tail
+          // nesting (tco.test.js regression). Behavior unchanged: ONE new
+          // scope, inits evaluated sequentially in it, the body's last
+          // expression is the result (returns directly, like evalDo).
+          return evalLetStar(expr, frame);
+        }
+        case 'letrec': {
+          // (letrec ((x 1) (y 2)) body…) — v0.16: same lift as 'let*' — the
+          // locals (bindings/scope) live in evalLetRec (below). Behavior
+          // unchanged: every name gets the placeholder false first, then each
+          // init is evaluated in the new scope and assigned in order (mutual
+          // recursion); the body's last expression is the result.
+          return evalLetRec(expr, frame);
         }
         case 'cond': {
           // (cond (p e…) (p2 e…) (else e…)) — first truthy clause wins; its
@@ -650,6 +672,78 @@ export function evaluate(exp, env) {
 }
 
 /**
+ * v0.16 `let*` (SPEC.md §v0.16.1) — the pinned §v0.16.1 body, lifted out of
+ * runLoop's switch per the `case 'do'`/evalDo precedent so its locals
+ * (scope/b) don't inflate runLoop's JS frame on non-tail nesting (tco.test.js
+ * regression). Returns directly (no TCO), like evalDo: the body's last
+ * expression is the result.
+ */
+function evalLetStar(expr, frame) {
+  // (let* ((x 1) (y (+ x 1))) body…) — v0.16 SEQUENTIAL semantics: ONE new
+  // scope; each init is evaluated in the scope as it stands (seeing the
+  // bindings before it) and defined before the next init runs.
+  if (expr.length < 2) {
+    throw new SxprError('eval', `let* expects at least 2 arguments, got ${expr.length - 1}`);
+  }
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `let* expects a list of bindings, got ${format(expr[1])}`);
+  }
+  const scope = new Environment(frame);
+  for (const b of expr[1]) {
+    if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+      throw new SxprError('eval', `let* binding must be a (symbol expr) pair, got ${format(b)}`);
+    }
+    scope.define(b[0].name, evalOperand(b[1], scope));
+  }
+  if (expr.length === 2) {
+    return false; // empty body — matches let's empty-body behavior
+  }
+  let result = false;
+  for (let i = 2; i < expr.length; i++) {
+    result = evalOperand(expr[i], scope);
+  }
+  return result; // LAST body value
+}
+
+/**
+ * v0.16 `letrec` (SPEC.md §v0.16.2) — the pinned §v0.16.2 body, lifted out of
+ * runLoop's switch per the same precedent (the bindings/scope locals live
+ * here, not in runLoop's frame). Returns directly (no TCO), like evalDo.
+ */
+function evalLetRec(expr, frame) {
+  // (letrec ((x 1) (y 2)) body…) — v0.16: ONE new scope; every name is
+  // first bound to the placeholder false, then each init is evaluated in
+  // the new scope and immediately assigned in order (mutual recursion).
+  if (expr.length < 2) {
+    throw new SxprError('eval', `letrec expects at least 2 arguments, got ${expr.length - 1}`);
+  }
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `letrec expects a list of bindings, got ${format(expr[1])}`);
+  }
+  const bindings = expr[1];
+  for (const b of bindings) {
+    if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+      throw new SxprError('eval', `letrec binding must be a (symbol expr) pair, got ${format(b)}`);
+    }
+  }
+  const scope = new Environment(frame);
+  for (const b of bindings) {
+    scope.define(b[0].name, false); // placeholder — set! finds the name from here on
+  }
+  for (const b of bindings) {
+    scope.bindings.set(b[0].name, evalOperand(b[1], scope)); // assign in place, in order
+  }
+  if (expr.length === 2) {
+    return false; // empty body — matches let's empty-body behavior
+  }
+  let result = false;
+  for (let i = 2; i < expr.length; i++) {
+    result = evalOperand(expr[i], scope);
+  }
+  return result; // LAST body value
+}
+
+/**
  * v0.8 `do` (SPEC §v0.8.3) — the pinned §v0.8.3 body verbatim, lifted out of
  * runLoop's switch so its locals don't inflate runLoop's frame on non-tail
  * nesting (see the `case 'do'` note). Returns directly (no TCO), like
@@ -973,6 +1067,18 @@ function* evalGen(exp, env) {
           }
           expr = expr[expr.length - 1];
           continue;
+        }
+        case 'let*': {
+          // (let* ((x 1) (y (+ x 1))) body…) — v0.16: the generator mirror of
+          // evalLetStar; same validation and sequential-init semantics, every
+          // evalOperand( call site becomes yield* evalOperandGen(. Returns
+          // directly (no TCO), like evalLetStar.
+          return yield* evalLetStarGen(expr, frame);
+        }
+        case 'letrec': {
+          // (letrec ((x 1) (y 2)) body…) — v0.16: the generator mirror of
+          // evalLetRec. Returns directly (no TCO), like evalLetRec.
+          return yield* evalLetRecGen(expr, frame);
         }
         case 'cond': {
           // (cond (p e…) (p2 e…) (else e…)) — first truthy clause wins; its
@@ -1455,6 +1561,72 @@ function* evalDoGen(expr, env) {
     scope = new Environment(root);
     for (const [name, value] of next) scope.define(name, value);
   }
+}
+
+/**
+ * Generator mirror of evalLetStar (SPEC.md §v0.16.1): same validation and
+ * sequential-init semantics; every evalOperand call site becomes
+ * yield* evalOperandGen. Returns directly (no TCO), like evalLetStar.
+ */
+function* evalLetStarGen(expr, env) {
+  // (let* ((x 1) (y (+ x 1))) body…)
+  if (expr.length < 2) {
+    throw new SxprError('eval', `let* expects at least 2 arguments, got ${expr.length - 1}`);
+  }
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `let* expects a list of bindings, got ${format(expr[1])}`);
+  }
+  const scope = new Environment(env);
+  for (const b of expr[1]) {
+    if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+      throw new SxprError('eval', `let* binding must be a (symbol expr) pair, got ${format(b)}`);
+    }
+    scope.define(b[0].name, yield* evalOperandGen(b[1], scope));
+  }
+  if (expr.length === 2) {
+    return false; // empty body — matches let's empty-body behavior
+  }
+  let result = false;
+  for (let i = 2; i < expr.length; i++) {
+    result = yield* evalOperandGen(expr[i], scope);
+  }
+  return result; // LAST body value
+}
+
+/**
+ * Generator mirror of evalLetRec (SPEC.md §v0.16.2): same validation and
+ * placeholder-then-assign semantics; every evalOperand call site becomes
+ * yield* evalOperandGen. Returns directly (no TCO), like evalLetRec.
+ */
+function* evalLetRecGen(expr, env) {
+  // (letrec ((x 1) (y 2)) body…)
+  if (expr.length < 2) {
+    throw new SxprError('eval', `letrec expects at least 2 arguments, got ${expr.length - 1}`);
+  }
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `letrec expects a list of bindings, got ${format(expr[1])}`);
+  }
+  const bindings = expr[1];
+  for (const b of bindings) {
+    if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+      throw new SxprError('eval', `letrec binding must be a (symbol expr) pair, got ${format(b)}`);
+    }
+  }
+  const scope = new Environment(env);
+  for (const b of bindings) {
+    scope.define(b[0].name, false); // placeholder — set! finds the name from here on
+  }
+  for (const b of bindings) {
+    scope.bindings.set(b[0].name, yield* evalOperandGen(b[1], scope)); // assign in place, in order
+  }
+  if (expr.length === 2) {
+    return false; // empty body — matches let's empty-body behavior
+  }
+  let result = false;
+  for (let i = 2; i < expr.length; i++) {
+    result = yield* evalOperandGen(expr[i], scope);
+  }
+  return result; // LAST body value
 }
 
 /**

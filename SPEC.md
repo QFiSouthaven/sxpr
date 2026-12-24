@@ -3595,3 +3595,287 @@ Every value-producing non-`define` form is wrapped in `(display …)` so the §5
 - `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v14 example captures.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `Sym`, `Closure`); `Macro`, `Fiber`, `Watcher`, `HashMap` and `Vector` are consumed by `test/json.test.js` via `../src/ast.js` directly (the §v0.11 `Vector` / §v0.12 `test/typeof.test.js` / §v0.14 `test/predicates.test.js` direct-import precedent) — no barrel change.
+
+## v0.16 — let*/letrec scoping forms and hash library completion
+
+**Scope.** v0.16 adds exactly two feature groups — **two new scoping forms** (`let*` and `letrec`, added to `src/eval.js`'s `SPECIAL_FORMS` array and to the `evalGen` generator mirror — the first change to `src/eval.js` since v0.11) and **hash library completion** (six new builtins `hash-keys` / `hash-values` / `hash-remove!` / `hash-update!` / `hash-clear!` / `hash-copy` beside §v0.10's six) — and nothing else. §1–§7 and §v0.2–§v0.15 remain in force verbatim; this section extends §3.9 (special forms: 25 → 27 entries) and §3.10 (builtin table: 118 → 124 entries) and nothing else: no new value class, no new `format` case, no new error phase (every v0.16 form error uses the existing `'eval'` phase; every v0.16 builtin error uses the existing `'builtin'` phase), no new guard constant (both forms are pure scope manipulation; all six builtins are pure JS `Map` operations), and `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.15.
+
+**Files touched by v0.16** (every other path in the tree stays byte-identical to v0.15):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — `SPECIAL_FORMS` gains `'let*'` and `'letrec'` (inserted directly after `'let'`; 25 → 27 entries); two new `runLoop` cases (§v0.16.1/§v0.16.2 reference code) plus their two `evalGen` mirror cases — identical semantics in both paths, the only textual difference being every `evalOperand(` call site becoming `yield* evalOperandGen(`; the header comment gains exactly one line ` * Updated for v0.16: let*/letrec scoping forms (SPEC.md §v0.16)` after the v0.11 line (the v0.3–v0.11 header precedent); every other line of the v0.15 evaluator (`MAX_DEPTH`/`MAX_TAIL_ITERATIONS`/`MAX_MACRO_EXPANSIONS`/`MAX_WHILE_ITERATIONS`/`MAX_DO_ITERATIONS`, `activeImports`/`activeFiber`, `checkParams`, `evalOperand`, `resolveQuasiquote`, `clauseLabels`, all existing `runLoop` cases, `evaluate`/`evalDo`/`makeFiber`/`resumeFiber`/`expandMacroCall`/`apply`/`evalProgram`, and the existing `evalGen`/`evalOperandGen`/`resolveQuasiquoteGen`/`evalDoGen`/`fiberBodyGen` bodies) byte-identical to v0.15 |
+| `src/builtins.js` | modify — six entries appended to `BUILTIN_TABLE` (118 → 124: `hash-keys`, `hash-values`, `hash-remove!`, `hash-update!`, `hash-clear!`, `hash-copy`); the 118 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `gensymCounter`, `normalizeKey`, the vector check helpers `checkVectorArg`/`checkVectorIndex`/`checkVectorRange`, the v0.10 hash named consts, the v0.11 vector/handler named consts and `equalFn`/`vectorFn` family, `checkNumberB`/`checkIntegerB` and the v0.12 numeric named consts, the v0.12 list named consts and `typeOfFn`, the v0.13 string named consts, the v0.14 `predicateQ`/`checkCallableB`/`higherOrder` helpers and named consts, and the v0.15 `toJsonValue`/`fromJsonValue` helpers and named consts) byte-identical incl. v0.1's pinned quirks; the only new module helpers are the six v0.16 named consts (§v0.16.3 reference code) — `hash-remove!`/`hash-update!` reuse `normalizeKey` verbatim, whose message keeps the `hash-set!` name even when the caller is `hash-remove!`/`hash-update!` (the §v0.10 precedent pinned by `test/hash.test.js`: `hash-ref([h,[1]])` → `builtin: hash-set!: unsupported key type: (1)`); `hash-update!` reuses `checkCallableB` (the §v0.14 helper — exact wording with the name replaced); **no import changes** — `HashMap` and `format` are already imported from `./ast.js` |
+| `test/letforms.test.js` | create — `let*`: sequential visibility (`(let* ((x 1) (y (+ x 1))) y)` → `2`), duplicate shadowing (`(let* ((a 1) (a 2)) a)` → `2`), empty bindings (`(let* () 5)` → `5`), `set!` on a `let*` binding, nested `let*` (3 deep), unbound-init error propagation, malformed-binding error matching `let`'s shape with the `let*` name, arity/list errors, empty body → `#f`; `letrec`: mutual recursion both directions (`(e 6)` → `#t`, `(o 6)` → `#f`), `(fact 10)` → `3628800`, non-lambda inits (`(letrec ((x 1) (y x)) y)` → `1`), `set!` on a `letrec` binding, empty body matching `let`'s, malformed-binding error, arity/list errors, placeholder forward-reference row; evalGen parity — every `let*`/`letrec` program run through BOTH `evaluate` and `evalGen` with identical results (the v0.9 mirror contract, exercised via `(fiber P)` + `(resume f)` — the §v0.9 `test/fiber.test.js` pattern) (§v0.16.1/§v0.16.2) |
+| `test/hashext.test.js` | create — `hash-keys`/`hash-values` (insertion order, empty → `()`, receiver errors copied from `hash-ref`'s wording, arity); `hash-remove!` (present → entry gone + returns `h`, absent → no-op returns `h`, receiver + arity, unsupported-key `hash-set!` message); `hash-update!` (value replaced + returns `h`, key-not-found error, non-callable `f` error copied from `handler-push!`'s wording, f-throws propagation, arity, unsupported-key `hash-set!` message); `hash-clear!` (empties + returns `h`, arity, receiver); `hash-copy` (equal entries, new reference, mutation independence both directions, arity, receiver) (§v0.16.3) |
+| `examples/v16.sxpr` | create — the §v0.16.5 program; header comment pins the 17-line expected stdout |
+| `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.15 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the six new names are auto-defined with no barrel or bin change (the §v0.13/§v0.14/§v0.15 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** `let*` and `letrec` are not among the 25 v0.15 `SPECIAL_FORMS` entries and are not `BUILTIN_TABLE` keys, so no existing program's dispatch changes when they join `SPECIAL_FORMS` (special forms are recognized by name before operator lookup, §3.9). None of the six builtin names exists among the 118 v0.15 keys (the six v0.10 hash names are `hash`, `hash-set!`, `hash-ref`, `hash-has?`, `hash-size`, `hash->list`); no rename is needed.
+
+### v0.16.1 `let*` — sequential scoping form (src/eval.js)
+
+`(let* ((name1 init1) (name2 init2) …) body…)`.
+
+**Binding validation (pinned).** The three checks are §v0.2.3 `let`'s shapes verbatim with the form name replaced by `let*` (the `expr.length < 2` check, the `!Array.isArray(expr[1])` check, and the per-binding `Array.isArray(b) && b.length === 2 && b[0] instanceof Sym` check):
+
+| source | message |
+|---|---|
+| `(let*)` | `eval: let* expects at least 2 arguments, got 0` |
+| `(let* x 1)` | `eval: let* expects a list of bindings, got x` |
+| `(let* ((1 2)) 3)` | `eval: let* binding must be a (symbol expr) pair, got (1 2)` |
+
+**Semantics (pinned).** ONE new `Environment(frame)` extending the current scope. Inits are evaluated **sequentially in that new scope** — binding *i*'s init sees exactly the bindings before it (contrast §v0.2.3 `let`, which evaluates every init in the OUTER frame) — and each name is `define`d in the new scope immediately after its init returns, so a later duplicate name shadows the earlier one in the same scope (`Environment.define` overwrites the Map entry). The body evaluates in the final scope; all but the last body expression run via `evalOperand`; the last is the tail (loop-continued). Empty body → `false`, matching `let`'s empty-body behavior exactly — including that the inits have already run when the check fires (`(let* ((x (error "boom"))))` throws `user: boom`; `(let* ((x 1)))` → `#f`). `(let* () 5)` → `5` (the body runs in a fresh empty scope). The per-binding shape check and its init evaluation are interleaved exactly as in `let`'s single collection loop (binding 1's shape checked → binding 1 evaluated → binding 2's shape checked → …), so a malformed later binding surfaces after the earlier inits' side effects, as `let` does.
+
+**Reference implementation (`runLoop` case, inserted directly after `case 'let'`; the `evalGen` mirror is byte-identical except every `evalOperand(` becomes `yield* evalOperandGen(`):**
+
+```js
+case 'let*': {
+  // (let* ((x 1) (y (+ x 1))) body…) — v0.16 SEQUENTIAL semantics: ONE new
+  // scope; each init is evaluated in the scope as it stands (seeing the
+  // bindings before it) and defined before the next init runs; the body's
+  // last expression is the tail.
+  if (expr.length < 2) {
+    throw new SxprError('eval', `let* expects at least 2 arguments, got ${expr.length - 1}`);
+  }
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `let* expects a list of bindings, got ${format(expr[1])}`);
+  }
+  const scope = new Environment(frame);
+  for (const b of expr[1]) {
+    if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+      throw new SxprError('eval', `let* binding must be a (symbol expr) pair, got ${format(b)}`);
+    }
+    scope.define(b[0].name, evalOperand(b[1], scope));
+  }
+  if (expr.length === 2) {
+    return false; // empty body — matches let's empty-body behavior
+  }
+  frame = scope;
+  for (let i = 2; i <= expr.length - 2; i++) {
+    evalOperand(expr[i], frame);
+  }
+  expr = expr[expr.length - 1];
+  continue;
+}
+```
+
+**Pinned rows (evaluate path):** `(let* ((x 1) (y (+ x 1))) y)` → `2` · `(let* ((a 1) (a 2)) a)` → `2` · `(let* () 5)` → `5` · `(define z 1)` + `(let* ((z 2)) z)` → `2` with outer `z` still `1` · `(let* ((x 1)) (set! x 9) x)` → `9` (`set!` finds `x` in the `let*` scope and overwrites in place) · `(let* ((x 1)) (let* ((x (+ x 1))) (let* ((x (+ x 1))) x)))` → `3` (3-deep nesting) · `(let* ((x nope)) 1)` → `eval: unbound symbol: nope` (the init's error propagates before the body) · `(let* ((x (error "boom"))) 1)` → `user: boom` · `(let* ((x 1)))` → `#f` · `(let*)` / `(let* x 1)` / `(let* ((1 2)) 3)` → the three pinned errors above.
+
+### v0.16.2 `letrec` — mutually recursive bindings (src/eval.js)
+
+`(letrec (bindings…) body…)`. Same binding shape as `let`/`let*`; the three error rows with the name replaced:
+
+| source | message |
+|---|---|
+| `(letrec)` | `eval: letrec expects at least 2 arguments, got 0` |
+| `(letrec x 1)` | `eval: letrec expects a list of bindings, got x` |
+| `(letrec ((1 2)) 3)` | `eval: letrec binding must be a (symbol expr) pair, got (1 2)` |
+
+**Semantics (pinned).** ONE new `Environment(frame)`. ALL names are first bound to the placeholder `false` in the new scope, THEN each init is evaluated in the new scope and immediately assigned to its name in order (via `scope.bindings.set` — the binding already exists; `define` would be the same `Map.set`). Because every name is bound before any init runs, lambda inits see each other's names (mutual recursion works in both directions), and `(letrec ((x 1) (y x)) y)` → `1` (y's init reads x's ASSIGNED value — assignment is sequential, so the placeholder is only ever observed by a forward reference: `(letrec ((x y) (y 2)) x)` → `#f`). The placeholder is `false` — a legal Value (`format(false)` → `#f`) that satisfies `set!`'s binding check (`bindings.has(name)` → true), so `(set! name v)` inside any init or the body finds its owner and overwrites in place. Non-lambda inits are legal: `(letrec ((x 1) (y 2)) (+ x y))` → `3`. All per-binding shape checks run BEFORE any placeholder is created or init evaluated (unlike `let`/`let*`'s interleaving — forced by the all-names-first semantics). The body evaluates in that scope; all but the last via `evalOperand`; the last is the tail; empty body → `false` exactly like `let` (the inits have run). `(letrec () 5)` → `5`.
+
+**Reference implementation (`runLoop` case, inserted directly after `case 'let*'`; the `evalGen` mirror is byte-identical except every `evalOperand(` becomes `yield* evalOperandGen(`):**
+
+```js
+case 'letrec': {
+  // (letrec ((x 1) (y 2)) body…) — v0.16: ONE new scope; every name is
+  // first bound to the placeholder false, then each init is evaluated in
+  // the new scope and immediately assigned in order (mutual recursion);
+  // the body's last expression is the tail.
+  if (expr.length < 2) {
+    throw new SxprError('eval', `letrec expects at least 2 arguments, got ${expr.length - 1}`);
+  }
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `letrec expects a list of bindings, got ${format(expr[1])}`);
+  }
+  const bindings = expr[1];
+  for (const b of bindings) {
+    if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+      throw new SxprError('eval', `letrec binding must be a (symbol expr) pair, got ${format(b)}`);
+    }
+  }
+  const scope = new Environment(frame);
+  for (const b of bindings) {
+    scope.define(b[0].name, false); // placeholder — set! finds the name from here on
+  }
+  for (const b of bindings) {
+    scope.bindings.set(b[0].name, evalOperand(b[1], scope)); // assign in place, in order
+  }
+  if (expr.length === 2) {
+    return false; // empty body — matches let's empty-body behavior
+  }
+  frame = scope;
+  for (let i = 2; i <= expr.length - 2; i++) {
+    evalOperand(expr[i], frame);
+  }
+  expr = expr[expr.length - 1];
+  continue;
+}
+```
+
+**Pinned rows (evaluate path):** `(letrec ((fact (lambda (n) (if (= n 0) 1 (* n (fact (- n 1))))))) (fact 5))` → `120` · `(fact 10)` → `3628800` · mutual e/o — `(e 6)` → `#t`, `(o 6)` → `#f` · `(letrec ((x 1) (y x)) y)` → `1` · `(letrec ((x 1) (y 2)) (+ x y))` → `3` · `(letrec ((x y) (y 2)) x)` → `#f` (the placeholder is observable only through a forward reference) · `(letrec ((x 1) (y 2)) (set! x 9) (+ x y))` → `11` · `(letrec ((x 1)))` → `#f` · `(letrec () 5)` → `5` · `(letrec)` / `(letrec x 1)` / `(letrec ((1 2)) 3)` → the three pinned errors above.
+
+### v0.16.3 Hash library completion — six new builtins (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `hash-keys` | exactly 1 | `h` must be a `HashMap`; returns a list of the stored key datums in insertion order — `[...h.map.values()].map(([k, v]) => k)` — the `[k, v]` pairs' originals, never the `normalizeKey` tag (same rendering rule as §v0.15 `to-json`'s key rendering); empty map → `()` | `builtin: hash-keys expects 1 argument, got <n>`; `builtin: hash-keys expects a hash map, got <format(h)>` |
+| `hash-values` | exactly 1 | `h` must be a `HashMap`; returns a list of the stored values in insertion order — `[...h.map.values()].map(([k, v]) => v)`; empty map → `()` | `builtin: hash-values expects 1 argument, got <n>`; `builtin: hash-values expects a hash map, got <format(h)>` |
+| `hash-remove!` | exactly 2 | `h` must be a `HashMap`; `k` uses the same key normalization as `hash-set!` (`normalizeKey(k)` — an unsupported key type raises `normalizeKey`'s own `hash-set!`-worded error, the §v0.10 `hash-ref`/`hash-has?` precedent); `h.map.delete(tag)`; returns `h`; an absent key is a no-op that still returns `h` | `builtin: hash-remove! expects 2 arguments, got <n>`; `builtin: hash-remove! expects a hash map, got <format(h)>`; `builtin: hash-set!: unsupported key type: <format(v)>` (normalizeKey's message — the caller's name does NOT appear) |
+| `hash-update!` | exactly 3 | `h` must be a `HashMap`; `k` normalized as above and must exist (else `key not found`); `f` must be callable (`checkCallableB` — the §v0.11 `handler-push!` contract wording with the name replaced); sets `h[k]` to `apply(f, [currentValue])` via the `apply` application path (the `map`/`filter`/`fold` route — a builtin `f` checks its own arity; a `Closure` arity error reads `eval: closure expects …`), storing `[storedKeyDatum, result]` under the same tag; returns `h`; `f`'s errors propagate and the map is left untouched (the set happens only after `apply` returns) | `builtin: hash-update! expects 3 arguments, got <n>`; `builtin: hash-update! expects a hash map, got <format(h)>`; `builtin: hash-set!: unsupported key type: <format(v)>`; `builtin: hash-update!: key not found: <format(k)>` (the key argument rendered raw — strings unquoted); `builtin: hash-update! expects a function, got <format(f)>` |
+| `hash-clear!` | exactly 1 | `h` must be a `HashMap`; `h.map.clear()`; returns `h` | `builtin: hash-clear! expects 1 argument, got <n>`; `builtin: hash-clear! expects a hash map, got <format(h)>` |
+| `hash-copy` | exactly 1 | `h` must be a `HashMap`; returns a NEW `HashMap` whose Map is `new Map(h.map)` — shallow: same `[k, v]` pair references; mutating the copy never affects the original and vice versa | `builtin: hash-copy expects 1 argument, got <n>`; `builtin: hash-copy expects a hash map, got <format(h)>` |
+
+**Check orders (pinned).** Every builtin: arity → receiver. `hash-remove!`: arity → receiver → `normalizeKey(k)` → delete → return `h`. `hash-update!`: arity → receiver → `normalizeKey(k)` → existence → `checkCallableB` → `apply` → set → return `h` (so `(hash-update! h "missing" 5)` reports `key not found`, not the callable error, and `(hash-update! 5 "a" 5)` reports the receiver error before either). `hash-keys`/`hash-values`/`hash-clear!`/`hash-copy`: arity → receiver → operation.
+
+**Arity template.** All six use the §v0.2 builtin-phase template `` `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` ``; the v0.10 hash entries inline the `if (args.length !== n) throw …` check (the `hashSizeFn`/`hashToListFn` precedent) and the six v0.16 entries follow the same inline style.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the §v0.10 named-const precedent — existing entries byte-identical):**
+
+```js
+const hashKeysFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-keys expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-keys expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => k); // stored key datums, insertion order — never the tag
+};
+const hashValuesFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-values expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-values expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => v); // stored values, insertion order
+};
+const hashRemoveFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-remove! expects 2 arguments, got ${args.length}`);
+  const [h, k] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-remove! expects a hash map, got ${format(h)}`);
+  h.map.delete(normalizeKey(k)); // absent key → no-op; unsupported type → normalizeKey's `hash-set!:` message (the hash-ref precedent)
+  return h;
+};
+const hashUpdateFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `hash-update! expects 3 arguments, got ${args.length}`);
+  const [h, k, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-update! expects a hash map, got ${format(h)}`);
+  const tag = normalizeKey(k); // unsupported type → `hash-set!: unsupported key type: …`
+  const entry = h.map.get(tag);
+  if (entry === undefined) throw new SxprError('builtin', `hash-update!: key not found: ${format(k)}`); // key rendered raw
+  checkCallableB('hash-update!', f); // `hash-update! expects a function, got …` — the v0.11 handler-push! contract wording
+  const next = apply(f, [entry[1]]); // f's errors propagate; the set happens only after apply returns
+  h.map.set(tag, [entry[0], next]); // stored key datum preserved
+  return h;
+};
+const hashClearFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-clear! expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-clear! expects a hash map, got ${format(h)}`);
+  h.map.clear();
+  return h;
+};
+const hashCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-copy expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-copy expects a hash map, got ${format(h)}`);
+  return new HashMap(new Map(h.map)); // shallow: new Map, same [k, v] pair references
+};
+```
+
+**Pinned value rows (non-errors, direct construction unless noted).** `hash-keys`: `env.get('hash')([])` + `hash-set!` `"a"`→1 + `hash-set!` `"b"`→2 → `env.get('hash-keys')([h])` deep-equals `['a', 'b']`, `format` → `(a b)`; adding `(quote c)`→3 → `(a b c)` (the Sym datum renders as `c`, never `sym:c`); empty map → `[]` → `()`. `hash-values`: same map → `[1, 2]` → `(1 2)`; empty → `()`. `hash-remove!`: present key → `assert.strictEqual(returned, h)`, `hash-ref` → `false`, `hash-has?` → `false`, `hash-size` decremented, remaining keys intact; absent key → returns `h` (strictEqual), map unchanged; re-`hash-set!` after removal re-adds. `hash-update!`: `(define h (hash))` + `hash-set!` `"a"`→1 + `(hash-update! h "a" (lambda (v) (+ v 10)))` → returns `h` (strictEqual), `hash-ref h "a"` → `11`, `hash-keys` unchanged; builtin `f`: `hash-set!` `"b"`→2 + `env.get('hash-update!')([h, 'b', env.get('str')])` → `h['b']` → `'2'`; f-throws: `hash-update!` with `f = car` on value `1` → `eval: car expects a list, got 1` and the entry is untouched (`hash-ref` still `1`). `hash-clear!`: map with entries → returns `h` (strictEqual), `hash-size` → `0`, `hash-keys` → `()`. `hash-copy`: `notStrictEqual(copy, h)`; `deepStrictEqual(hash->list copy, hash->list h)`; mutation independence both directions (`hash-set!` on the copy leaves the original's `hash-size` and entries intact; `hash-set!`/`hash-remove!` on the original leave the copy intact); `hash-copy` of an empty map → a new empty `HashMap` (`#<hashmap 0>`).
+
+### v0.16.4 Exact-errors table (every v0.16 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| eval | `(let*)` | `eval: let* expects at least 2 arguments, got 0` |
+| eval | `(let* x 1)` | `eval: let* expects a list of bindings, got x` |
+| eval | `(let* ((1 2)) 3)` | `eval: let* binding must be a (symbol expr) pair, got (1 2)` |
+| eval | `(let* ((x nope)) 1)` | `eval: unbound symbol: nope` (the init's error propagates) |
+| eval | `(let* ((x (error "boom"))) 1)` | `user: boom` (the init's error propagates) |
+| eval | `(letrec)` | `eval: letrec expects at least 2 arguments, got 0` |
+| eval | `(letrec x 1)` | `eval: letrec expects a list of bindings, got x` |
+| eval | `(letrec ((1 2)) 3)` | `eval: letrec binding must be a (symbol expr) pair, got (1 2)` |
+| builtin | `(hash-keys)` | `builtin: hash-keys expects 1 argument, got 0` |
+| builtin | `(hash-keys h 1)` | `builtin: hash-keys expects 1 argument, got 2` |
+| builtin | `(hash-keys 5)` | `builtin: hash-keys expects a hash map, got 5` |
+| builtin | `(hash-keys (quote a))` | `builtin: hash-keys expects a hash map, got a` |
+| builtin | `(hash-values)` | `builtin: hash-values expects 1 argument, got 0` |
+| builtin | `(hash-values h 1)` | `builtin: hash-values expects 1 argument, got 2` |
+| builtin | `(hash-values (vector 1))` | `builtin: hash-values expects a hash map, got #(1)` |
+| builtin | `(hash-remove! h)` | `builtin: hash-remove! expects 2 arguments, got 1` |
+| builtin | `(hash-remove! h "a" 1)` | `builtin: hash-remove! expects 2 arguments, got 3` |
+| builtin | `(hash-remove! 5 "a")` | `builtin: hash-remove! expects a hash map, got 5` |
+| builtin | `(hash-remove! h (quote (1)))` | `builtin: hash-set!: unsupported key type: (1)` (normalizeKey's message keeps `hash-set!` — the §v0.10 `hash-ref` precedent) |
+| builtin | `(hash-update! h "a")` | `builtin: hash-update! expects 3 arguments, got 2` |
+| builtin | `(hash-update! h "a" f 1)` | `builtin: hash-update! expects 3 arguments, got 4` |
+| builtin | `(hash-update! 5 "a" car)` | `builtin: hash-update! expects a hash map, got 5` |
+| builtin | `(hash-update! h (quote (1)) car)` | `builtin: hash-set!: unsupported key type: (1)` |
+| builtin | `(hash-update! h "missing" car)` (h lacks `"missing"`) | `builtin: hash-update!: key not found: missing` |
+| builtin | `(hash-update! h "missing" 5)` | `builtin: hash-update!: key not found: missing` (the existence check precedes the callable check) |
+| builtin | `(hash-update! h "a" 5)` (h has `"a"`) | `builtin: hash-update! expects a function, got 5` |
+| builtin | `(hash-update! h "a" car)` (h has `"a"` → 1) | `eval: car expects a list, got 1` (f's error propagates through `apply` — phase `eval`, the §v0.2.7 apply precedent) |
+| builtin | `(hash-clear!)` | `builtin: hash-clear! expects 1 argument, got 0` |
+| builtin | `(hash-clear! h 1)` | `builtin: hash-clear! expects 1 argument, got 2` |
+| builtin | `(hash-clear! "ab")` | `builtin: hash-clear! expects a hash map, got ab` |
+| builtin | `(hash-copy)` | `builtin: hash-copy expects 1 argument, got 0` |
+| builtin | `(hash-copy h 1)` | `builtin: hash-copy expects 1 argument, got 2` |
+| builtin | `(hash-copy 5)` | `builtin: hash-copy expects a hash map, got 5` |
+
+(Non-errors: `(let* ((x 1)))` → `#f`; `(let* () 5)` → `5`; `(letrec ((x 1)))` → `#f`; `(letrec () 5)` → `5`; `(hash-keys (hash))` → `()`; `(hash-values (hash))` → `()`; `(hash-remove! h "absent")` → `h` — the empty-body and absent-key rows never error.)
+
+### v0.16.5 `examples/v16.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the three `define` lines print nothing, so the 20-line program yields exactly 17 stdout lines (one per `display`). File content (pinned):
+
+```
+; v16.sxpr — v0.16 feature tour (SPEC.md §v0.16)
+; Run: node bin/sxpr.js examples/v16.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; 2
+; 2
+; 5
+; 2
+; 1
+; 120
+; #t
+; 3
+; #<hashmap 1>
+; #<hashmap 2>
+; (a b)
+; (1 2)
+; #<hashmap 2>
+; (11 2)
+; #<hashmap 1>
+; (b)
+; (b)
+
+(display (let* ((x 1) (y (+ x 1))) y))
+(display (let* ((a 1) (a 2)) a))
+(display (let* () 5))
+(define z 1)
+(display (let* ((z 2)) z))
+(display z)
+(display (letrec ((fact (lambda (n) (if (= n 0) 1 (* n (fact (- n 1))))))) (fact 5)))
+(display (letrec ((e (lambda (n) (if (= n 0) #t (o (- n 1))))) (o (lambda (n) (if (= n 0) #f (e (- n 1)))))) (e 6)))
+(display (letrec ((x 1) (y 2)) (+ x y)))
+(define h (hash))
+(display (hash-set! h "a" 1))
+(display (hash-set! h "b" 2))
+(display (hash-keys h))
+(display (hash-values h))
+(display (hash-update! h "a" (lambda (v) (+ v 10))))
+(display (hash-values h))
+(display (hash-remove! h "a"))
+(display (hash-keys h))
+(define h2 (hash-copy h))
+(display (hash-keys h2))
+```
+
+Derivation notes: `(let* ((x 1) (y (+ x 1))) y)` → `2` (y's init sees x = 1 — sequential visibility); `(let* ((a 1) (a 2)) a)` → `2` (the later duplicate shadows the earlier in the same scope); `(let* () 5)` → `5` (fresh empty scope); the `(define z 1)` line is silent per §5; `(let* ((z 2)) z)` → `2` (the `let*` binding shadows the global); `(display z)` → `1` (the global is untouched); `(letrec ((fact …)) (fact 5))` → `120`; `(letrec ((e …) (o …)) (e 6))` → `#t` (mutual recursion — e's closure sees o's name); `(letrec ((x 1) (y 2)) (+ x y))` → `3` (non-lambda inits); the `(define h (hash))` line is silent; `(hash-set! h "a" 1)` → `#<hashmap 1>` (the returned map, per §v0.10's `format`); `(hash-set! h "b" 2)` → `#<hashmap 2>`; `(hash-keys h)` → `(a b)` (stored key datums in insertion order — strings render raw inside the list); `(hash-values h)` → `(1 2)`; `(hash-update! h "a" (lambda (v) (+ v 10)))` → `#<hashmap 2>` (returns `h`); `(hash-values h)` → `(11 2)`; `(hash-remove! h "a")` → `#<hashmap 1>` (entry gone, `h` returned); `(hash-keys h)` → `(b)`; the `(define h2 (hash-copy h))` line is silent; `(hash-keys h2)` → `(b)` (the copy carries the same entries).
+
+### v0.16.6 v0.1–v0.15 compatibility matrix
+
+- `test/tco.test.js` / `test/eval.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: every existing `runLoop`/`evalGen` case, helper and guard is reproduced **verbatim**; `let*`/`letrec` are new `SPECIAL_FORMS` names, so no existing form's dispatch changes → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v15 example captures.
+- `test/hash.test.js`: the six v0.10 entries byte-identical → pass unchanged; `normalizeKey` untouched → its `hash-set!`-worded message still surfaces from `hash-ref`/`hash-has?` and now also from `hash-remove!`/`hash-update!` (the §v0.10 precedent).
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js` / `test/numext.test.js` / `test/listext.test.js` / `test/typeof.test.js` / `test/stringext.test.js` / `test/predicates.test.js` / `test/higher.test.js` / `test/json.test.js` / `test/listmut.test.js`: the 118 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven; v0.12's eighteen; v0.13's eight; v0.14's fifteen; v0.15's four); the six v0.16 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `checkCallableB` is reused with its exact template).
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the six new names join the sorted listing exactly as `installGlobals` defines them — the §v0.12/§v0.13/§v0.14/§v0.15 precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `evaluate`); `HashMap` and `Sym` are consumed by `test/hashext.test.js` via `../src/ast.js` directly (the §v0.10 `test/hash.test.js` precedent) — no barrel change. The evalGen parity tests in `test/letforms.test.js` reach `evalGen` through `(fiber P)` + `(resume f)` (the §v0.9 `test/fiber.test.js` pattern — `evalGen` itself is module-internal and stays unexported).

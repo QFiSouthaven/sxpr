@@ -619,6 +619,51 @@ const listCopyFn = (args) => {
   return args[0].slice(); // shallow copy: new array, same element references
 };
 
+const hashKeysFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-keys expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-keys expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => k); // stored key datums, insertion order — never the tag
+};
+const hashValuesFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-values expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-values expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => v); // stored values, insertion order
+};
+const hashRemoveFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-remove! expects 2 arguments, got ${args.length}`);
+  const [h, k] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-remove! expects a hash map, got ${format(h)}`);
+  h.map.delete(normalizeKey(k)); // absent key → no-op; unsupported type → normalizeKey's `hash-set!:` message (the hash-ref precedent)
+  return h;
+};
+const hashUpdateFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `hash-update! expects 3 arguments, got ${args.length}`);
+  const [h, k, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-update! expects a hash map, got ${format(h)}`);
+  const tag = normalizeKey(k); // unsupported type → `hash-set!: unsupported key type: …`
+  const entry = h.map.get(tag);
+  if (entry === undefined) throw new SxprError('builtin', `hash-update!: key not found: ${format(k)}`); // key rendered raw
+  checkCallableB('hash-update!', f); // `hash-update! expects a function, got …` — the v0.11 handler-push! contract wording
+  const next = apply(f, [entry[1]]); // f's errors propagate; the set happens only after apply returns
+  h.map.set(tag, [entry[0], next]); // stored key datum preserved
+  return h;
+};
+const hashClearFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-clear! expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-clear! expects a hash map, got ${format(h)}`);
+  h.map.clear();
+  return h;
+};
+const hashCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-copy expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-copy expects a hash map, got ${format(h)}`);
+  return new HashMap(new Map(h.map)); // shallow: new Map, same [k, v] pair references
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -883,6 +928,12 @@ export const BUILTIN_TABLE = {
   'from-json': fromJsonFn,
   'list-set!': listSetFn,
   'list-copy': listCopyFn,
+  'hash-keys': hashKeysFn,
+  'hash-values': hashValuesFn,
+  'hash-remove!': hashRemoveFn,
+  'hash-update!': hashUpdateFn,
+  'hash-clear!': hashClearFn,
+  'hash-copy': hashCopyFn,
 };
 
 export function installGlobals(opts = {}) {

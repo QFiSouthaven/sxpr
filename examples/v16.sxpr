@@ -1,0 +1,41 @@
+; v16.sxpr — v0.16 feature tour (SPEC.md §v0.16)
+; Run: node bin/sxpr.js examples/v16.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; 2
+; 2
+; 5
+; 2
+; 1
+; 120
+; #t
+; 3
+; #<hashmap 1>
+; #<hashmap 2>
+; (a b)
+; (1 2)
+; #<hashmap 2>
+; (11 2)
+; #<hashmap 1>
+; (b)
+; (b)
+
+(display (let* ((x 1) (y (+ x 1))) y))
+(display (let* ((a 1) (a 2)) a))
+(display (let* () 5))
+(define z 1)
+(display (let* ((z 2)) z))
+(display z)
+(display (letrec ((fact (lambda (n) (if (= n 0) 1 (* n (fact (- n 1))))))) (fact 5)))
+(display (letrec ((e (lambda (n) (if (= n 0) #t (o (- n 1))))) (o (lambda (n) (if (= n 0) #f (e (- n 1)))))) (e 6)))
+(display (letrec ((x 1) (y 2)) (+ x y)))
+(define h (hash))
+(display (hash-set! h "a" 1))
+(display (hash-set! h "b" 2))
+(display (hash-keys h))
+(display (hash-values h))
+(display (hash-update! h "a" (lambda (v) (+ v 10))))
+(display (hash-values h))
+(display (hash-remove! h "a"))
+(display (hash-keys h))
+(define h2 (hash-copy h))
+(display (hash-keys h2))
