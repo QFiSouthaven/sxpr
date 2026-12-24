@@ -1,0 +1,45 @@
+; v14.sxpr — v0.14 feature tour (SPEC.md §v0.14)
+; Run: node bin/sxpr.js examples/v14.sxpr
+; Pinned expected stdout — exactly the 20 lines after this comment block:
+; #t
+; #f
+; #t
+; #t
+; #t
+; #t
+; #f
+; #f
+; #t
+; #t
+; #t
+; #t
+; #f
+; #t
+; #t
+; #f
+; 3
+; #f
+; 2
+; 0
+
+(display (number? 1))
+(display (number? "a"))
+(display (string? "a"))
+(display (boolean? #t))
+(display (symbol? (quote a)))
+(display (list? (quote (1))))
+(display (list? (vector 1)))
+(display (closure? car))
+(display (procedure? car))
+(define f (lambda (x) x))
+(display (closure? f))
+(display (procedure? f))
+(display (hash? (hash)))
+(display (exists? (lambda (x) (> x 3)) (quote (1 2 3))))
+(display (exists? (lambda (x) (> x 3)) (quote (1 4))))
+(display (all? (lambda (x) (> x 0)) (quote (1 2 3))))
+(display (all? (lambda (x) (> x 0)) (quote (1 -1))))
+(display (find (lambda (x) (> x 2)) (quote (1 2 3 4))))
+(display (find (lambda (x) (> x 9)) (quote (1 2))))
+(display (count (lambda (x) (> x 1)) (quote (1 2 3))))
+(display (count (lambda (x) (> x 9)) (quote ())))

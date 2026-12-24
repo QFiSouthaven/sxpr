@@ -3098,3 +3098,251 @@ Every value-producing form is wrapped in `(display …)` so the §5 echo rule ad
 - `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v12 example captures.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new test imports (`runSource`, `SxprError`, `installGlobals`, `Sym`); `Vector` is consumed by `test/stringext.test.js` via `../src/ast.js` directly (the §v0.11 `Vector` / §v0.12 `test/typeof.test.js` direct-import precedent) — no barrel change.
+
+---
+
+## v0.14 — predicate set and higher-order predicates
+
+**Scope.** v0.14 adds exactly two feature groups — a **predicate set** (eleven builtins `number?` / `string?` / `boolean?` / `symbol?` / `list?` / `closure?` / `macro?` / `hash?` / `fiber?` / `watcher?` / `procedure?` completing the type family beside the existing `null?` / `vector?` and the §v0.12 `type-of`) and **four higher-order predicates** (`exists?` / `all?` / `find` / `count` beside the existing `map` / `filter` / `fold`) — and nothing else. §1–§7 and §v0.2–§v0.13 remain in force verbatim; this section extends §3.10 (builtin table: 99 → 114 entries) and nothing else: no new value class, no new `format` case, no new error phase (every v0.14 error uses the existing `'builtin'` phase — the §v0.2.8 widening precedent is not needed), no new guard constant (every v0.14 builtin is a pure JS operation), and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.13.
+
+**Files touched by v0.14** (every other path in the tree stays byte-identical to v0.13):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — fifteen entries appended to `BUILTIN_TABLE` (99 → 114: `number?`, `string?`, `boolean?`, `symbol?`, `list?`, `closure?`, `macro?`, `hash?`, `fiber?`, `watcher?`, `procedure?`, `exists?`, `all?`, `find`, `count`); the 99 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `gensymCounter`, `normalizeKey`, `checkNumberB`, `checkIntegerB`, `typeOfFn`, the v0.12 numeric named consts, the v0.12 list named consts, the v0.13 string named consts, the vector check helpers and named consts, the hash named consts, the handler named consts) byte-identical incl. v0.1's pinned quirks; the only new module helpers are `predicateQ`, `checkCallableB` and `higherOrder` (§v0.14.1/§v0.14.2 reference code); **no import changes** — every class the predicates need (`Sym`, `Closure`, `Macro`, `Fiber`, `Watcher`, `HashMap`, `Vector`) is already imported from `./ast.js`, and `apply` (consumed by the four higher-order builtins through `map`'s closure-application path) is already imported from `./eval.js` |
+| `test/predicates.test.js` | create — all eleven predicates: true AND false rows for each via direct construction (`new Sym`/`Closure`/`Macro`/`Fiber`/`Watcher`/`HashMap`/`Vector`, builtin functions via `env.get`) and via `runSource` where syntax allows; the Vector-is-not-a-list row; the Macro-is-not-a-procedure row; arity errors for all eleven; an `equal?` non-regression block (§v0.14.1) |
+| `test/higher.test.js` | create — `exists?`/`all?`/`find`/`count`: hit, miss and empty-list rows for each; short-circuit proofs for `exists?`, `all?` and `find`; f-throws propagation when unshort-circuited; builtin-f rows (`count car` over a list of pairs); Closure-f rows; f-before-lst check-order rows; arity errors for all four (§v0.14.2) |
+| `examples/v14.sxpr` | create — feature tour; header comment pins the 20-line expected stdout (§v0.14.4) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.13 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the fifteen new names are auto-defined with no barrel or bin change (the §v0.13 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** None of the fifteen names exists in `BUILTIN_TABLE`. The table's 99 keys are `+ - * / = < > <= >= not cons car cdr list null? display str strlen str-append str-ref str-substr str-upcase str-downcase length list-ref reverse map filter fold min max mod abs read-file write-file file-exists? parse-int sort error assoc string=? string<? string>? string<=? string>=? gensym number->string string->symbol set-car! set-cdr! watch-dir watch-events watch-close heap-dump mem-usage hash hash-set! hash-ref hash-has? hash-size hash->list for-each equal? vector vector-ref vector-set! vector-length vector->list list->vector vector? handler-push! handler-pop! handler-count floor ceil round sqrt expt even? odd? zero? positive? negative? append take drop range zip member? last type-of string-reverse string-trim string-split string-join string-indexof string-replace symbol->string string->number`; `number?`/`string?`/`boolean?`/`symbol?`/`list?`/`closure?`/`macro?`/`hash?`/`fiber?`/`watcher?`/`procedure?`/`exists?`/`all?`/`find`/`count` are all distinct (note `number?` ≠ `number->string`, `string?` ≠ `string=?`/`string->symbol`/`str`, `symbol?` ≠ `symbol->string`, `list?` ≠ `list`/`list-ref`/`list->vector`, `hash?` ≠ `hash`/`hash-has?`, `watcher?` ≠ `watch-dir`/`file-exists?`, `procedure?` ≠ `handler-push!`, `exists?` ≠ `file-exists?`, `count` ≠ `handler-count`/`hash-size`, `find` ≠ `filter`, `all?` ≠ `equal?`/`null?`). No rename is needed.
+
+**Value rendering in v0.14 builtin errors.** Offending values render via `format(v)` — strings render RAW (no quotes): `5` renders as `5`, `"a"` as `a`, `(quote (1))` as `(1)`, `(vector 1)` as `#(1)`, `(hash)` as `#<hashmap 0>`, a macro as `#<macro m>`, a fiber as `#<fiber new>`, a builtin as `#<builtin>` — the §v0.11–§v0.13 precedent, NOT `renderArg`. So `(exists? 5 (quote (1)))` → `builtin: exists? expects a function, got 5` and `(all? car 5)` → `builtin: all? expects a list, got 5`.
+
+**Arity template.** The eleven predicates have arity exactly 1; the four higher-order builtins have arity exactly 2. Every v0.14 arity error uses the §v0.2 builtin-phase template `` `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` `` with phase `'builtin'` — produced by the new `predicateQ`/`higherOrder` factories (the §v0.12 `checkNumberB` precedent: a new standalone helper because the shared `checkArity` is `'eval'`-phase; the inlined text is byte-identical to what `strArity`/`listArity` produce for n=1/n=2). No v0.14 builtin is variadic and none pins a custom arity shape (contrast `range`'s §v0.12.2 template).
+
+### v0.14.1 Predicate set — eleven builtins (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `number?` | exactly 1 | `typeof v === 'number'` — the §v0.12 `type-of` `"number"` row | `builtin: number? expects 1 argument, got <n>` |
+| `string?` | exactly 1 | `typeof v === 'string'` — the `type-of` `"string"` row | `builtin: string? expects 1 argument, got <n>` |
+| `boolean?` | exactly 1 | `v === true \|\| v === false` — the `type-of` `"boolean"` row; `0` and `""` are NOT booleans | `builtin: boolean? expects 1 argument, got <n>` |
+| `symbol?` | exactly 1 | `v instanceof Sym` — the `type-of` `"symbol"` row | `builtin: symbol? expects 1 argument, got <n>` |
+| `list?` | exactly 1 | `Array.isArray(v)` — the `type-of` `"list"` row; a `Vector` is NOT a list (`Array.isArray(new Vector([1]))` is `false`) | `builtin: list? expects 1 argument, got <n>` |
+| `closure?` | exactly 1 | `v instanceof Closure` — the `type-of` `"closure"` row; a builtin function is NOT a closure | `builtin: closure? expects 1 argument, got <n>` |
+| `macro?` | exactly 1 | `v instanceof Macro` — the `type-of` `"macro"` row | `builtin: macro? expects 1 argument, got <n>` |
+| `hash?` | exactly 1 | `v instanceof HashMap` — the `type-of` `"hashmap"` row | `builtin: hash? expects 1 argument, got <n>` |
+| `fiber?` | exactly 1 | `v instanceof Fiber` — the `type-of` `"fiber"` row | `builtin: fiber? expects 1 argument, got <n>` |
+| `watcher?` | exactly 1 | `v instanceof Watcher` — the `type-of` `"watcher"` row | `builtin: watcher? expects 1 argument, got <n>` |
+| `procedure?` | exactly 1 | `typeof v === 'function' \|\| v instanceof Closure` — the §v0.11 `handler-push!` callable contract verbatim: a Closure or a builtin function is a procedure; a `Macro` instance is NOT (the `handler-push!` precedent `got #<macro sq>`); `Vector`/`Fiber`/`Watcher`/`HashMap` instances are class instances, not functions | `builtin: procedure? expects 1 argument, got <n>` |
+
+**Semantics are the §v0.12 `type-of` mapping, decomposed.** Each predicate's true-set is exactly the match-set of the corresponding `type-of` class row (the table above names the row per name); `procedure?` is the one addition beyond the twelve `type-of` rows and matches the §v0.11 `handler-push!` callability contract instead (`typeof v === 'function' || v instanceof Closure` — the union of the `type-of` `"builtin"` and `"closure"` rows). No new semantics: every check is a direct `instanceof`/`typeof` expression, and `typeOfFn` itself stays byte-identical (a shared `predicateQ` factory keyed off the same expressions replaces calling `typeOfFn`, which would throw on unknown values instead of returning `#f`).
+
+**Check order (pinned, every entry):** arity → test. The predicates have no type-check step (any value is a valid argument), so `(number?)` reports the arity error and `(number? "a")` returns `#f` without erroring.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the `listOp`/`vectorQFn` factory precedent — existing entries byte-identical):**
+
+```js
+// v0.14 — shared predicate factory (the listOp shape; builtin-phase arity throw like every v0.12/v0.13 helper)
+function predicateQ(name, test) {
+  return (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `${name} expects 1 argument, got ${args.length}`);
+    return test(args[0]);
+  };
+}
+const numberQFn = predicateQ('number?', (v) => typeof v === 'number');
+const stringQFn = predicateQ('string?', (v) => typeof v === 'string');
+const booleanQFn = predicateQ('boolean?', (v) => v === true || v === false);
+const symbolQFn = predicateQ('symbol?', (v) => v instanceof Sym);
+const listQFn = predicateQ('list?', (v) => Array.isArray(v)); // a Vector is NOT a list
+const closureQFn = predicateQ('closure?', (v) => v instanceof Closure);
+const macroQFn = predicateQ('macro?', (v) => v instanceof Macro);
+const hashQFn = predicateQ('hash?', (v) => v instanceof HashMap);
+const fiberQFn = predicateQ('fiber?', (v) => v instanceof Fiber);
+const watcherQFn = predicateQ('watcher?', (v) => v instanceof Watcher);
+const procedureQFn = predicateQ('procedure?', (v) => typeof v === 'function' || v instanceof Closure); // the v0.11 handler-push! contract — a Macro is NOT a procedure
+```
+
+**Pinned value rows (non-errors, direct construction unless noted):** `number?`: `env.get('number?')([1])` → `#t`; `([1.5])` → `#t`; `(["a"])` → `#f`; `([true])` → `#f`; `([new Sym('x')])` → `#f`; `([[]])` → `#f`; `([new Vector([1])])` → `#f`; `([env.get('car')])` → `#f`. `string?`: `(["a"])` → `#t`; `([""])` → `#t`; `([1])` → `#f`; `([new Sym('x')])` → `#f`. `boolean?`: `([true])` → `#t`; `([false])` → `#t`; `([0])` → `#f`; `([1])` → `#f`; `([""])` → `#f`; `([new Sym('x')])` → `#f`. `symbol?`: `([new Sym('x')])` → `#t`; `(["x"])` → `#f`; `([1])` → `#f`. `list?`: `([[]])` → `#t`; `([[1, 2]])` → `#t`; `([new Vector([1])])` → `#f` (the Vector-is-not-a-list row); `([5])` → `#f`; `([new HashMap()])` → `#f`. `closure?`: `([new Closure(['x'], [], env)])` → `#t`; `([env.get('car')])` → `#f`; `([new Macro('m', ['x'], [], env)])` → `#f`; `([new Vector([1])])` → `#f`. `macro?`: `([new Macro('m', ['x'], [], env)])` → `#t`; `([new Closure(['x'], [], env)])` → `#f`; `([env.get('car')])` → `#f`. `hash?`: `([new HashMap()])` → `#t`; `([new Vector([1])])` → `#f`; `([new Sym('x')])` → `#f`. `fiber?`: `([new Fiber([], env, null)])` → `#t`; `([new Watcher('p', null)])` → `#f`; `([new HashMap()])` → `#f`. `watcher?`: `([new Watcher('p', null)])` → `#t`; `([new Fiber([], env, null)])` → `#f`; `([new HashMap()])` → `#f`. `procedure?`: `([env.get('car')])` → `#t`; `([env.get('display')])` → `#t`; `([new Closure(['x'], [], env)])` → `#t`; `([new Macro('m', ['x'], [], env)])` → `#f` (the Macro-is-not-a-procedure row); `([new Vector([1])])` → `#f`; `([new Fiber([], env, null)])` → `#f`; `([new Watcher('p', null)])` → `#f`; `([new HashMap()])` → `#f`; `([1])` → `#f`; `(["a"])` → `#f`; `([true])` → `#f`; `([new Sym('x')])` → `#f`; `([[]])` → `#f`.
+
+**Pinned runSource rows (where syntax allows):** `(number? 1)` → `#t`; `(number? "a")` → `#f`; `(string? "a")` → `#t`; `(string? 1)` → `#f`; `(boolean? #t)` → `#t`; `(boolean? #f)` → `#t`; `(boolean? 1)` → `#f`; `(symbol? (quote a))` → `#t`; `(symbol? "a")` → `#f`; `(list? (quote (1)))` → `#t`; `(list? (quote ()))` → `#t`; `(list? (vector 1))` → `#f`; `(closure? car)` → `#f`; `(define f (lambda (x) x))` + `(closure? f)` → `#t`; `(macro m (x) (quote x))` + `(macro? m)` → `#t`; `(macro? car)` → `#f`; `(hash? (hash))` → `#t`; `(hash? (vector 1))` → `#f`; `(define fb (fiber 1))` + `(fiber? fb)` → `#t`; `(fiber? (hash))` → `#f`; `(watcher? (hash))` → `#f`; `(procedure? car)` → `#t`; `(define f (lambda (x) x))` + `(procedure? f)` → `#t`; `(macro m (x) (quote x))` + `(procedure? m)` → `#f`; `(procedure? (quote a))` → `#f`; `(procedure? (vector 1))` → `#f`. (`watcher?` gets no positive `runSource` row — `watch-dir` needs a real filesystem path; the §v0.12 `test/typeof.test.js` precedent covers watchers via direct construction only.)
+
+### v0.14.2 Higher-order predicates — four builtins (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `exists?` | exactly 2 | `f` must be callable, `lst` must be a list; returns `#t` iff some element satisfies `f`; **short-circuits** on the first satisfying element; empty list → `#f` | `builtin: exists? expects 2 arguments, got <n>`; `builtin: exists? expects a function, got <format(v)>`; `builtin: exists? expects a list, got <format(v)>` |
+| `all?` | exactly 2 | same checks; returns `#t` iff every element satisfies `f`; **short-circuits** on the first falsy element; empty list → `#t` (vacuous truth) | `builtin: all? expects 2 arguments, got <n>`; `builtin: all? expects a function, got <format(v)>`; `builtin: all? expects a list, got <format(v)>` |
+| `find` | exactly 2 | same checks; returns the **first** element for which `f` returns true — the element itself, by identity — else `#f`; short-circuits on the first satisfying element; empty list → `#f` | `builtin: find expects 2 arguments, got <n>`; `builtin: find expects a function, got <format(v)>`; `builtin: find expects a list, got <format(v)>` |
+| `count` | exactly 2 | same checks; returns the number of elements for which `f` returns true (a JS number; `f` runs on **every** element — no short-circuit); empty list → `0` | `builtin: count expects 2 arguments, got <n>`; `builtin: count expects a function, got <format(v)>`; `builtin: count expects a list, got <format(v)>` |
+
+**Callability of `f` (pinned).** `f` must satisfy the §v0.11 `handler-push!` contract verbatim — `typeof f === 'function' || f instanceof Closure` — so a Closure or a builtin function is accepted and a `Macro`/`Vector`/`Fiber`/`Watcher`/`HashMap` instance or any primitive is rejected. This is deliberately `handler-push!`'s contract, NOT `checkFunction`'s (the `map`/`filter`/`fold` helper also accepts any object with `Array.isArray(v.params)` and its message reads `expects a function as its first argument`; the v0.14 builtins pin `handler-push!`'s contract and its `expects a function, got <v>` message shape via the new `checkCallableB` helper).
+
+**`f` application path (pinned).** `f` is invoked on each element through `apply(f, [x])` — the exact call path `map` uses (`args[1].map((x) => apply(args[0], [x]))`) — and the result is tested with `filter`'s truthiness rule verbatim: an element **satisfies** `f` iff `apply(f, [x]) !== false` (only the literal `#f` is falsy; `0`, `""` and `()` are truthy). If `f` throws, the error propagates unchanged (no `try` wrapper).
+
+**Check order (pinned, every entry):** arity → `f` → `lst` → iteration. So `(exists? 5 (quote (1)))` reports the function error (not a list error), `(exists? car 5)` reports the list error, and `(exists? 5 5)` reports the function error (`f` is checked before `lst`).
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the `takeDrop` factory precedent — existing entries byte-identical):**
+
+```js
+// v0.14 — builtin-phase callable check: the exact v0.11 handler-push! contract (NOT checkFunction —
+// that helper's message shape and Array.isArray(v.params) test belong to map/filter/fold)
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+function higherOrder(name, fn) { // arity → f → lst → operation (the takeDrop factory shape)
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [f, lst] = args;
+    checkCallableB(name, f); // f checked BEFORE lst — pinned
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    return fn(f, lst);
+  };
+}
+const existsFn = higherOrder('exists?', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return true; } // short-circuits on the first true
+  return false; // empty list → #f
+});
+const allFn = higherOrder('all?', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) === false) return false; } // short-circuits on the first false
+  return true; // empty list → #t
+});
+const findFn = higherOrder('find', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return x; } // the FIRST satisfying element, by identity
+  return false; // none → #f
+});
+const countFn = higherOrder('count', (f, lst) => {
+  let n = 0;
+  for (const x of lst) { if (apply(f, [x]) !== false) n++; } // no short-circuit — f runs on every element
+  return n; // empty list → 0
+});
+```
+
+**Pinned value rows (non-errors):** `exists?`: `(exists? (lambda (x) (> x 3)) (quote (1 2 3)))` → `#f`; `(exists? (lambda (x) (> x 3)) (quote (1 4)))` → `#t`; `(exists? (lambda (x) (> x 3)) (quote (4 1)))` → `#t` (hit on the first element); `(exists? (lambda (x) #f) (quote (1 2)))` → `#f`; `(exists? (lambda (x) #f) (quote ()))` → `#f`; `(exists? car (quote ((1) (2))))` → `#t` (builtin `f`). `all?`: `(all? (lambda (x) (> x 0)) (quote (1 2 3)))` → `#t`; `(all? (lambda (x) (> x 0)) (quote (1 -1)))` → `#f`; `(all? (lambda (x) #t) (quote ()))` → `#t`; `(all? (lambda (x) #f) (quote ()))` → `#t` (vacuous truth); `(all? (lambda (x) #t) (quote (1 2)))` → `#t`. `find`: `(find (lambda (x) (> x 2)) (quote (1 2 3 4)))` → `3` (the element itself, not a boolean); `(find (lambda (x) (> x 9)) (quote (1 2)))` → `#f`; `(find (lambda (x) #f) (quote ()))` → `#f`; `(find (lambda (x) #t) (quote (7 8)))` → `7`; `(find car (quote ((1 2) (3 4))))` → `(1 2)` (the first pair — `car` of a pair is truthy). `count`: `(count (lambda (x) (> x 1)) (quote (1 2 3)))` → `2`; `(count (lambda (x) (> x 9)) (quote ()))` → `0`; `(count (lambda (x) #t) (quote (1 2 3)))` → `3`; `(count (lambda (x) #f) (quote (1 2 3)))` → `0`; `(count car (quote ((1 2) (3 4))))` → `2` (builtin `f` over a list of pairs).
+
+**Truthiness rows (pinned):** an element satisfies `f` iff `apply(f, [x]) !== false` — `filter`'s rule verbatim — so `(count (lambda (x) 0) (quote (1)))` → `1` (`0` is truthy), `(all? (lambda (x) 0) (quote (1 2)))` → `#t`, and `(exists? (lambda (x) "") (quote (1)))` → `#t` (`""` is truthy).
+
+### v0.14.3 Exact-errors table (every v0.14 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(number?)` | `builtin: number? expects 1 argument, got 0` |
+| builtin | `(number? 1 2)` | `builtin: number? expects 1 argument, got 2` |
+| builtin | `(string?)` | `builtin: string? expects 1 argument, got 0` |
+| builtin | `(string? "a" "b")` | `builtin: string? expects 1 argument, got 2` |
+| builtin | `(boolean?)` | `builtin: boolean? expects 1 argument, got 0` |
+| builtin | `(boolean? #t #f)` | `builtin: boolean? expects 1 argument, got 2` |
+| builtin | `(symbol?)` | `builtin: symbol? expects 1 argument, got 0` |
+| builtin | `(symbol? (quote a) (quote b))` | `builtin: symbol? expects 1 argument, got 2` |
+| builtin | `(list?)` | `builtin: list? expects 1 argument, got 0` |
+| builtin | `(list? (quote (1)) (quote (2)))` | `builtin: list? expects 1 argument, got 2` |
+| builtin | `(closure?)` | `builtin: closure? expects 1 argument, got 0` |
+| builtin | `(closure? car car)` | `builtin: closure? expects 1 argument, got 2` |
+| builtin | `(macro?)` | `builtin: macro? expects 1 argument, got 0` |
+| builtin | `(macro? car car)` | `builtin: macro? expects 1 argument, got 2` |
+| builtin | `(hash?)` | `builtin: hash? expects 1 argument, got 0` |
+| builtin | `(hash? (hash) (hash))` | `builtin: hash? expects 1 argument, got 2` |
+| builtin | `(fiber?)` | `builtin: fiber? expects 1 argument, got 0` |
+| builtin | `(fiber? 1 2)` | `builtin: fiber? expects 1 argument, got 2` |
+| builtin | `(watcher?)` | `builtin: watcher? expects 1 argument, got 0` |
+| builtin | `(watcher? 1 2)` | `builtin: watcher? expects 1 argument, got 2` |
+| builtin | `(procedure?)` | `builtin: procedure? expects 1 argument, got 0` |
+| builtin | `(procedure? car car)` | `builtin: procedure? expects 1 argument, got 2` |
+| builtin | `(exists?)` | `builtin: exists? expects 2 arguments, got 0` |
+| builtin | `(exists? car)` | `builtin: exists? expects 2 arguments, got 1` |
+| builtin | `(exists? car (quote (1)) 2)` | `builtin: exists? expects 2 arguments, got 3` |
+| builtin | `(exists? 5 (quote (1)))` | `builtin: exists? expects a function, got 5` (f checked before lst) |
+| builtin | `(exists? "a" (quote (1)))` | `builtin: exists? expects a function, got a` (strings render raw) |
+| builtin | `(exists? (quote a) (quote (1)))` | `builtin: exists? expects a function, got a` |
+| builtin | `(exists? (vector 1) (quote (1)))` | `builtin: exists? expects a function, got #(1)` |
+| builtin | `(exists? (hash) (quote (1)))` | `builtin: exists? expects a function, got #<hashmap 0>` |
+| builtin | `(macro m (x) (quote x))` + `(exists? m (quote (1)))` | `builtin: exists? expects a function, got #<macro m>` (a Macro is not callable — the §v0.11 handler-push! precedent) |
+| builtin | `(exists? car 5)` | `builtin: exists? expects a list, got 5` |
+| builtin | `(exists? car (vector 1))` | `builtin: exists? expects a list, got #(1)` |
+| builtin | `(exists? 5 5)` | `builtin: exists? expects a function, got 5` (the f check precedes the lst check) |
+| builtin | `(all?)` | `builtin: all? expects 2 arguments, got 0` |
+| builtin | `(all? car)` | `builtin: all? expects 2 arguments, got 1` |
+| builtin | `(all? car (quote (1)) 2)` | `builtin: all? expects 2 arguments, got 3` |
+| builtin | `(all? 5 (quote (1)))` | `builtin: all? expects a function, got 5` |
+| builtin | `(all? car 5)` | `builtin: all? expects a list, got 5` |
+| builtin | `(find)` | `builtin: find expects 2 arguments, got 0` |
+| builtin | `(find car)` | `builtin: find expects 2 arguments, got 1` |
+| builtin | `(find car (quote (1)) 2)` | `builtin: find expects 2 arguments, got 3` |
+| builtin | `(find 5 (quote (1)))` | `builtin: find expects a function, got 5` |
+| builtin | `(find car 5)` | `builtin: find expects a list, got 5` |
+| builtin | `(count)` | `builtin: count expects 2 arguments, got 0` |
+| builtin | `(count car)` | `builtin: count expects 2 arguments, got 1` |
+| builtin | `(count car (quote (1)) 2)` | `builtin: count expects 2 arguments, got 3` |
+| builtin | `(count 5 (quote (1)))` | `builtin: count expects a function, got 5` |
+| builtin | `(count car 5)` | `builtin: count expects a list, got 5` |
+| user | `(exists? (lambda (x) (error "boom")) (quote (1)))` | `user: boom` (f's error propagates — no try wrapper) |
+| user | `(count (lambda (x) (if (= x 1) #t (error "boom"))) (quote (1 2)))` | `user: boom` (count calls f on the second element — no short-circuit) |
+| eval | `(exists? (lambda (x y) x) (quote (1)))` | `eval: closure expects 2 argument(s), got 1` (apply's closure-arity error propagates — the §v0.11 handler.test.js precedent) |
+
+(Non-errors: `(exists? (lambda (x) #f) (quote ()))` → `#f`; `(all? (lambda (x) #f) (quote ()))` → `#t`; `(find (lambda (x) #f) (quote ()))` → `#f`; `(count (lambda (x) #f) (quote ()))` → `0` — the empty-list rows never call `f`, so even a throwing `f` returns the empty-list value: `(count (lambda (x) (error "boom")) (quote ()))` → `0`.)
+
+### v0.14.4 `examples/v14.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the single `(define f (lambda (x) x))` form is silent, so the 21-line program yields exactly 20 stdout lines (one per `display`). File content (pinned):
+
+```
+; v14.sxpr — v0.14 feature tour (SPEC.md §v0.14)
+; Run: node bin/sxpr.js examples/v14.sxpr
+; Pinned expected stdout — exactly the 20 lines after this comment block:
+; #t
+; #f
+; #t
+; #t
+; #t
+; #t
+; #f
+; #f
+; #t
+; #t
+; #t
+; #t
+; #f
+; #t
+; #t
+; #f
+; 3
+; #f
+; 2
+; 0
+
+(display (number? 1))
+(display (number? "a"))
+(display (string? "a"))
+(display (boolean? #t))
+(display (symbol? (quote a)))
+(display (list? (quote (1))))
+(display (list? (vector 1)))
+(display (closure? car))
+(display (procedure? car))
+(define f (lambda (x) x))
+(display (closure? f))
+(display (procedure? f))
+(display (hash? (hash)))
+(display (exists? (lambda (x) (> x 3)) (quote (1 2 3))))
+(display (exists? (lambda (x) (> x 3)) (quote (1 4))))
+(display (all? (lambda (x) (> x 0)) (quote (1 2 3))))
+(display (all? (lambda (x) (> x 0)) (quote (1 -1))))
+(display (find (lambda (x) (> x 2)) (quote (1 2 3 4))))
+(display (find (lambda (x) (> x 9)) (quote (1 2))))
+(display (count (lambda (x) (> x 1)) (quote (1 2 3))))
+(display (count (lambda (x) (> x 9)) (quote ())))
+```
+
+`node bin/sxpr.js examples/v14.sxpr` must print exactly the 20 lines pinned above. Derivation notes: `(number? 1)` → `#t`; `(number? "a")` → `#f`; `(string? "a")` → `#t`; `(boolean? #t)` → `#t`; `(symbol? (quote a))` → `#t`; `(list? (quote (1)))` → `#t`; `(list? (vector 1))` → `#f` (a Vector is not a list); `(closure? car)` → `#f` (a builtin is not a Closure); `(procedure? car)` → `#t`; the `(define f …)` line is silent per §5, which is why 21 program lines produce 20 stdout lines; `(closure? f)` → `#t`; `(procedure? f)` → `#t`; `(hash? (hash))` → `#t`; `(exists? (lambda (x) (> x 3)) (quote (1 2 3)))` → `#f`; `(exists? (lambda (x) (> x 3)) (quote (1 4)))` → `#t`; `(all? (lambda (x) (> x 0)) (quote (1 2 3)))` → `#t`; `(all? (lambda (x) (> x 0)) (quote (1 -1)))` → `#f`; `(find (lambda (x) (> x 2)) (quote (1 2 3 4)))` → `3` (the element itself); `(find (lambda (x) (> x 9)) (quote (1 2)))` → `#f`; `(count (lambda (x) (> x 1)) (quote (1 2 3)))` → `2`; `(count (lambda (x) (> x 9)) (quote ()))` → `0`.
+
+### v0.14.5 v0.1–v0.13 compatibility matrix
+
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/hash.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js` / `test/numext.test.js` / `test/listext.test.js` / `test/typeof.test.js` / `test/stringext.test.js`: the 99 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven; v0.12's eighteen; v0.13's eight); the fifteen v0.14 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `checkFunction` is NOT reused by the four higher-order builtins — `checkCallableB` is a new helper — so `map`/`filter`/`fold` messages are untouched; `typeOfFn` is untouched).
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the fifteen new names join the sorted listing exactly as `installGlobals` defines them; the test pins `typeName`'s strings, not the full listing — the §v0.12/§v0.13 precedent).
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v13 example captures.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `Sym`, `Closure`); `Macro`, `Fiber`, `Watcher`, `HashMap` and `Vector` are consumed by `test/predicates.test.js` via `../src/ast.js` directly (the §v0.11 `Vector` / §v0.12 `test/typeof.test.js` direct-import precedent) — no barrel change.

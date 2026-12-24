@@ -508,6 +508,60 @@ const stringToNumberFn = (args) => {
   return n; // "3.14" → 3.14; "1e3" → 1000; "0x10" → 16; " 42 " → 42; "Infinity" → Infinity
 };
 
+// v0.14 — shared predicate factory (the listOp shape; builtin-phase arity throw like every v0.12/v0.13 helper)
+function predicateQ(name, test) {
+  return (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `${name} expects 1 argument, got ${args.length}`);
+    return test(args[0]);
+  };
+}
+const numberQFn = predicateQ('number?', (v) => typeof v === 'number');
+const stringQFn = predicateQ('string?', (v) => typeof v === 'string');
+const booleanQFn = predicateQ('boolean?', (v) => v === true || v === false);
+const symbolQFn = predicateQ('symbol?', (v) => v instanceof Sym);
+const listQFn = predicateQ('list?', (v) => Array.isArray(v)); // a Vector is NOT a list
+const closureQFn = predicateQ('closure?', (v) => v instanceof Closure);
+const macroQFn = predicateQ('macro?', (v) => v instanceof Macro);
+const hashQFn = predicateQ('hash?', (v) => v instanceof HashMap);
+const fiberQFn = predicateQ('fiber?', (v) => v instanceof Fiber);
+const watcherQFn = predicateQ('watcher?', (v) => v instanceof Watcher);
+const procedureQFn = predicateQ('procedure?', (v) => typeof v === 'function' || v instanceof Closure); // the v0.11 handler-push! contract — a Macro is NOT a procedure
+
+// v0.14 — builtin-phase callable check: the exact v0.11 handler-push! contract (NOT checkFunction —
+// that helper's message shape and Array.isArray(v.params) test belong to map/filter/fold)
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+function higherOrder(name, fn) { // arity → f → lst → operation (the takeDrop factory shape)
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [f, lst] = args;
+    checkCallableB(name, f); // f checked BEFORE lst — pinned
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    return fn(f, lst);
+  };
+}
+const existsFn = higherOrder('exists?', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return true; } // short-circuits on the first true
+  return false; // empty list → #f
+});
+const allFn = higherOrder('all?', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) === false) return false; } // short-circuits on the first false
+  return true; // empty list → #t
+});
+const findFn = higherOrder('find', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return x; } // the FIRST satisfying element, by identity
+  return false; // none → #f
+});
+const countFn = higherOrder('count', (f, lst) => {
+  let n = 0;
+  for (const x of lst) { if (apply(f, [x]) !== false) n++; } // no short-circuit — f runs on every element
+  return n; // empty list → 0
+});
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -753,6 +807,21 @@ export const BUILTIN_TABLE = {
   'string-replace': stringReplaceFn,
   'symbol->string': symbolToStringFn,
   'string->number': stringToNumberFn,
+  'number?': numberQFn,
+  'string?': stringQFn,
+  'boolean?': booleanQFn,
+  'symbol?': symbolQFn,
+  'list?': listQFn,
+  'closure?': closureQFn,
+  'macro?': macroQFn,
+  'hash?': hashQFn,
+  'fiber?': fiberQFn,
+  'watcher?': watcherQFn,
+  'procedure?': procedureQFn,
+  'exists?': existsFn,
+  'all?': allFn,
+  'find': findFn,
+  'count': countFn,
 };
 
 export function installGlobals(opts = {}) {
