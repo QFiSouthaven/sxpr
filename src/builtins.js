@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch } from 'node:fs';
@@ -160,12 +160,16 @@ let write = (s) => process.stdout.write(s);
 let installedEnv = null;
 export function getWriteSink() { return write; }
 export function setWriteSink(fn) { write = fn; }
+export const HANDLERS = [];
 
 export function deepEqual(a, b) {
   if (a === b) return true;
   if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  if (a instanceof Vector && b instanceof Vector) {
+    return a.items.length === b.items.length && a.items.every((el, i) => deepEqual(el, b.items[i]));
   }
   return false;
 }
@@ -189,6 +193,10 @@ function normalizeKey(v) {
   if (v instanceof Sym) return `sym:${v.name}`;
   throw new SxprError('builtin', `hash-set!: unsupported key type: ${format(v)}`);
 }
+
+function checkVectorArg(name, v) { if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`); }
+function checkVectorIndex(name, v) { if (!Number.isInteger(v)) throw new SxprError('builtin', `${name} expects an integer index, got ${format(v)}`); }
+function checkVectorRange(name, i, len) { if (i < 0 || i >= len) throw new SxprError('builtin', `${name}: index out of range: ${format(i)}`); }
 
 const hashFn = (args) => {
   if (args.length !== 0) throw new SxprError('builtin', `hash expects 0 arguments, got ${args.length}`);
@@ -225,6 +233,68 @@ const hashToListFn = (args) => {
   const [h] = args;
   if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash->list expects a hash map, got ${format(h)}`);
   return [...h.map.values()].map(([k, v]) => [k, v]);
+};
+
+const equalFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `equal? expects 2 arguments, got ${args.length}`);
+  return deepEqual(args[0], args[1]);
+};
+const vectorFn = (args) => new Vector([...args]);
+const vectorRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-ref expects 2 arguments, got ${args.length}`);
+  const [v, i] = args;
+  checkVectorArg('vector-ref', v);
+  checkVectorIndex('vector-ref', i);
+  checkVectorRange('vector-ref', i, v.items.length);
+  return v.items[i];
+};
+const vectorSetFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `vector-set! expects 3 arguments, got ${args.length}`);
+  const [v, i, x] = args;
+  checkVectorArg('vector-set!', v);
+  checkVectorIndex('vector-set!', i);
+  checkVectorRange('vector-set!', i, v.items.length);
+  v.items[i] = x;
+  return v;
+};
+const vectorLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-length expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector-length', v);
+  return v.items.length;
+};
+const vectorToListFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector->list expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector->list', v);
+  return v.items.slice();
+};
+const listToVectorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `list->vector expects 1 argument, got ${args.length}`);
+  const [l] = args;
+  if (!Array.isArray(l)) throw new SxprError('builtin', `list->vector expects a list, got ${format(l)}`);
+  return new Vector(l.slice());
+};
+const vectorQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector? expects 1 argument, got ${args.length}`);
+  return args[0] instanceof Vector;
+};
+const handlerPushFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `handler-push! expects 1 argument, got ${args.length}`);
+  const [f] = args;
+  if (!(typeof f === 'function' || f instanceof Closure)) {
+    throw new SxprError('builtin', `handler-push! expects a function, got ${format(f)}`);
+  }
+  HANDLERS.push(f);
+  return f; // the pushed value is returned (aliasing observable: (display (handler-push! display)) → #<builtin>)
+};
+const handlerPopFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `handler-pop! expects 0 arguments, got ${args.length}`);
+  return HANDLERS.length === 0 ? false : HANDLERS.shift(); // #f on empty stack; the popped value otherwise
+};
+const handlerCountFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `handler-count expects 0 arguments, got ${args.length}`);
+  return HANDLERS.length;
 };
 
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
@@ -435,6 +505,17 @@ export const BUILTIN_TABLE = {
   }
   return false;
 },
+  'equal?': equalFn,
+  vector: vectorFn,
+  'vector-ref': vectorRefFn,
+  'vector-set!': vectorSetFn,
+  'vector-length': vectorLengthFn,
+  'vector->list': vectorToListFn,
+  'list->vector': listToVectorFn,
+  'vector?': vectorQFn,
+  'handler-push!': handlerPushFn,
+  'handler-pop!': handlerPopFn,
+  'handler-count': handlerCountFn,
 };
 
 export function installGlobals(opts = {}) {

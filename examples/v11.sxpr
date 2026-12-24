@@ -1,0 +1,43 @@
+; v11.sxpr — v0.11 feature tour (SPEC.md §v0.11)
+; Run: node bin/sxpr.js examples/v11.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; #t
+; #f
+; #f
+; #(1 2 3)
+; 2
+; #(9 2 3)
+; 3
+; (9 2 3)
+; #(a b)
+; #t
+; #f
+; #<builtin>
+; 1
+; boom
+; boom
+; #<builtin>
+; 0
+
+; --- equal? ---------------------------------------------------------------
+(display (equal? (quote (1 2)) (quote (1 2))))
+(display (equal? (quote (1 2)) (quote (1 3))))
+(display (equal? (vector 1 2) (quote (1 2))))
+
+; --- vectors ------------------------------------------------------------------
+(display (vector 1 2 3))
+(define v (vector 1 2 3))
+(display (vector-ref v 1))
+(display (vector-set! v 0 9))
+(display (vector-length v))
+(display (vector->list v))
+(display (list->vector (quote (a b))))
+(display (vector? v))
+(display (vector? (quote ())))
+
+; --- error-handler stack ------------------------------------------------------
+(display (handler-push! display))
+(display (handler-count))
+(display (try (error "boom")))
+(display (handler-pop!))
+(display (handler-count))

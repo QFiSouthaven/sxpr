@@ -2143,3 +2143,339 @@ Every value-producing non-`define` form is wrapped in `(display …)` so the §5
 - `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/heap.test.js` / `test/watch.test.js`: the 55 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five); the seven v0.10 entries are appended → all pass unchanged. `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`), so appending entries cannot break it.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `HashMap` is consumed by `test/hash.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` precedent — the one documented exception to graft 5); `setWriteSink`/`getWriteSink` are consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent — the barrel's export list is untouched).
+
+---
+
+## v0.11 — equal?, vectors, error-handler stack
+
+**Scope.** v0.11 adds exactly three feature groups — **`equal?`** (the structural-equality builtin, plus exactly ONE new rule in the existing exported `deepEqual`: two `Vector` instances compare element-wise), **vectors** (the `Vector` value class beside JS-array lists, the `#(1 2 3)` / `#()` `format` case, and six builtins `vector` / `vector-ref` / `vector-set!` / `vector-length` / `vector->list` / `list->vector` plus the `vector?` predicate), and the **error-handler stack** (the exported `HANDLERS` array plus `handler-push!` / `handler-pop!` / `handler-count`, and the §v0.5.3 `try` form's new handler-invocation step) — and nothing else. §1–§7 and §v0.2–§v0.10 remain in force verbatim; this section extends §3.1's `Value` union to `number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap | Vector`, extends §3.10 (builtin table: 62 → 73 entries — `equal?`, the six vector builtins, `vector?`, the three handler builtins), and amends §v0.5.3's `try` form (the handler-invocation step of §v0.11.3). No new error phase — every v0.11 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'` union (the §v0.2.8/§v0.3.4/§v0.5.4 widening precedent is not needed; `errors.js` already interpolates any phase string). No new guard constant — `equal?`/the vector builtins/the handler builtins are pure JS operations, and the `try` handler loop adds no iteration cap (handlers are a finite stack; a handler that recurses is bounded by the existing `MAX_DEPTH` through `apply`).
+
+**Files touched by v0.11** (every other path in the tree stays byte-identical to v0.10):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — `Vector` class + one `format` case `#(1 2 3)` / `#()` (Sym/Closure/Macro/Fiber/Watcher/HashMap classes and every existing `format` case byte-identical; `Value` typedef extended) |
+| `src/builtins.js` | modify — eleven entries appended to `BUILTIN_TABLE` (62 → 73: `equal?`, `vector`, `vector-ref`, `vector-set!`, `vector-length`, `vector->list`, `list->vector`, `vector?`, `handler-push!`, `handler-pop!`, `handler-count`); the 62 existing entries byte-identical incl. v0.1's pinned quirks; `deepEqual` gains exactly one new rule (the Vector-vs-Vector case of §v0.11.1 — the existing three rules byte-identical); module gains exported `export const HANDLERS = []`; `./ast.js` import gains `Vector` |
+| `src/eval.js` | modify — the `case 'try'` blocks in BOTH `runLoop` and `evalGen` gain the handler-invocation step of §v0.11.3 + `HANDLERS` added to the `./builtins.js` import; ALL v0.1–v0.10 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply` export + every existing special form, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `evalDo`/`MAX_DO_ITERATIONS`, `makeFiber`/`resumeFiber`/`activeFiber`, `setWriteSink`/`getWriteSink`, the `evalGen` mirror) byte-identical; with an empty `HANDLERS` stack the `try` result is byte-identical to v0.5–v0.10 |
+| `test/equal.test.js` | create — number/string/boolean/Sym/list/vector rows incl. the vector-vs-list cross-type `#f` in both directions, arity error |
+| `test/vector.test.js` | create — construction (incl. empty `#()`), ref hit + out-of-range + non-integer index + non-vector receiver errors, set! mutation + aliasing + same error rows, length, vector->list, list->vector + non-list error, vector? true/false rows, arity errors |
+| `test/handler.test.js` | create — empty-stack pop → `#f` and count 0; push `display` → returns the function value, count 1; `(try (error "boom"))` with a `display` handler → capture shows the handler wrote `"boom\n"` AND try returns `"boom"`; handler-throws case → try propagates the handler's error; successful try runs no handlers; nested `(try (try (error "x")))` → handlers run exactly once; pop returns the handler and count decrements; push non-function error; pop/count arity errors |
+| `examples/v11.sxpr` | create — exercises every v0.11 feature; header comment pins exact expected stdout (§v0.11.5) |
+| `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.10 test and example | **unchanged** — `Vector` is consumed by `test/vector.test.js` and `test/equal.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` / §v0.10 `HashMap` precedent — the barrel's export list is untouched); `HANDLERS` is consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent) and by `test/handler.test.js` via `../src/builtins.js` directly |
+
+**Import-cycle note.** `src/eval.js`'s `./builtins.js` import widens from `{ installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink }` to `{ installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink, HANDLERS }`. `src/builtins.js`'s `./ast.js` import widens from `{ format, Closure, Sym, Macro, Fiber, Watcher, HashMap }` to `{ format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector }`. No new cycle: the only cycle stays the hoisted-function `eval.js` ↔ `builtins.js` pair (§v0.2.7). **TDZ rule:** `HANDLERS` is an `export const` — `eval.js` must read it only inside function bodies (the §v0.5.7 `BUILTIN_TABLE` precedent: in the `index.js` import order, `builtins.js`'s dependency `eval.js` runs its body before `builtins.js`'s module initializers complete, so a module-top-level read in `eval.js` would throw `ReferenceError`). The v0.11 `try` code reads `HANDLERS` inside `runLoop`/`evalGen` function bodies — compliant. `Vector` is a hoisted `class` declaration in `ast.js` (classes are hoisted but TDZ-scoped to their own module body; `builtins.js`/`eval.js` read it only inside function bodies, the same pattern as `HashMap`).
+
+### v0.11.1 `equal?` — builtin + the single `deepEqual` Vector rule (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `equal?` | exactly 2 | returns `deepEqual(args[0], args[1])` as a JS boolean — the existing exported helper, extended per below | `builtin: equal? expects 2 arguments, got <n>` |
+
+`equal?`'s arity error uses phase `'builtin'` with the §v0.2 `strArity`/`listArity` template (`argument` vs `arguments` pluralized by `n === 1`): `(equal?)` → `builtin: equal? expects 2 arguments, got 0`, `(equal? 1)` → `... got 1`, `(equal? 1 2 3)` → `... got 3`. `equal?` adds no other type rules — it is a thin wrapper over `deepEqual` and never throws a type error (any two values of any types are a legal argument pair).
+
+**`deepEqual` — the existing export, extended with exactly ONE new rule.** The v0.6 export (used by `assoc` and the §v0.7 `case` label matcher) is:
+
+```js
+export function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  return false;
+}
+```
+
+v0.11 adds exactly one rule — placed after the Array rule and before `return false`; the three existing rules stay byte-identical:
+
+```js
+  if (a instanceof Vector && b instanceof Vector) {
+    return a.items.length === b.items.length && a.items.every((el, i) => deepEqual(el, b.items[i]));
+  }
+```
+
+The complete v0.11 `deepEqual` contract (every pair type, exhaustive):
+
+| `a` / `b` pair | result | rule |
+|---|---|---|
+| identical JS values (`===`, incl. the same Vector instance) | `#t` | existing rule 1 |
+| `Sym` / `Sym` | `a.name === b.name` | existing rule 2 |
+| `Array` / `Array` | same length and every element `deepEqual` | existing rule 3 |
+| `Vector` / `Vector` (distinct instances) | same length and every element `deepEqual` | **NEW — the only v0.11 rule** |
+| every other pair (number/string, number/Sym, string/Sym, boolean/number, **Vector/Array**, Vector/Closure, Array/Closure, …) | `#f` | fall-through `return false` (unchanged) |
+
+**No other cross-type pair becomes equal.** A `Vector` NEVER equals a list array — `(equal? (vector 1 2) (quote (1 2)))` → `#f` and `(equal? (quote (1 2)) (vector 1 2))` → `#f` (both directions pinned). The new rule is purely additive: no existing test passes two `Vector` instances to `deepEqual` (the v0.6 `assoc` tests use number/string/Sym keys; the v0.7 `case` tests use number/Sym/string labels), so `test/assoc.test.js` and `test/case.test.js` are unaffected.
+
+```js
+const equalFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `equal? expects 2 arguments, got ${args.length}`);
+  return deepEqual(args[0], args[1]);
+};
+```
+
+### v0.11.2 Vectors — `Vector` value + six builtins + `vector?` (src/ast.js + src/builtins.js)
+
+**Value (`src/ast.js`):** `export class Vector { constructor(items) }` — `items: Value[]` is the backing array (the constructor stores the given array as `this.items`; callers always pass a fresh array, so a stored array is never aliased to a caller's list except where documented). `format` gains exactly one new case, placed after the `HashMap` case and before the `typeof v === 'function'` case: `v instanceof Vector` → `` `#(${v.items.map(format).join(' ')})` `` → `#(1 2 3)`, and the empty vector renders `#()` (the join of zero elements is `""`, mirroring the `[]` → `()` array rule). The `Sym`, `Closure`, `Macro`, `Fiber`, `Watcher`, `HashMap` classes and every other `format` case stay byte-identical. The `Value` typedef becomes `number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap | Vector`.
+
+```js
+export class Vector {
+  /** @param {Value[]} items */
+  constructor(items) {
+    this.items = items;
+  }
+}
+```
+
+**Builtins (eleven entries appended to `BUILTIN_TABLE`; all errors phase `'builtin'`; offending values render via `format` — strings raw, the §v0.10 hash precedent, NOT `renderArg`):**
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `equal?` | exactly 2 | §v0.11.1 — `deepEqual(a, b)` | `builtin: equal? expects 2 arguments, got <n>` |
+| `vector` | ≥0, variadic | `new Vector([...args])` — a fresh Vector holding all evaluated arguments; `(vector)` → `#()` | — (no errors, the `list` precedent) |
+| `vector-ref` | exactly 2 | `v` must be a `Vector`; `i` must be an integer (`Number.isInteger`); `i` must be in `[0, v.items.length - 1]`; returns `v.items[i]` | `builtin: vector-ref expects 2 arguments, got <n>`; `builtin: vector-ref expects a vector, got <format(v)>`; `builtin: vector-ref expects an integer index, got <format(i)>`; `builtin: vector-ref: index out of range: <format(i)>` |
+| `vector-set!` | exactly 3 | same three checks with the same message shapes naming `vector-set!`; `v.items[i] = x` **in place**; returns the **same `v` instance** (aliasing observable — `(define v (vector 1 2))` + `(vector-set! v 0 9)` + `(str v)` → `"#(9 2)"`) | `builtin: vector-set! expects 3 arguments, got <n>`; `builtin: vector-set! expects a vector, got <format(v)>`; `builtin: vector-set! expects an integer index, got <format(i)>`; `builtin: vector-set!: index out of range: <format(i)>` |
+| `vector-length` | exactly 1 | `v` must be a `Vector`; returns `v.items.length` as a JS number | `builtin: vector-length expects 1 argument, got <n>`; `builtin: vector-length expects a vector, got <format(v)>` |
+| `vector->list` | exactly 1 | `v` must be a `Vector`; returns `v.items.slice()` — a **plain list array** (a fresh array; the `reverse` input-never-aliased precedent — mutating the result never touches the vector) | `builtin: vector->list expects 1 argument, got <n>`; `builtin: vector->list expects a vector, got <format(v)>` |
+| `list->vector` | exactly 1 | `l` must be a list (`Array.isArray`); returns `new Vector(l.slice())`. A `Vector` argument is rejected — a Vector is not an Array (`(list->vector (vector 1))` → `builtin: list->vector expects a list, got #(1)`) | `builtin: list->vector expects 1 argument, got <n>`; `builtin: list->vector expects a list, got <format(l)>` |
+| `vector?` | exactly 1 | `args[0] instanceof Vector` as a JS boolean (the `null?` predicate shape) | `builtin: vector? expects 1 argument, got <n>` |
+| `handler-push!` | exactly 1 | §v0.11.3 — `f` must be callable (`typeof f === 'function' \|\| f instanceof Closure`, the §v0.5 `sort` comparator-check shape; a `Macro` is NOT callable and reports the function error); pushes onto `HANDLERS`; returns `f` | `builtin: handler-push! expects 1 argument, got <n>`; `builtin: handler-push! expects a function, got <format(f)>` |
+| `handler-pop!` | exactly 0 | §v0.11.3 — pops and returns the most recent handler, or `#f` (`false`) when the stack is empty | `builtin: handler-pop! expects 0 arguments, got <n>` |
+| `handler-count` | exactly 0 | §v0.11.3 — `HANDLERS.length` as a JS number | `builtin: handler-count expects 0 arguments, got <n>` |
+
+**Check order (pinned, every vector builtin):** arity → receiver (`v instanceof Vector`) → index (`Number.isInteger(i)`) → range (`0 ≤ i < v.items.length`) → operation — the §v0.10 "arity → receiver → key → operation" precedent. So `(vector-set! 5 "x" 1)` reports the receiver error (not the index error), and `(vector-ref v "x" 1)` reports the arity error first. The range message renders the index via `format(i)` (for an integer, identical to `String(i)`): `builtin: vector-ref: index out of range: 3`, `builtin: vector-set!: index out of range: -1`.
+
+**Reference implementation (`src/builtins.js`, appended to `BUILTIN_TABLE`; named consts follow the `carFn`/`hashFn` precedent — the existing entries stay byte-identical):**
+
+```js
+function checkVectorArg(name, v) {
+  if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`);
+}
+function checkVectorIndex(name, v) {
+  if (!Number.isInteger(v)) throw new SxprError('builtin', `${name} expects an integer index, got ${format(v)}`);
+}
+function checkVectorRange(name, i, len) {
+  if (i < 0 || i >= len) throw new SxprError('builtin', `${name}: index out of range: ${format(i)}`);
+}
+
+const vectorFn = (args) => new Vector([...args]);
+const vectorRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-ref expects 2 arguments, got ${args.length}`);
+  const [v, i] = args;
+  checkVectorArg('vector-ref', v);
+  checkVectorIndex('vector-ref', i);
+  checkVectorRange('vector-ref', i, v.items.length);
+  return v.items[i];
+};
+const vectorSetFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `vector-set! expects 3 arguments, got ${args.length}`);
+  const [v, i, x] = args;
+  checkVectorArg('vector-set!', v);
+  checkVectorIndex('vector-set!', i);
+  checkVectorRange('vector-set!', i, v.items.length);
+  v.items[i] = x;
+  return v;
+};
+const vectorLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-length expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector-length', v);
+  return v.items.length;
+};
+const vectorToListFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector->list expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector->list', v);
+  return v.items.slice();
+};
+const listToVectorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `list->vector expects 1 argument, got ${args.length}`);
+  const [l] = args;
+  if (!Array.isArray(l)) throw new SxprError('builtin', `list->vector expects a list, got ${format(l)}`);
+  return new Vector(l.slice());
+};
+const vectorQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector? expects 1 argument, got ${args.length}`);
+  return args[0] instanceof Vector;
+};
+```
+
+**Name-collision check:** none of the eleven names collides with the 62 existing entries (`equal?`/`vector`/`vector-ref`/`vector-set!`/`vector-length`/`vector->list`/`list->vector`/`vector?`/`handler-push!`/`handler-pop!`/`handler-count` are distinct from `str`/`assoc`/`length`/`list-ref`/`hash-*`/`set-car!`/`set-cdr!`; `vector?` follows the `null?`/`hash-has?` predicate naming). `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the eleven new names are auto-defined; `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`) and is unaffected.
+
+### v0.11.3 Error-handler stack — `HANDLERS` + three builtins + `try` invocation (src/builtins.js + src/eval.js)
+
+**The stack (`src/builtins.js`):** a module-level exported array, the `write`/`installedEnv` module-state precedent widened to an export:
+
+```js
+export const HANDLERS = [];
+```
+
+`HANDLERS` is the single global handler stack — module state shared by every `installGlobals()` env and every `runSource` call (tests must manage it explicitly: every test that pushes pops before finishing; §v0.11.6). It is consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent — the barrel's export list is untouched) and by `test/handler.test.js` via `../src/builtins.js` directly (the §v0.3 `Macro` / §v0.10 `HashMap` direct-import precedent).
+
+**The three builtins (exact reference code; full contracts in the §v0.11.2 table):**
+
+```js
+const handlerPushFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `handler-push! expects 1 argument, got ${args.length}`);
+  const [f] = args;
+  if (!(typeof f === 'function' || f instanceof Closure)) {
+    throw new SxprError('builtin', `handler-push! expects a function, got ${format(f)}`);
+  }
+  HANDLERS.push(f);
+  return f; // the pushed value is returned (aliasing observable: (display (handler-push! display)) → #<builtin>)
+};
+const handlerPopFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `handler-pop! expects 0 arguments, got ${args.length}`);
+  return HANDLERS.length === 0 ? false : HANDLERS.pop(); // #f on empty stack; the popped value otherwise
+};
+const handlerCountFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `handler-count expects 0 arguments, got ${args.length}`);
+  return HANDLERS.length;
+};
+```
+
+The callable check is the dedicated §v0.5 `sort` comparator shape (`typeof f === 'function' || f instanceof Closure`), NOT the loose `checkFunction` helper (which also accepts `Macro`s via `Array.isArray(v.params)`): `(handler-push! sq)` after `(macro sq (x) (quote x))` → `builtin: handler-push! expects a function, got #<macro sq>`.
+
+**The `try` form (`src/eval.js`, both paths).** §v0.5.3's `try` contract is amended with exactly one step: when the caught error is an `SxprError`, BEFORE returning the message, call every active handler in **most-recent-first** order (`for (let i = HANDLERS.length - 1; i >= 0; i--)`) with the error message string as the single argument via the normal `apply` path (`apply(HANDLERS[i], [message])` — the existing `eval.js` `apply` export: a builtin handler is invoked as `fn([message])`, a Closure handler binds its one param to the string and runs its body). If a handler itself throws, **that error propagates from `try`** instead of the message being returned (the original error is lost; the remaining handlers are not called). The `runLoop` body becomes:
+
+```js
+case 'try': {
+  if (expr.length !== 2) throw new SxprError('eval', `try expects exactly 1 argument, got ${expr.length - 1}`);
+  try {
+    return evalOperand(expr[1], frame);
+  } catch (err) {
+    if (err instanceof SxprError) {
+      const message = err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+      for (let i = HANDLERS.length - 1; i >= 0; i--) {
+        apply(HANDLERS[i], [message]); // v0.11: handlers run before the message is returned
+      }
+      return message;
+    }
+    return typeof err?.message === 'string' ? err.message : String(err);
+  }
+}
+```
+
+The `evalGen` mirror is identical with `evalOperand(expr[1], frame)` → `yield* evalOperandGen(expr[1], frame)` (the §v0.9 mirror rule: same structure, same validation, same messages). The handler invocation uses the plain `apply` (the `runLoop` path) even when reached from `evalGen` — the same documented boundary as macro templates (§v0.9.1: a handler Closure whose body contains `(yield ...)` throws `eval: yield outside of fiber` when invoked from a fiber's `try`).
+
+**The handler argument is exactly the string `try` returns** — for phase `'user'` the message with the `user: ` prefix stripped (the `error` builtin's argument verbatim: `(try (error "boom"))` with a `display` handler → the handler writes `boom\n` and `try` returns `"boom"`); for every other `SxprError` phase the full composed message (`(try (parse-int "1.5"))` with a `display` handler → the handler writes `builtin: parse-int: invalid integer: 1.5\n`).
+
+**Pinned semantics:**
+- **Empty stack = byte-identical `try`.** With `HANDLERS.length === 0` the loop body never executes and the returned string is the same expression v0.5–v0.10 computed (`err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message`) — `test/error.test.js` passes untouched (its `installGlobals({ write: () => {} })` envs share the module `HANDLERS`, which its sources never push to).
+- **Native JS errors do NOT invoke handlers.** The handler step lives in the `err instanceof SxprError` branch only; the native normalization branch (`return typeof err?.message === 'string' ? err.message : String(err)`) is byte-identical to v0.5–v0.10.
+- **Handlers run exactly once per caught error, by the try that catches it.** Nested `(try (try (error "x")))`: the inner `try` catches, runs the handlers once, returns `"x"`; the outer `try` sees a successful operand and runs no handlers — exactly one handler round total.
+- **A successful `try` runs no handlers** (no error → no catch → no handler round).
+- **A throwing handler propagates:** `(handler-push! (lambda (x) (error "hb")))` + `(try (error "boom"))` → the handler's `(error "hb")` throws `user: hb` through `apply` → `try` throws `user: hb` (the `"boom"` message is never returned). A wrong-arity handler surfaces the `apply` arity error: `(handler-push! (lambda (x y) x))` + `(try (error "boom"))` → `eval: closure expects 2 argument(s), got 1` propagates from `try`.
+- **Handlers are invoked in most-recent-first order** (LIFO — the stack's pop order), each exactly once per caught error.
+
+### v0.11.4 Exact-errors table (every v0.11 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(equal?)` | `builtin: equal? expects 2 arguments, got 0` |
+| builtin | `(equal? 1)` | `builtin: equal? expects 2 arguments, got 1` |
+| builtin | `(equal? 1 2 3)` | `builtin: equal? expects 2 arguments, got 3` |
+| builtin | `(vector-ref v)` — `v` a Vector | `builtin: vector-ref expects 2 arguments, got 1` |
+| builtin | `(vector-ref v 0 1)` | `builtin: vector-ref expects 2 arguments, got 3` |
+| builtin | `(vector-ref 5 0)` | `builtin: vector-ref expects a vector, got 5` |
+| builtin | `(vector-ref "ab" 0)` | `builtin: vector-ref expects a vector, got ab` |
+| builtin | `(vector-ref (quote (1 2)) 0)` | `builtin: vector-ref expects a vector, got (1 2)` |
+| builtin | `(vector-ref v "x")` — non-integer index | `builtin: vector-ref expects an integer index, got x` |
+| builtin | `(vector-ref v 1.5)` — non-integer index | `builtin: vector-ref expects an integer index, got 1.5` |
+| builtin | `(vector-ref v 3)` on a 3-element vector | `builtin: vector-ref: index out of range: 3` |
+| builtin | `(vector-ref v -1)` | `builtin: vector-ref: index out of range: -1` |
+| builtin | `(vector-set! v 0)` — `v` a Vector | `builtin: vector-set! expects 3 arguments, got 2` |
+| builtin | `(vector-set! v 0 1 2)` | `builtin: vector-set! expects 3 arguments, got 4` |
+| builtin | `(vector-set! 5 0 1)` | `builtin: vector-set! expects a vector, got 5` |
+| builtin | `(vector-set! (quote (1)) 0 1)` | `builtin: vector-set! expects a vector, got (1)` |
+| builtin | `(vector-set! v "x" 1)` — non-integer index | `builtin: vector-set! expects an integer index, got x` |
+| builtin | `(vector-set! v 1.5 1)` — non-integer index | `builtin: vector-set! expects an integer index, got 1.5` |
+| builtin | `(vector-set! v 3 1)` on a 3-element vector | `builtin: vector-set!: index out of range: 3` |
+| builtin | `(vector-set! v -1 1)` | `builtin: vector-set!: index out of range: -1` |
+| builtin | `(vector-length)` | `builtin: vector-length expects 1 argument, got 0` |
+| builtin | `(vector-length v 1)` | `builtin: vector-length expects 1 argument, got 2` |
+| builtin | `(vector-length 5)` | `builtin: vector-length expects a vector, got 5` |
+| builtin | `(vector-length (quote (1)))` | `builtin: vector-length expects a vector, got (1)` |
+| builtin | `(vector->list)` | `builtin: vector->list expects 1 argument, got 0` |
+| builtin | `(vector->list v 1)` | `builtin: vector->list expects 1 argument, got 2` |
+| builtin | `(vector->list 5)` | `builtin: vector->list expects a vector, got 5` |
+| builtin | `(vector->list (quote (1)))` | `builtin: vector->list expects a vector, got (1)` |
+| builtin | `(list->vector)` | `builtin: list->vector expects 1 argument, got 0` |
+| builtin | `(list->vector (quote (1)) 2)` | `builtin: list->vector expects 1 argument, got 2` |
+| builtin | `(list->vector 5)` | `builtin: list->vector expects a list, got 5` |
+| builtin | `(list->vector "ab")` | `builtin: list->vector expects a list, got ab` |
+| builtin | `(list->vector v)` — a Vector is not a list | `builtin: list->vector expects a list, got #(1 2 3)` |
+| builtin | `(vector?)` | `builtin: vector? expects 1 argument, got 0` |
+| builtin | `(vector? 1 2)` | `builtin: vector? expects 1 argument, got 2` |
+| builtin | `(handler-push!)` | `builtin: handler-push! expects 1 argument, got 0` |
+| builtin | `(handler-push! display 2)` | `builtin: handler-push! expects 1 argument, got 2` |
+| builtin | `(handler-push! 5)` | `builtin: handler-push! expects a function, got 5` |
+| builtin | `(handler-push! (quote (1)))` | `builtin: handler-push! expects a function, got (1)` |
+| builtin | `(handler-push! sq)` after `(macro sq (x) (quote x))` — Macro not callable | `builtin: handler-push! expects a function, got #<macro sq>` |
+| builtin | `(handler-pop! 1)` | `builtin: handler-pop! expects 0 arguments, got 1` |
+| builtin | `(handler-pop! 1 2)` | `builtin: handler-pop! expects 0 arguments, got 2` |
+| builtin | `(handler-count 1)` | `builtin: handler-count expects 0 arguments, got 1` |
+| builtin | `(handler-count 1 2)` | `builtin: handler-count expects 0 arguments, got 2` |
+| user | `(handler-push! (lambda (x) (error "hb")))` + `(try (error "boom"))` — handler throws | `user: hb` (the handler's error propagates from `try`; the `"boom"` message is never returned) |
+| eval | `(handler-push! (lambda (x y) x))` + `(try (error "boom"))` — handler arity via `apply` | `eval: closure expects 2 argument(s), got 1` (phase `eval`, from `apply`, propagates from `try`) |
+
+(Non-errors: `(vector)` → `#()`; `(vector-ref v 0)` → the element; `(vector-set! v 0 9)` → the same Vector instance; `(vector-length (vector))` → `0`; `(vector->list (vector))` → `()`; `(list->vector (quote ()))` → `#()`; `(equal? 1 1)` → `#t`; `(handler-pop!)` on an empty stack → `#f`; `(handler-count)` → the stack size; `(try (+ 1 2))` → `3` with zero handler calls. The v0.5 `try` arity errors — `eval: try expects exactly 1 argument, got 0` / `got 2` — are unchanged and are never self-caught.)
+
+### v0.11.5 `examples/v11.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing (the single `(define v (vector 1 2 3))` form is silent; there are no `macro` forms, so no echo lines). The handler demo pushes `display` and pops it, leaving the global `HANDLERS` stack empty at the end of the run. File content (pinned):
+
+```
+; v11.sxpr — v0.11 feature tour (SPEC.md §v0.11)
+; Run: node bin/sxpr.js examples/v11.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; #t
+; #f
+; #f
+; #(1 2 3)
+; 2
+; #(9 2 3)
+; 3
+; (9 2 3)
+; #(a b)
+; #t
+; #f
+; #<builtin>
+; 1
+; boom
+; boom
+; #<builtin>
+; 0
+
+; --- equal? ---------------------------------------------------------------
+(display (equal? (quote (1 2)) (quote (1 2))))
+(display (equal? (quote (1 2)) (quote (1 3))))
+(display (equal? (vector 1 2) (quote (1 2))))
+
+; --- vectors ------------------------------------------------------------------
+(display (vector 1 2 3))
+(define v (vector 1 2 3))
+(display (vector-ref v 1))
+(display (vector-set! v 0 9))
+(display (vector-length v))
+(display (vector->list v))
+(display (list->vector (quote (a b))))
+(display (vector? v))
+(display (vector? (quote ())))
+
+; --- error-handler stack ------------------------------------------------------
+(display (handler-push! display))
+(display (handler-count))
+(display (try (error "boom")))
+(display (handler-pop!))
+(display (handler-count))
+```
+
+`node bin/sxpr.js examples/v11.sxpr` must print exactly the 17 lines pinned above. Derivation notes: `(equal? (quote (1 2)) (quote (1 2)))` → `#t` (existing Array rule); `(equal? (quote (1 2)) (quote (1 3)))` → `#f`; `(equal? (vector 1 2) (quote (1 2)))` → `#f` (the §v0.11.1 cross-type rule — a Vector never equals a list); `(display (vector 1 2 3))` → `#(1 2 3)` (the new `format` case); `(define v (vector 1 2 3))` silent; `(vector-ref v 1)` → `2`; `(vector-set! v 0 9)` returns the same instance → `#(9 2 3)` (aliasing observable); `(vector-length v)` → `3`; `(vector->list v)` → `(9 2 3)` (the mutated items as a plain list); `(list->vector (quote (a b)))` → `#(a b)`; `(vector? v)` → `#t`; `(vector? (quote ()))` → `#f`; `(display (handler-push! display))` → the pushed builtin renders `#<builtin>`; `(handler-count)` → `1`; `(display (try (error "boom")))` → the `display` handler is invoked with `"boom"` and writes `boom\n` (line 14), then the outer `display` writes the `try` return value `"boom"` (line 15) — both the handler's output and the try result are visible; `(display (handler-pop!))` → the popped builtin `#<builtin>`; `(handler-count)` → `0`.
+
+### v0.11.6 v0.1–v0.10 compatibility matrix
+
+- `test/error.test.js`: the v0.11 `try` case computes the same message expression as v0.5–v0.10 and runs the handler loop over an empty `HANDLERS` array (zero iterations) in every test — every assertion (success passthrough, `user:` stripping, builtin/eval/macro-phase catches, native-JS normalization, nested try, the `(display (try (error "boom")))` capture `"boom\n"`) passes **untouched**. The file's sources never push handlers, and `test/handler.test.js` (which does push) pops everything it pushes, so no cross-file state leak exists.
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/hash.test.js`: `runLoop`/`evalGen` are byte-identical except the two `case 'try'` bodies and the widened `./builtins.js` import → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v10 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/heap.test.js` / `test/watch.test.js`: the 62 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven); the eleven v0.11 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it). `deepEqual`'s three existing rules are byte-identical and no existing test passes two Vectors to it → `test/assoc.test.js` / `test/case.test.js` unaffected.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `Vector` is consumed by `test/vector.test.js` / `test/equal.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` / §v0.10 `HashMap` precedent); `HANDLERS` is consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent) and by `test/handler.test.js` via `../src/builtins.js` directly.

@@ -17,11 +17,12 @@
  * Updated for v0.8: do special form (SPEC.md §v0.8.3)
  * Updated for v0.9: fibers — fiber/resume/yield + evalGen mirror (SPEC.md §v0.9.1)
  * Updated for v0.10: with-output-to-string special form (SPEC.md §v0.10.3)
+ * Updated for v0.11: equal?/vectors/handler stack — try-form handler invocation (SPEC.md §v0.11.3)
  */
 import { SxprError } from './errors.js';
 import { Sym, Closure, format, Macro, Fiber } from './ast.js';
 import { Environment } from './env.js';
-import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink } from './builtins.js';
+import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink, HANDLERS } from './builtins.js';
 import { readFileSync } from 'node:fs';
 import { tokenize } from './lexer.js';
 import { parseAll } from './parser.js';
@@ -420,7 +421,11 @@ function runLoop(exp, env) {
             return evalOperand(expr[1], frame);
           } catch (err) {
             if (err instanceof SxprError) {
-              return err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+              const message = err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+              for (let i = HANDLERS.length - 1; i >= 0; i--) {
+                apply(HANDLERS[i], [message]); // v0.11: handlers run before the message is returned
+              }
+              return message;
             }
             return typeof err?.message === 'string' ? err.message : String(err);
           }
@@ -630,7 +635,9 @@ function runLoop(exp, env) {
     }
 
     if (args.length === 0) {
-      return operator; // (x) — a lone value wrapped in parens evaluates to itself
+      // (x) / ((…)) — a lone value wrapped in parens evaluates to the operator's
+      // value; a non-callable ATOM head ((1), ("a"), #t…) yields the datum itself.
+      return head instanceof Sym || Array.isArray(head) ? operator : expr;
     }
 
     throw new SxprError('eval', `not a function: ${format(operator)}`);
@@ -1108,7 +1115,11 @@ function* evalGen(exp, env) {
             return yield* evalOperandGen(expr[1], frame);
           } catch (err) {
             if (err instanceof SxprError) {
-              return err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+              const message = err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+              for (let i = HANDLERS.length - 1; i >= 0; i--) {
+                apply(HANDLERS[i], [message]); // v0.11: handlers run before the message is returned
+              }
+              return message;
             }
             return typeof err?.message === 'string' ? err.message : String(err);
           }
@@ -1347,7 +1358,9 @@ function* evalGen(exp, env) {
     }
 
     if (args.length === 0) {
-      return operator; // (x) — a lone value wrapped in parens evaluates to itself
+      // (x) / ((…)) — a lone value wrapped in parens evaluates to the operator's
+      // value; a non-callable ATOM head ((1), ("a"), #t…) yields the datum itself.
+      return head instanceof Sym || Array.isArray(head) ? operator : expr;
     }
 
     throw new SxprError('eval', `not a function: ${format(operator)}`);

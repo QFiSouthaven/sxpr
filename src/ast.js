@@ -1,5 +1,5 @@
 /**
- * @typedef {number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap} Value
+ * @typedef {number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap | Vector} Value
  */
 
 export class Sym {
@@ -59,6 +59,13 @@ export class HashMap {
   }
 }
 
+export class Vector {
+  /** @param {Value[]} items */
+  constructor(items) {
+    this.items = items;
+  }
+}
+
 export function format(v) {
   if (typeof v === 'number') return String(v);
   if (typeof v === 'string') return v;
@@ -70,6 +77,7 @@ export function format(v) {
   if (v instanceof Fiber) return `#<fiber ${v.state}>`;
   if (v instanceof Watcher) return `#<watcher ${v.path}>`;
   if (v instanceof HashMap) return `#<hashmap ${v.map.size}>`;
+  if (v instanceof Vector) return `#(${v.items.map(format).join(' ')})`;
   if (typeof v === 'function') return '#<builtin>';
   return String(v);
 }
