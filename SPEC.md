@@ -1501,3 +1501,237 @@ gensym: (args) => {
 - `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js`: the 45 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons); `gensym` is appended and `deepEqual` gains only the `export` keyword → all pass unchanged.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `deepEqual` stays module-internal to `eval.js` (the §v0.2.7/§v0.5.7 precedent).
+
+---
+
+## v0.8 — Conversions, destructive mutation, do
+
+**Scope.** v0.8 adds exactly three feature groups — the conversions (`number->string`, `string->symbol`), the destructive list mutators (`set-car!`, `set-cdr!`), and the `do` loop — and nothing else. §1–§7 and §v0.2–§v0.7 remain in force verbatim; this section extends §3.9 (special forms: twenty → twenty-one — `do` joins `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`/`quasiquote`/`unquote`/`for`/`while`/`apply`/`try`/`eval`/`import`/`case`) and §3.10 (builtin table: 46 → 50 entries — `number->string`, `string->symbol`, `set-car!`, `set-cdr!`). No new error phase — every v0.8 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'` union (the §v0.2.8/§v0.3.4/§v0.5.4 widening precedent is not needed; `errors.js` already interpolates any phase string). One new guard constant — `MAX_DO_ITERATIONS` joins the guard family (`MAX_DEPTH` §3.7, `MAX_TAIL_ITERATIONS` §v0.2.1, `MAX_MACRO_EXPANSIONS` §v0.3.3, `MAX_WHILE_ITERATIONS` §v0.4.4).
+
+**Files touched by v0.8** (every other path in the tree stays byte-identical to v0.7):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four entries appended to `BUILTIN_TABLE` (46 → 50); the 46 existing entries byte-identical incl. v0.1's pinned quirks; no new imports (`SxprError`, `format`, `Sym` are already imported); `installGlobals(opts)` signature and sink behavior unchanged |
+| `src/eval.js` | modify — `do` special form (§v0.8.3): `SPECIAL_FORMS` 20 → 21, new `case 'do'` block, module-level `MAX_DO_ITERATIONS = 1_000_000`; ALL v0.1–v0.7 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply` export + `apply`/`try`/`eval`/`import`/`case` special forms, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `for`/`while`/`MAX_WHILE_ITERATIONS`) byte-identical |
+| `test/conversions.test.js` | create — table-driven `number->string` (int, negative, float), `string->symbol` (display, deepEqual of two same-name results), arity + type error rows for both names |
+| `test/mutate.test.js` | create — `set-car!` basic + same-instance return + aliasing via nested list + empty-list/non-list/arity errors; `set-cdr!` tail replacement + aliasing + non-list-value/empty-list/arity errors |
+| `test/do.test.js` | create — canonical counter, multi-binding, zero bindings, result-clause value semantics, no-result test clause → `#f`, step-less carry of a `set!`-mutated value, malformed binding error, malformed test clause error, iteration-cap error |
+| `examples/v08.sxpr` | create — exercises every v0.8 feature; header comment pins exact expected stdout (§v0.8.5) |
+| `src/ast.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.7 test and example | **unchanged** — `string->symbol` returns an existing `Sym` instance and the mutators mutate existing arrays (no new AST class, no `format` change); `do` needs no lexer/parser change; the barrel already exports every name the new tests import (`runSource`, `SxprError`, `Sym`) |
+
+**Import-cycle note.** Neither modified module gains an import: the four new builtins use only `SxprError`/`format`/`Sym` (already imported by `builtins.js`), and `do` uses only `SxprError`/`Sym`/`Environment`/`evalOperand` (already in `eval.js`). The only cycle in the graph stays the hoisted-function `eval.js` ↔ `builtins.js` pair (§v0.2.7); its TDZ rule is unchanged (`evaluate` and `apply` stay `function` declarations; `BUILTIN_TABLE`/`deepEqual` are read only inside function bodies).
+
+### v0.8.1 Conversions — `number->string` + `string->symbol` (src/builtins.js)
+
+Both appended to the single `BUILTIN_TABLE` (46 → 48 with §v0.8.2's two; the 46 existing entries byte-identical). **Name-collision check:** `number->string` and `string->symbol` collide with none of the 46 existing names (`str` is the v0.1 formatter; the arrow names are distinct). All errors phase `'builtin'`; offending values render via `format` (the v0.1/v0.2 renderer — for `string->symbol` the offending value is by definition not a string, so `format` and `renderArg` coincide, the §v0.6.3 precedent; for `number->string` the contract pins `format`, so `(number->string "x")` reports `got x`, not `"x"`).
+
+```js
+'number->string': (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `number->string expects 1 argument, got ${args.length}`);
+  const [n] = args;
+  if (typeof n !== 'number') throw new SxprError('builtin', `number->string expects a number, got ${format(n)}`);
+  return String(n);
+},
+'string->symbol': (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `string->symbol expects 1 argument, got ${args.length}`);
+  const [s] = args;
+  if (typeof s !== 'string') throw new SxprError('builtin', `string->symbol expects a string, got ${format(s)}`);
+  return new Sym(s);
+},
+```
+
+- **`number->string`** returns the JS string form of the number: `42` → `"42"`, `-7` → `"-7"`, `3.5` → `"3.5"` (`String(n)`; `Infinity` → `"Infinity"` and `NaN` → `"NaN"` follow from `String`). The arity check runs **before** the type check, so `(number->string "a" "b")` reports the arity error.
+- **`string->symbol`** returns `new Sym(s)` — a fresh `Sym` whose `name` is the exact string content. `format` renders the bare name, so `(display (string->symbol "foo"))` prints `foo`. Two calls with the same string produce **distinct instances** that are `deepEqual` per the v0.6 assoc semantics (`a.name === b.name`) and `===`-distinct (no interning: `(string->symbol "foo")` and `(quote foo)` are deep-equal but not the same object).
+
+### v0.8.2 Destructive mutation — `set-car!` + `set-cdr!` (src/builtins.js)
+
+Both appended (48 → 50). **Name-collision check:** neither collides with the 48 existing names (`car`/`cdr` are the accessors; the bang-names are distinct). All errors phase `'builtin'`; offending values render via `format` (the §v0.5 `sort` / §v0.6 `assoc` shape).
+
+```js
+'set-car!': (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `set-car! expects 2 arguments, got ${args.length}`);
+  const [lst, v] = args;
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `set-car! expects a list, got ${format(lst)}`);
+  if (lst.length === 0) throw new SxprError('builtin', 'set-car!: cannot set car of an empty list');
+  lst[0] = v;
+  return lst;
+},
+'set-cdr!': (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `set-cdr! expects 2 arguments, got ${args.length}`);
+  const [lst, v] = args;
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `set-cdr! expects a list, got ${format(lst)}`);
+  if (lst.length === 0) throw new SxprError('builtin', 'set-cdr!: cannot set cdr of an empty list');
+  if (!Array.isArray(v)) throw new SxprError('builtin', `set-cdr! expects a list value, got ${format(v)}`);
+  lst.length = 1;
+  for (const el of v) lst.push(el);
+  return lst;
+},
+```
+
+- **Check order (pinned):** arity → `lst` is a list → `lst` non-empty → (`set-cdr!` only) `v` is a list → mutate. So `(set-car! (quote ()) 1 2)` reports the arity error, and `(set-cdr! (quote ()) 5)` reports the empty-list error (not the value error).
+- **In-place, same instance:** both return the **same array instance** that was passed in — aliasing is observable: `(define b (list 1 2))` + `(define a (list b b))` + `(set-car! b 9)` makes `a` render `((9 2) (9 2))` (both of `a`'s elements are the one mutated array). `set-car!` mutates index 0 only; the rest of `lst` is untouched.
+- **`set-cdr!` tail replacement:** `v` must itself be a list (Sxpr has no improper-list/dotted syntax, so the new tail cannot be a non-list value). The mutation is exactly `lst.length = 1` followed by pushing every element of `v`: `(set-cdr! (list 1 2 3) (list 4))` → `(1 4)`; `(set-cdr! (list 1 2 3) (list))` → `(1)`. When `v` is the same instance as `lst` (`(set-cdr! b b)` with `b = (1 2)`), the truncation happens first, so `v` is observed as `[1]` and the result is `(1 1)`.
+- No `MAX_DEPTH` cost (pure JS array mutation; the mutators never call `evaluate`).
+
+### v0.8.3 `do` — special form (src/eval.js)
+
+`SPECIAL_FORMS` gains `'do'` (the full twenty-one — the §v0.7 twenty plus `do`). `(do ((var init step) …) (test result…) body…)` — the form **returns directly** (not TCO-looped), like `for`/`while`. A bare `do` symbol outside call position still evaluates through `env` (`eval: unbound symbol: do`).
+
+**Structure validation (pinned order, before any evaluation):**
+
+1. `expr[1]` (the bindings operand) must be an `Array` — else `SxprError('eval', 'do: binding must be (var init) or (var init step)')`. **Zero bindings is legal** (`(do () (#t 42))` → `42`); a lone `(do)` reports this same error (its bindings operand is missing).
+2. Every element of the bindings list must be an `Array` of length **2 or 3** whose first element is a `Sym` — `(var init)` or `(var init step)`; `init`/`step` are arbitrary datums — else the same message.
+3. `expr[2]` (the test clause operand) must be an `Array` with **≥ 1** element — `(test)` or `(test result…)` — else `SxprError('eval', 'do: test clause must be a list')`. `(do ((i 0)))` (bindings, no test clause) and `(do ((i 0)) ())` (empty clause) both report this. There is **no separate arity check**: the two structural checks cover every short form.
+
+**Semantics:**
+
+- **Inits:** every `init` expression is evaluated in the **enclosing frame** (`frame`), left-to-right, **before** the first iteration scope exists (parallel semantics, like `let` — bindings cannot see each other). The first iteration scope is `new Environment(root)` where `root` is the bottom of the frame's parent chain (the **global env**, the `for` §v0.4.4 rule); at top level `root === frame`. Loop variables live only in these iteration scopes and are **invisible after the loop** (same rule as `for`).
+- **Each iteration** (module constant `const MAX_DO_ITERATIONS = 1_000_000`):
+  1. `iterations++`; if `iterations > MAX_DO_ITERATIONS` → `throw new SxprError('eval', 'do exceeded 1000000 iterations')` (the literal `1000000`, not `1_000_000`, in the message — the `while` precedent). `(do ((i 0 (+ i 1))) (#f))` therefore errors instead of hanging.
+  2. Evaluate `test` (the test clause's first element) in the **current iteration scope**. If truthy (`!== false`): evaluate the result expressions (`testClause.slice(1)`) in order in the same scope and **return the last one** — or `false` (`#f`) when the clause has no results (`(test)` → `#f`).
+  3. If falsy: evaluate every body form (`expr.slice(3)`) in order in the current scope (empty body → no-ops).
+  4. Compute the next values: each binding **with** a step evaluates its `step` datum in the **current iteration scope** (after the body ran, so `set!` mutations are visible); each binding **without** a step carries forward the variable's **current value** (read from the current scope — including any `set!` mutation from the body).
+  5. Build a **fresh** `new Environment(root)` with those values and repeat.
+- **Canonical example:** `(do ((i 0 (+ i 1))) ((= i 3) i))` → `3` (i: 0→1→2→3; on the 4th pass `(= i 3)` is true → result `i` → `3`).
+
+```js
+case 'do': {
+  // (do ((var init step) …) (test result…) body…) — v0.8 §v0.8.3: inits run
+  // in the enclosing frame (parallel, like let); every iteration runs in a
+  // fresh scope over the global env (like for); a truthy test returns the last
+  // result (or #f); a falsy test runs the body, then steps (or carried values)
+  // build the next scope. No TCO; returns directly.
+  const bindings = expr[1];
+  if (!Array.isArray(bindings)) {
+    throw new SxprError('eval', 'do: binding must be (var init) or (var init step)');
+  }
+  for (const b of bindings) {
+    if (!(Array.isArray(b) && (b.length === 2 || b.length === 3) && b[0] instanceof Sym)) {
+      throw new SxprError('eval', 'do: binding must be (var init) or (var init step)');
+    }
+  }
+  const testClause = expr[2];
+  if (!(Array.isArray(testClause) && testClause.length >= 1)) {
+    throw new SxprError('eval', 'do: test clause must be a list');
+  }
+  let root = frame;
+  while (root.parent) root = root.parent;
+  let scope = new Environment(root);
+  for (const b of bindings) {
+    scope.define(b[0].name, evalOperand(b[1], frame)); // inits: enclosing frame, left-to-right
+  }
+  let iterations = 0;
+  for (;;) {
+    iterations++;
+    if (iterations > MAX_DO_ITERATIONS) {
+      throw new SxprError('eval', 'do exceeded 1000000 iterations');
+    }
+    if (evalOperand(testClause[0], scope) !== false) {
+      let result = false; // (test) with no results → #f
+      for (let i = 1; i < testClause.length; i++) {
+        result = evalOperand(testClause[i], scope);
+      }
+      return result; // LAST result value
+    }
+    for (let k = 3; k < expr.length; k++) {
+      evalOperand(expr[k], scope); // body runs in the current iteration scope
+    }
+    const next = [];
+    for (const b of bindings) {
+      next.push(b.length === 3
+        ? [b[0].name, evalOperand(b[2], scope)] // step evaluated in the current scope
+        : [b[0].name, scope.get(b[0].name)]);    // no step → carry the current value (incl. set!)
+    }
+    scope = new Environment(root);
+    for (const [name, value] of next) scope.define(name, value);
+  }
+}
+```
+
+### v0.8.4 Exact-errors table (every v0.8 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(number->string)` | `builtin: number->string expects 1 argument, got 0` |
+| builtin | `(number->string 1 2)` | `builtin: number->string expects 1 argument, got 2` |
+| builtin | `(number->string "x")` | `builtin: number->string expects a number, got x` |
+| builtin | `(number->string #t)` | `builtin: number->string expects a number, got #t` |
+| builtin | `(number->string (quote (1)))` | `builtin: number->string expects a number, got (1)` |
+| builtin | `(string->symbol)` | `builtin: string->symbol expects 1 argument, got 0` |
+| builtin | `(string->symbol "a" "b")` | `builtin: string->symbol expects 1 argument, got 2` |
+| builtin | `(string->symbol 5)` | `builtin: string->symbol expects a string, got 5` |
+| builtin | `(string->symbol #t)` | `builtin: string->symbol expects a string, got #t` |
+| builtin | `(string->symbol (quote (1)))` | `builtin: string->symbol expects a string, got (1)` |
+| builtin | `(set-car!)` | `builtin: set-car! expects 2 arguments, got 0` |
+| builtin | `(set-car! (list 1))` | `builtin: set-car! expects 2 arguments, got 1` |
+| builtin | `(set-car! (list 1) 2 3)` | `builtin: set-car! expects 2 arguments, got 3` |
+| builtin | `(set-car! 5 1)` | `builtin: set-car! expects a list, got 5` |
+| builtin | `(set-car! "ab" 1)` | `builtin: set-car! expects a list, got ab` |
+| builtin | `(set-car! true 1)` | `builtin: set-car! expects a list, got #t` |
+| builtin | `(set-car! (quote ()) 1)` — empty list | `builtin: set-car!: cannot set car of an empty list` |
+| builtin | `(set-cdr!)` | `builtin: set-cdr! expects 2 arguments, got 0` |
+| builtin | `(set-cdr! (list 1))` | `builtin: set-cdr! expects 2 arguments, got 1` |
+| builtin | `(set-cdr! (list 1) (list 2) 3)` | `builtin: set-cdr! expects 2 arguments, got 3` |
+| builtin | `(set-cdr! 5 (list 1))` | `builtin: set-cdr! expects a list, got 5` |
+| builtin | `(set-cdr! "ab" (list 1))` | `builtin: set-cdr! expects a list, got ab` |
+| builtin | `(set-cdr! true (list 1))` | `builtin: set-cdr! expects a list, got #t` |
+| builtin | `(set-cdr! (quote ()) (list 1))` — empty list | `builtin: set-cdr!: cannot set cdr of an empty list` |
+| builtin | `(set-cdr! (list 1 2) 5)` — value not a list | `builtin: set-cdr! expects a list value, got 5` |
+| builtin | `(set-cdr! (list 1 2) "ab")` | `builtin: set-cdr! expects a list value, got ab` |
+| builtin | `(set-cdr! (list 1 2) #t)` | `builtin: set-cdr! expects a list value, got #t` |
+| eval | `(do)` — missing bindings operand | `eval: do: binding must be (var init) or (var init step)` |
+| eval | `(do 5 (#f))` — bindings operand not a list | `eval: do: binding must be (var init) or (var init step)` |
+| eval | `(do ((i)) (#f))` — 1-item binding | `eval: do: binding must be (var init) or (var init step)` |
+| eval | `(do ((i 0 1 2)) (#f))` — 4-item binding | `eval: do: binding must be (var init) or (var init step)` |
+| eval | `(do ((5 0)) (#f))` — non-Sym var | `eval: do: binding must be (var init) or (var init step)` |
+| eval | `(do ((i 0)))` — missing test clause | `eval: do: test clause must be a list` |
+| eval | `(do ((i 0)) ())` — empty test clause | `eval: do: test clause must be a list` |
+| eval | `(do ((i 0)) 5)` — test clause not a list | `eval: do: test clause must be a list` |
+| eval | `(do ((i 0 (+ i 1))) (#f))` — iteration cap | `eval: do exceeded 1000000 iterations` |
+
+(`(do () (#t 42))` and `(set-car! (list 1) 2)` are not error cases; `(set-car! (quote ()) 1 2)` reports the arity error per the §v0.8.2 check order.)
+
+### v0.8.5 `examples/v08.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing (the four `(define …)` forms are silent; there are no `macro` forms, so no echo lines). File content (pinned):
+
+```
+; v08.sxpr — v0.8 feature tour (SPEC.md §v0.8)
+; Run: node bin/sxpr.js examples/v08.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 42
+; -7
+; foo
+; (9 2)
+; ((9 2) (9 2))
+; (1 4)
+; 3
+; 16
+
+; --- conversions -----------------------------------------------------------
+(display (number->string 42))
+(display (number->string -7))
+(display (string->symbol "foo"))
+
+; --- destructive mutation ----------------------------------------------------
+(define b (list 1 2))
+(define a (list b b))
+(display (set-car! b 9))
+(display a)
+(define x (list 1 2 3))
+(display (set-cdr! x (list 4)))
+
+; --- do ----------------------------------------------------------------------
+(display (do ((i 0 (+ i 1))) ((= i 3) i)))
+(display (do ((i 0 (+ i 1)) (j 10 (+ j 2))) ((= i 3) j)))
+```
+
+`node bin/sxpr.js examples/v08.sxpr` must print exactly the 8 lines pinned above. Derivation notes: `(number->string 42)` → `"42"` → display prints `42`; `(number->string -7)` → `"-7"` → `-7`; `(string->symbol "foo")` → `Sym('foo')` → `foo`; `(set-car! b 9)` returns the mutated `b` → `(9 2)`, and `(display a)` shows `((9 2) (9 2))` — both of `a`'s elements are the one mutated array (aliasing is observable); `(set-cdr! x (list 4))` with `x = (1 2 3)` → `(1 4)`; `(do ((i 0 (+ i 1))) ((= i 3) i))` → `3`; `(do ((i 0 (+ i 1)) (j 10 (+ j 2))) ((= i 3) j))` → i: 0→1→2→3, j: 10→12→14→16 → `16`.
+
+### v0.8.6 v0.1–v0.7 compatibility matrix
+
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/error.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js`: `evaluate`'s tail loop and the twenty existing special-form cases are byte-identical; the only changes are one `SPECIAL_FORMS` entry, one new `case` block, and one new module constant. No existing test source uses `do` as a bare Sxpr symbol or in call position (the pinned v02–v07 example sources and every test source were checked) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02/v03/v04/v05/v06/v07 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js`: the 46 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`); the four v0.8 entries are appended → all pass unchanged. `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`), so appending entries cannot break it.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `Sym`); the four new builtins are consumed through `installGlobals`/`runSource` exactly like every other table entry.

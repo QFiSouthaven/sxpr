@@ -1,0 +1,28 @@
+; v08.sxpr — v0.8 feature tour (SPEC.md §v0.8)
+; Run: node bin/sxpr.js examples/v08.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 42
+; -7
+; foo
+; (9 2)
+; ((9 2) (9 2))
+; (1 4)
+; 3
+; 16
+
+; --- conversions -----------------------------------------------------------
+(display (number->string 42))
+(display (number->string -7))
+(display (string->symbol "foo"))
+
+; --- destructive mutation ----------------------------------------------------
+(define b (list 1 2))
+(define a (list b b))
+(display (set-car! b 9))
+(display a)
+(define x (list 1 2 3))
+(display (set-cdr! x (list 4)))
+
+; --- do ----------------------------------------------------------------------
+(display (do ((i 0 (+ i 1))) ((= i 3) i)))
+(display (do ((i 0 (+ i 1)) (j 10 (+ j 2))) ((= i 3) j)))

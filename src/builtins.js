@@ -317,6 +317,36 @@ export const BUILTIN_TABLE = {
     gensymCounter++;
     return new Sym(`${prefix}${gensymCounter}`);
   },
+  'number->string': (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `number->string expects 1 argument, got ${args.length}`);
+    const [n] = args;
+    if (typeof n !== 'number') throw new SxprError('builtin', `number->string expects a number, got ${format(n)}`);
+    return String(n);
+  },
+  'string->symbol': (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `string->symbol expects 1 argument, got ${args.length}`);
+    const [s] = args;
+    if (typeof s !== 'string') throw new SxprError('builtin', `string->symbol expects a string, got ${format(s)}`);
+    return new Sym(s);
+  },
+  'set-car!': (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `set-car! expects 2 arguments, got ${args.length}`);
+    const [lst, v] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `set-car! expects a list, got ${format(lst)}`);
+    if (lst.length === 0) throw new SxprError('builtin', 'set-car!: cannot set car of an empty list');
+    lst[0] = v;
+    return lst;
+  },
+  'set-cdr!': (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `set-cdr! expects 2 arguments, got ${args.length}`);
+    const [lst, v] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `set-cdr! expects a list, got ${format(lst)}`);
+    if (lst.length === 0) throw new SxprError('builtin', 'set-cdr!: cannot set cdr of an empty list');
+    if (!Array.isArray(v)) throw new SxprError('builtin', `set-cdr! expects a list value, got ${format(v)}`);
+    lst.length = 1;
+    for (const el of v) lst.push(el);
+    return lst;
+  },
 };
 
 export function installGlobals(opts = {}) {

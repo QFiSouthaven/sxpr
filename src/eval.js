@@ -14,6 +14,7 @@
  * Updated for v0.5: apply/try special forms (SPEC.md §v0.5.1, §v0.5.3)
  * Updated for v0.6: eval special form (SPEC.md §v0.6.1)
  * Updated for v0.7: import/case special forms (SPEC.md §v0.7.1–§v0.7.2)
+ * Updated for v0.8: do special form (SPEC.md §v0.8.3)
  */
 import { SxprError } from './errors.js';
 import { Sym, Closure, format, Macro } from './ast.js';
@@ -37,6 +38,7 @@ const MAX_MACRO_EXPANSIONS = 700;
 let expansionChain = null;
 
 const MAX_WHILE_ITERATIONS = 1_000_000;
+const MAX_DO_ITERATIONS = 1_000_000;
 
 const activeImports = [];
 
@@ -61,6 +63,7 @@ const SPECIAL_FORMS = [
   'eval',
   'import',
   'case',
+  'do',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -501,6 +504,15 @@ function runLoop(exp, env) {
           }
           return result; // LAST body value is the case result
         }
+        case 'do': {
+          // (do ((var init step) …) (test result…) body…) — v0.8 §v0.8.3. The
+          // pinned §v0.8.3 body lives in evalDo (below) rather than inline here
+          // so its locals don't enlarge runLoop's JS frame at every nesting
+          // level: inline, the v0.8 frame pushed 1001-paren non-tail nesting
+          // past the default stack and a native RangeError won over the
+          // MAX_DEPTH SxprError (tco.test.js regression). Behavior unchanged.
+          return evalDo(expr, frame);
+        }
         default: {
           // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),
           // (unless test body…) ≡ (cond ((not test) body…))
@@ -573,6 +585,64 @@ function runLoop(exp, env) {
 /** Public entry (SPEC §3.7): a thin wrapper over the shared tail-loop core. */
 export function evaluate(exp, env) {
   return runLoop(exp, env);
+}
+
+/**
+ * v0.8 `do` (SPEC §v0.8.3) — the pinned §v0.8.3 body verbatim, lifted out of
+ * runLoop's switch so its locals don't inflate runLoop's frame on non-tail
+ * nesting (see the `case 'do'` note). Returns directly (no TCO), like
+ * for/while.
+ */
+function evalDo(expr, frame) {
+  // (do ((var init step) …) (test result…) body…) — v0.8 §v0.8.3: inits run
+  // in the enclosing frame (parallel, like let); every iteration runs in a
+  // fresh scope over the global env (like for); a truthy test returns the last
+  // result (or #f); a falsy test runs the body, then steps (or carried values)
+  // build the next scope. No TCO; returns directly.
+  const bindings = expr[1];
+  if (!Array.isArray(bindings)) {
+    throw new SxprError('eval', 'do: binding must be (var init) or (var init step)');
+  }
+  for (const b of bindings) {
+    if (!(Array.isArray(b) && (b.length === 2 || b.length === 3) && b[0] instanceof Sym)) {
+      throw new SxprError('eval', 'do: binding must be (var init) or (var init step)');
+    }
+  }
+  const testClause = expr[2];
+  if (!(Array.isArray(testClause) && testClause.length >= 1)) {
+    throw new SxprError('eval', 'do: test clause must be a list');
+  }
+  let root = frame;
+  while (root.parent) root = root.parent;
+  let scope = new Environment(root);
+  for (const b of bindings) {
+    scope.define(b[0].name, evalOperand(b[1], frame)); // inits: enclosing frame, left-to-right
+  }
+  let iterations = 0;
+  for (;;) {
+    iterations++;
+    if (iterations > MAX_DO_ITERATIONS) {
+      throw new SxprError('eval', 'do exceeded 1000000 iterations');
+    }
+    if (evalOperand(testClause[0], scope) !== false) {
+      let result = false; // (test) with no results → #f
+      for (let i = 1; i < testClause.length; i++) {
+        result = evalOperand(testClause[i], scope);
+      }
+      return result; // LAST result value
+    }
+    for (let k = 3; k < expr.length; k++) {
+      evalOperand(expr[k], scope); // body runs in the current iteration scope
+    }
+    const next = [];
+    for (const b of bindings) {
+      next.push(b.length === 3
+        ? [b[0].name, evalOperand(b[2], scope)] // step evaluated in the current scope
+        : [b[0].name, scope.get(b[0].name)]);    // no step → carry the current value (incl. set!)
+    }
+    scope = new Environment(root);
+    for (const [name, value] of next) scope.define(name, value);
+  }
 }
 
 function expandMacroCall(macro, argDatums, callFrame) {
