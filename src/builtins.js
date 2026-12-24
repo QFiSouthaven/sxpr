@@ -718,6 +718,90 @@ const constFn = (args) => {
   return () => x; // accepts any number of arguments (ignored); always returns x — the same value/reference
 };
 
+// v0.18 — key-function sort (the §v0.5 sort sibling). stableMergeSort (v0.5) is NOT
+// reused here and stays untouched: sort-by decorates with f's keys and sorts via V8's
+// stable Array.prototype.sort.
+// renderDatum — §v0.18.1/§v0.18.5 pinned value rendering: a quoted Sym datum renders as
+// its name string and a quoted (vector …) datum renders as a Vector instance (so a key
+// datum `(vector 2)` names itself as `#(2)`, not `(vector 2)`); numbers/strings/booleans
+// pass through and arrays recurse into newly rendered arrays. The key itself is computed
+// from the RAW element — a Sym key must still throw `got a`, never pass as a string.
+const renderDatum = (v) => {
+  if (v instanceof Sym) return v.name; // Sym datum → its name string
+  if (Array.isArray(v)) {
+    if (v.length > 0 && v[0] instanceof Sym && v[0].name === 'vector') {
+      return new Vector(v.slice(1).map(renderDatum)); // (vector …) datum → Vector → formats `#(…)`
+    }
+    return v.map(renderDatum); // NEW array, every element rendered
+  }
+  if (v instanceof Vector) return new Vector(v.items.map(renderDatum));
+  return v; // number/string/boolean — as-is
+};
+const sortByFn = (args) => {
+  listArity('sort-by', args, 2); // `sort-by expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [f, lst] = args;
+  checkCallableB('sort-by', f); // f checked BEFORE lst — pinned; `sort-by expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkListArg('sort-by', '', lst); // `sort-by expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  const decorated = lst.map((x) => { // f applied via the §v0.2.7 apply path map uses — exactly once per element, in order
+    const key = apply(f, [x]); // key from the RAW element — a Sym key still throws `got a`
+    if (typeof key !== 'number' && typeof key !== 'string') {
+      throw new SxprError('builtin', `sort-by: key must be number or string, got ${format(renderDatum(key))}`); // first offending key names itself, rendered per §v0.18.5 (`#(2)` for a (vector 2) datum)
+    }
+    return [renderDatum(x), key]; // element rendered per §v0.18.1 pinned rows (Sym members become strings)
+  });
+  decorated.sort((p, q) => (p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0)); // V8 Array#sort — stable; < / > compare numbers numerically, strings lexicographically
+  return decorated.map((p) => p[0]); // NEW array; the input list is never mutated
+};
+
+// v0.18 — key-function grouping (the §v0.18.2 assoc-list builder). The result is an assoc
+// list, not a HashMap — f's result is any value, matched via deepEqual (no normalizeKey).
+// Pinned rows §v0.18.2: a list element `(k v)` contributes key `k` — f's result, wrapped
+// as `(k)` when f returns a bare non-list value so the entry keeps the §v0.6 assoc-entry
+// key shape (`(group-by (compose car identity) (quote ((1 a))))` → key `(1)`) — and member
+// `v`, the element's second value; a non-list element contributes key `f(x)` and member `x`.
+const groupByFn = (args) => {
+  listArity('group-by', args, 2); // `group-by expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [f, lst] = args;
+  checkCallableB('group-by', f); // f checked BEFORE lst — pinned; `group-by expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkListArg('group-by', '', lst); // `group-by expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  const keys = [];
+  const groups = [];
+  for (const x of lst) {
+    const rawKey = apply(f, [x]); // the §v0.2.7 apply path — exactly once per element, in order; f's errors propagate
+    const key = Array.isArray(x) && !Array.isArray(rawKey) ? [rawKey] : rawKey; // assoc-entry key shape — a bare key produced by a list element is wrapped as `(k)`
+    const member = Array.isArray(x) && x.length >= 2 ? x[1] : x; // list element `(k v)` contributes its value `v`; a non-list element contributes itself
+    const i = keys.findIndex((k) => deepEqual(k, key)); // key match: the exported deepEqual (the assoc/member? rule) — any value is a legal key
+    if (i === -1) { keys.push(key); groups.push([member]); } // first-seen key order
+    else groups[i].push(member);                            // elements within each group in original order
+  }
+  return keys.map((k, i) => [k, groups[i]]); // assoc list: entries (key group...) — the §v0.6 assoc entry shape
+};
+
+// v0.18 — recursive structural copy (the §v0.18.3 value table). list-copy/hash-copy (v0.16)
+// stay shallow and untouched; deep-copy recurses through Array/Vector/HashMap structure.
+function deepCopyValue(v) {
+  if (Array.isArray(v)) return v.map((el) => deepCopyValue(el)); // NEW array, every element copied
+  if (v instanceof Vector) return new Vector(v.items.map((el) => deepCopyValue(el))); // NEW Vector, items copied
+  if (v instanceof HashMap) { // NEW HashMap; stored key datums reused as-is (immutable primitives), values copied
+    const copy = new HashMap();
+    for (const [tag, entry] of v.map.entries()) copy.map.set(tag, [entry[0], deepCopyValue(entry[1])]);
+    return copy;
+  }
+  return v; // number/string/boolean/Sym — immutable primitives, v itself; Closure/Macro/Fiber/Watcher/builtin function — reference (no meaningful copy)
+}
+const deepCopyFn = (args) => {
+  strArity('deep-copy', args, 1); // `deep-copy expects 1 argument, got <n>` — the v0.13 helper, exact match
+  return deepCopyValue(args[0]);
+};
+
+// v0.18 — partial application (the §v0.17 compose/const callable contract).
+const curryFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'curry expects at least 1 argument, got 0'); // the min/max "at least 1 … got 0" template, phase builtin — the only arity error curry can produce
+  const [f, ...pre] = args;
+  checkCallableB('curry', f); // `curry expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  return (fnArgs) => apply(f, [...pre, ...fnArgs]); // curried args ++ applied args — the §v0.2.7 apply path map uses
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -994,6 +1078,10 @@ export const BUILTIN_TABLE = {
   identity: identityFn,
   compose: composeFn,
   const: constFn,
+  'sort-by': sortByFn,
+  'group-by': groupByFn,
+  'deep-copy': deepCopyFn,
+  'curry': curryFn,
 };
 
 export function installGlobals(opts = {}) {

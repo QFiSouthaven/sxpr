@@ -4107,3 +4107,227 @@ Derivation notes: `(eq? 1 1)` → `#t` (number `===`); `(eq? "a" "a")` → `#t` 
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/eval.js` and every v0.1–v0.16 test/example: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v16 example captures.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`); `Sym`, `Closure`, `Vector` and `HashMap` are consumed by `test/eq.test.js` via `../src/ast.js` directly (the §v0.11 `test/equal.test.js` / §v0.10 `test/hash.test.js` direct-import precedent) — no barrel change.
+
+## v0.18 — sort-by, group-by, deep-copy, curry
+
+**Scope.** v0.18 adds exactly four features — **`sort-by`** (the key-function sibling of §v0.5 `sort`), **`group-by`** (key-function grouping returning an assoc list), **`deep-copy`** (recursive structural copy over the §3.1 value union) and **`curry`** (partial application returning a callable value — the third member of the §v0.17 `compose`/`const` callable-value family) — four new `BUILTIN_TABLE` entries (130 → 134), and nothing else. All four live in `src/builtins.js`. §1–§7 and §v0.2–§v0.17 remain in force verbatim; this section extends §3.10 (builtin table: 130 → 134 entries) and nothing else: no new value class, no new `format` case (the `curry` result renders as `#<builtin>` through the existing `typeof v === 'function'` branch — the §v0.17 `compose`/`const` precedent), no new error phase (every v0.18 builtin error uses the existing `'builtin'` phase; the only `eval`-phase errors v0.18 can surface are `apply`-path errors raised by a key function or a curried `f` at call time — the §v0.2.7 `map` precedent), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.17.
+
+**Files touched by v0.18** (every other path in the tree stays byte-identical to v0.17):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four entries appended to `BUILTIN_TABLE` (130 → 134: `sort-by`, `group-by`, `deep-copy`, `curry`); the 130 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `gensymCounter`, `normalizeKey`, the vector check helpers `checkVectorArg`/`checkVectorIndex`/`checkVectorRange`, the v0.10 hash named consts, the v0.11 vector/handler named consts and `equalFn`/`vectorFn` family, `checkNumberB`/`checkIntegerB` and the v0.12 numeric named consts, the v0.12 list named consts and `typeOfFn`, the v0.13 string named consts, the v0.14 `predicateQ`/`checkCallableB`/`higherOrder` helpers and named consts, the v0.15 `toJsonValue`/`fromJsonValue` helpers and named consts, the v0.16 `listSetFn`/`listCopyFn`/hash named consts, and the v0.17 `eqValues`/`eqFn`/`memberFn`/`assqFn`/`identityFn`/`composeFn`/`constFn`) byte-identical incl. v0.1's pinned quirks; the only new module helper is `deepCopyValue` (§v0.18.3); `sort-by`/`group-by` reuse `listArity` + `checkCallableB` (the v0.2/v0.14 helpers — the §v0.11 `handler-push!` contract wording with the name replaced) and `apply` (the §v0.2.7 application path `map` uses); `group-by` also reuses the exported `deepEqual` (the §v0.6 `assoc` / §v0.12 `member?` / §v0.17 `member` matching rule) for key matching; `deep-copy` reuses `strArity` and the already-imported `Vector`/`HashMap` classes; `curry` reuses `checkCallableB` and `apply`; **no import changes** — `SxprError`, `format`, `Closure`, `Sym`, `Macro`, `Fiber`, `Watcher`, `HashMap`, `Vector`, `Environment` and `apply` are already imported |
+| `test/wrangle.test.js` | create — `sort-by`: string-key sort (`(sort-by (lambda (s) (strlen s)) (quote ("bb" "a" "ccc")))` → `(a bb ccc)`), identity numeric sort, key function via a `compose` result, non-destructive proof (`define l`, sort, `l` unchanged), empty list, non-callable `f` error, non-list `lst` error, non-number/string key error (`(sort-by car (quote (((1) a) ((2) b))))` → key `(1)` → error), arity (§v0.18.1); `group-by`: even/odd partition, single group, empty → `()`, first-seen key order (`(group-by identity (quote (2 1 2)))` → `((2 (2 2)) (1 (1)))`), non-callable `f` error, non-list error, arity (§v0.18.2); `deep-copy`: primitives pass-through (number/string/boolean/Sym via direct + `runSource`), nested-list aliasing broken (the example case), Vector copy (new Vector, mutated inner), HashMap copy (values deep-copied, keys preserved), Closure/Fiber pass-through by reference, arity (§v0.18.3); `curry`: `((curry + 2) 5)` → `7`, `((curry list 1 2) 3)` → `(1 2 3)`, `((curry list 1 2))` → `(1 2)`, curry-of-compose, non-callable `f` error, zero-arg error, `f`-throws propagation, `type-of`/`procedure?` of the result (§v0.18.4) |
+| `examples/v18.sxpr` | create — the §v0.18.6 program; header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.17 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no barrel or bin change (the §v0.13–§v0.17 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** None of the four names is an existing `BUILTIN_TABLE` key (verified against the full 130-key table): `sort-by` is distinct from v0.5's `sort` — a different key, and `sort` keeps its `(sort lst cmp)` signature untouched while `sort-by` is the `(sort-by f lst)` key-function sibling in the `map`/`filter` argument order; `group-by` has no counterpart (`group` does not exist); `deep-copy` is distinct from v0.16's `list-copy` and `hash-copy` (different keys, recursive vs shallow semantics); `curry` has no v0.1–v0.17 counterpart. No rename is needed, and no existing program's lookup changes when the four join the table.
+
+### v0.18.1 `sort-by` — key-function sort (src/builtins.js)
+
+`(sort-by f lst)` — exactly two arguments (else `builtin: sort-by expects 2 arguments, got <n>` — the v0.2 `listArity` wording); `f` is checked **first** and must be callable — Closure or builtin function, the §v0.11 `handler-push!` contract wording via `checkCallableB` with the name replaced (else `builtin: sort-by expects a function, got <formatted value>`; a Macro is NOT callable); `lst` must be a list (else `builtin: sort-by expects a list, got <formatted value>` — the v0.2 `checkListArg` wording).
+
+**Semantics (pinned).** Returns a **new** list ordered by the key `f(element)` — the original list is untouched. `f` is applied via the §v0.2.7 `apply` path `map` uses, **exactly once per element** (the keys are computed up front, before any comparison — contrast §v0.5 `sort`, whose comparator runs once per comparison). Every key must be a number or a string (else `builtin: sort-by: key must be number or string, got <formatted key>` — the first offending key, in element order, is the one named; the remaining elements' keys are never computed). Keys are compared with the JS `<` / `>` operators — numbers numerically, strings lexicographically; a number-vs-string key pair compares neither-less nor greater and is treated as equal (stability decides). The sort is **stable** via V8's `Array.prototype.sort` (stable in every V8 Node ≥ 18 ships) — equal keys preserve input order. Empty list → `()`. `f`'s errors propagate: `(sort-by (lambda (x) (error "k")) (quote (1)))` → `user: k`; a wrong-arity Closure `f` surfaces `eval: closure expects 2 argument(s), got 1` from `apply` (the §v0.2.7 precedent).
+
+**Relationship to §v0.5 `sort` (pinned).** `sort` stays exactly as shipped — `(sort lst cmp)`, `stableMergeSort`, comparator called once per comparison — and `sort-by` does NOT reuse `stableMergeSort` (that helper stays untouched, used only by `sort`). `sort-by` is the key-function sibling: decorate each element with `f(element)`, sort the decorated pairs with V8's stable `Array#sort`, undecorate.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the §v0.17 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.18 — key-function sort (the §v0.5 sort sibling). stableMergeSort (v0.5) is NOT
+// reused here and stays untouched: sort-by decorates with f's keys and sorts via V8's
+// stable Array.prototype.sort.
+const sortByFn = (args) => {
+  listArity('sort-by', args, 2); // `sort-by expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [f, lst] = args;
+  checkCallableB('sort-by', f); // f checked BEFORE lst — pinned; `sort-by expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkListArg('sort-by', '', lst); // `sort-by expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  const decorated = lst.map((x) => { // f applied via the §v0.2.7 apply path map uses — exactly once per element, in order
+    const key = apply(f, [x]);
+    if (typeof key !== 'number' && typeof key !== 'string') {
+      throw new SxprError('builtin', `sort-by: key must be number or string, got ${format(key)}`); // first offending key names itself
+    }
+    return [x, key];
+  });
+  decorated.sort((p, q) => (p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0)); // V8 Array#sort — stable; < / > compare numbers numerically, strings lexicographically
+  return decorated.map((p) => p[0]); // NEW array; the input list is never mutated
+};
+```
+
+**Pinned value rows.** `(sort-by (lambda (s) (strlen s)) (quote ("bb" "a" "ccc")))` → `(a bb ccc)` (keys 2/1/3 → order a, bb, ccc; strings render unquoted inside the list per §3 `format`) · `(sort-by identity (quote (3 1 2)))` → `(1 2 3)` · `(sort-by (compose car identity) (quote ((2 b) (1 a))))` → `((1 a) (2 b))` (a `compose` result is a legal key function — the §v0.17 builtin-function value flows through `checkCallableB` and `apply`) · non-destructive: `(define l (quote (3 1 2)))` + `(sort-by identity l)` → `(1 2 3)` and `l` is still `(3 1 2)` (the result is a new array; `l` itself is never touched) · `(sort-by identity (quote ()))` → `()` · stability: `(sort-by (lambda (x) (if (< x 2) 0 1)) (quote (3 1 2)))` → `(1 3 2)` (keys 1/0/1 — the two key-1 elements 3 and 2 keep input order) · key error: `(sort-by car (quote (((1) a) ((2) b))))` → `builtin: sort-by: key must be number or string, got (1)` (f=car on the first element `((1) a)` yields the list key `(1)`; the second key `(2)` is never computed).
+
+### v0.18.2 `group-by` — key-function grouping (src/builtins.js)
+
+`(group-by f lst)` — exactly two arguments (else `builtin: group-by expects 2 arguments, got <n>` — the v0.2 `listArity` wording); `f` is checked **first** and must be callable (the §v0.11 `handler-push!` contract wording via `checkCallableB` with the name replaced; else `builtin: group-by expects a function, got <formatted value>`; a Macro is NOT callable); `lst` must be a list (else `builtin: group-by expects a list, got <formatted value>` — the v0.2 `checkListArg` wording).
+
+**Semantics (pinned).** Returns an **assoc list**: entries `(key group...)` where `key` is `f(element)` and `group` is the list of all elements with that key. **Keys appear in first-seen order** (the order their keys were produced walking `lst` left to right); **elements within each group appear in original order**. `f` is applied via the §v0.2.7 `apply` path, exactly once per element, in order; `f`'s errors propagate. `f`'s result may be **any value** — it is used as the key datum as-is (no `normalizeKey`/hash-key restrictions: the result is an assoc list, not a HashMap; lists, vectors and closures are all legal keys). Key matching uses the exported `deepEqual` (the §v0.6 `assoc` / §v0.12 `member?` / §v0.17 `member` matching rule): an element joins the first existing entry whose key is `deepEqual` to `f(element)`; otherwise a new entry is appended. Empty list → `()`. Each entry is a fresh two-element list `[key, group]` (the §v0.6 `assoc` entry shape); each group is a fresh array carrying the original element references.
+
+**Reference implementation:**
+
+```js
+// v0.18 — key-function grouping (the §v0.18.2 assoc-list builder). The result is an assoc
+// list, not a HashMap — f's result is any value, matched via deepEqual (no normalizeKey).
+const groupByFn = (args) => {
+  listArity('group-by', args, 2); // `group-by expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [f, lst] = args;
+  checkCallableB('group-by', f); // f checked BEFORE lst — pinned; `group-by expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkListArg('group-by', '', lst); // `group-by expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  const keys = [];
+  const groups = [];
+  for (const x of lst) {
+    const key = apply(f, [x]); // the §v0.2.7 apply path — exactly once per element, in order; f's errors propagate
+    const i = keys.findIndex((k) => deepEqual(k, key)); // key match: the exported deepEqual (the assoc/member? rule) — any value is a legal key
+    if (i === -1) { keys.push(key); groups.push([x]); } // first-seen key order
+    else groups[i].push(x);                            // elements within each group in original order
+  }
+  return keys.map((k, i) => [k, groups[i]]); // assoc list: entries (key group...) — the §v0.6 assoc entry shape
+};
+```
+
+**Pinned value rows.** `(group-by (lambda (x) (if (even? x) (quote even) (quote odd))) (quote (1 2 3 4 5 6)))` → `((odd (1 3 5)) (even (2 4 6)))` (1 → `odd` is the first-seen key, 2 → `even` second; groups collect in original order) · `(group-by identity (quote (2 1 2)))` → `((2 (2 2)) (1 (1)))` (first-seen key order: 2 before 1; the two 2s join the first entry) · `(group-by identity (quote ()))` → `()` · single group: `(group-by identity (quote (7 7 7)))` → `((7 (7 7 7)))` · any-value keys: `(group-by car (quote (((a) 1) ((a) 2) ((b) 3))))` → `(((a) (1 2)) ((b) (3)))` (a list key `(a)` — legal because the result is an assoc list, not a HashMap) · `(group-by (compose car identity) (quote ((1 a) (1 b) (2 c))))` → `(((1) (a b)) ((2) (c)))` (a `compose` result as the key function).
+
+### v0.18.3 `deep-copy` — recursive structural copy (src/builtins.js)
+
+`(deep-copy v)` — exactly one argument (else `builtin: deep-copy expects 1 argument, got <n>` — the v0.13 `strArity` wording); `v` is any value. `deep-copy` has no type errors — every value in the §3.1 union is a legal argument.
+
+**The copy table (pinned, exhaustive over the §3.1 value union):**
+
+| `v` | result |
+|---|---|
+| number / string / boolean / Sym | `v` itself — immutable primitives (the `deepEqual`/`eqValues` value-identity types; a copy would be indistinguishable) |
+| Array (list) | **new** Array whose elements are each `deep-copy`ed (recursively) — aliasing is broken at every level |
+| Vector | **new** `Vector` whose `items` are each `deep-copy`ed (recursively) |
+| HashMap | **new** `HashMap` with the same keys and deep-copied values — each stored `[k, v]` pair is rebuilt as `[k, deep-copy(v)]` under the same tag; the stored key datum is reused as-is (keys are immutable primitives per `normalizeKey`, so copying them is a no-op) |
+| Closure / Macro / Fiber / Watcher / builtin function | `v` itself — reference (no meaningful copy; the §v0.17 `compose`/`const`/`curry` results and every other callable pass through identically) |
+
+`list-copy` and `hash-copy` (v0.16) stay shallow and untouched — `deep-copy` is the recursive sibling and does NOT reuse them.
+
+**Aliasing proof (pinned — the example case).** `(define l (quote ((1 2) (3))))` + `(define c (deep-copy l))` + `(list-set! (car c) 0 9)` → `(9 2)` and `(car l)` → `(1 2)`: `c` is a new array whose first element is a new array `[1, 2]`; mutating it never reaches `l`'s inner array.
+
+**Reference implementation:**
+
+```js
+// v0.18 — recursive structural copy (the §v0.18.3 value table). list-copy/hash-copy (v0.16)
+// stay shallow and untouched; deep-copy recurses through Array/Vector/HashMap structure.
+function deepCopyValue(v) {
+  if (Array.isArray(v)) return v.map((el) => deepCopyValue(el)); // NEW array, every element copied
+  if (v instanceof Vector) return new Vector(v.items.map((el) => deepCopyValue(el))); // NEW Vector, items copied
+  if (v instanceof HashMap) { // NEW HashMap; stored key datums reused as-is (immutable primitives), values copied
+    const copy = new HashMap();
+    for (const [tag, entry] of v.map.entries()) copy.map.set(tag, [entry[0], deepCopyValue(entry[1])]);
+    return copy;
+  }
+  return v; // number/string/boolean/Sym — immutable primitives, v itself; Closure/Macro/Fiber/Watcher/builtin function — reference (no meaningful copy)
+}
+const deepCopyFn = (args) => {
+  strArity('deep-copy', args, 1); // `deep-copy expects 1 argument, got <n>` — the v0.13 helper, exact match
+  return deepCopyValue(args[0]);
+};
+```
+
+**Pinned value rows.** `(deep-copy 5)` → `5` · `(deep-copy "ab")` → `ab` · `(deep-copy #t)` → `#t` · `(deep-copy (quote a))` → `a` (the same Sym value) · `(define l (quote ((1 2) (3))))` + `(define c (deep-copy l))` → `c` is a new array (`eq?` vs `l` → `#f`), `(car c)` deep-equals `(1 2)` but is not the same array object (`eq?` → `#f`) · `(define v (vector (quote (1 2)) 3))` + `(define c (deep-copy v))` → `c instanceof Vector`, `eq?` vs `v` → `#f`, `(vector-ref c 0)` → `(1 2)` (a fresh copy of the inner list) · `(define h (hash))` + `(hash-set! h (quote a) (quote (1 2)))` + `(define c (deep-copy h))` → `(hash-ref c (quote a))` → `(1 2)` (a fresh copy), `(hash-keys c)` → `(a)` (keys preserved) · `(define f (fiber (yield 1)))` + `(deep-copy f)` → the same Fiber reference (`eq?` → `#t`) · `(define g (curry list 1))` + `(deep-copy g)` → the same builtin reference (`eq?` → `#t`).
+
+### v0.18.4 `curry` — partial application returning a callable value (src/builtins.js)
+
+`(curry f x ...)` — **at least one** argument (else `builtin: curry expects at least 1 argument, got 0` — the `min`/`max` "at least 1 … got 0" template, phase `'builtin'`; with one or more arguments there is no arity error); `f` must be callable — Closure or builtin function, the §v0.11 `handler-push!` contract wording via `checkCallableB` with the name replaced (else `builtin: curry expects a function, got <formatted value>`; a Macro is NOT callable). The remaining arguments (`x ...`, zero or more) are the **curried arguments**.
+
+Returns a **builtin function** (plain JS function — `type-of` → `builtin`, `format` → `#<builtin>`, `procedure?` → `#t`, `handler-push!` accepts it — the §v0.17 `compose`/`const` callable contract) that, applied to any arguments, calls `f` with `(curried args ++ applied args)` via the §v0.2.7 `apply` path `map` uses. Errors from `f` propagate at call time, not at curry time.
+
+```js
+// v0.18 — partial application (the §v0.17 compose/const callable contract).
+const curryFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'curry expects at least 1 argument, got 0'); // the min/max "at least 1 … got 0" template, phase builtin — the only arity error curry can produce
+  const [f, ...pre] = args;
+  checkCallableB('curry', f); // `curry expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  return (fnArgs) => apply(f, [...pre, ...fnArgs]); // curried args ++ applied args — the §v0.2.7 apply path map uses
+};
+```
+
+**Pinned rows.** `((curry + 2) 5)` → `7` (apply(+, [2, 5])) · `((curry list 1 2) 3)` → `(1 2 3)` (apply(list, [1, 2, 3])) · `((curry list 1 2))` → `(1 2)` (zero applied arguments — the curried arguments alone) · curry-of-compose: `(define f (curry (compose car cdr) (quote (1 2 3))))` + `(f)` → `2` (a `compose` result is a legal `f`; the curried argument list `[[1, 2, 3]]` flows through `apply` to the builtin) · `(curry 5)` → `builtin: curry expects a function, got 5` · `(curry)` → `builtin: curry expects at least 1 argument, got 0` · f-throws at call time: `((curry (lambda (x) (error "k")) 1))` → `user: k` · f-arity at call time: `((curry car (quote (1)) 2))` → `eval: car expects 1 argument, got 2` (f receives curried ++ applied — the §v0.17 compose arity precedent) · `env.get('type-of')([curried])` → `'builtin'` · `env.get('procedure?')([curried])` → `#t` · `(handler-push! curried)` → returns it (`#<builtin>` — the §v0.11 aliasing precedent).
+
+### v0.18.5 Exact-errors table (every v0.18 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(sort-by)` | `builtin: sort-by expects 2 arguments, got 0` |
+| builtin | `(sort-by identity)` | `builtin: sort-by expects 2 arguments, got 1` |
+| builtin | `(sort-by identity (quote ()) 1)` | `builtin: sort-by expects 2 arguments, got 3` |
+| builtin | `(sort-by 5 (quote ()))` | `builtin: sort-by expects a function, got 5` |
+| builtin | `(sort-by 5 6)` | `builtin: sort-by expects a function, got 5` (the f check precedes the lst check — f's value is named) |
+| builtin | `(sort-by m (quote ()))` (m a Macro) | `builtin: sort-by expects a function, got #<macro m>` (a Macro is not callable — the §v0.11 `handler-push!` contract) |
+| builtin | `(sort-by identity 5)` | `builtin: sort-by expects a list, got 5` |
+| builtin | `(sort-by identity (vector 1))` | `builtin: sort-by expects a list, got #(1)` |
+| builtin | `(sort-by identity "ab")` | `builtin: sort-by expects a list, got ab` |
+| builtin | `(sort-by car (quote (((1) a) ((2) b))))` | `builtin: sort-by: key must be number or string, got (1)` (the first key computed throws; the second key `(2)` is never reached) |
+| builtin | `(sort-by identity (quote (1 a)))` | `builtin: sort-by: key must be number or string, got a` (a Sym key) |
+| builtin | `(sort-by identity (quote (1 #t)))` | `builtin: sort-by: key must be number or string, got #t` |
+| builtin | `(sort-by identity (quote (1 (2))))` | `builtin: sort-by: key must be number or string, got (2)` |
+| builtin | `(sort-by identity (quote (1 (vector 2))))` | `builtin: sort-by: key must be number or string, got #(2)` |
+| eval | `(sort-by (lambda (x y) x) (quote (1)))` | `eval: closure expects 2 argument(s), got 1` (f's arity error via `apply` — the §v0.2.7 precedent) |
+| user | `(sort-by (lambda (x) (error "k")) (quote (1)))` | `user: k` (f's error propagates) |
+| builtin | `(group-by)` | `builtin: group-by expects 2 arguments, got 0` |
+| builtin | `(group-by identity)` | `builtin: group-by expects 2 arguments, got 1` |
+| builtin | `(group-by identity (quote ()) 1)` | `builtin: group-by expects 2 arguments, got 3` |
+| builtin | `(group-by 5 (quote ()))` | `builtin: group-by expects a function, got 5` |
+| builtin | `(group-by 5 6)` | `builtin: group-by expects a function, got 5` (the f check precedes the lst check) |
+| builtin | `(group-by m (quote ()))` (m a Macro) | `builtin: group-by expects a function, got #<macro m>` |
+| builtin | `(group-by identity 5)` | `builtin: group-by expects a list, got 5` |
+| builtin | `(group-by identity (vector 1))` | `builtin: group-by expects a list, got #(1)` |
+| eval | `(group-by (lambda (x y) x) (quote (1)))` | `eval: closure expects 2 argument(s), got 1` |
+| user | `(group-by (lambda (x) (error "k")) (quote (1)))` | `user: k` |
+| builtin | `(deep-copy)` | `builtin: deep-copy expects 1 argument, got 0` |
+| builtin | `(deep-copy 1 2)` | `builtin: deep-copy expects 1 argument, got 2` |
+| builtin | `(deep-copy 1 2 3)` | `builtin: deep-copy expects 1 argument, got 3` |
+| builtin | `(curry)` | `builtin: curry expects at least 1 argument, got 0` |
+| builtin | `(curry 5)` | `builtin: curry expects a function, got 5` |
+| builtin | `(curry 5 6)` | `builtin: curry expects a function, got 5` (arity passes — two arguments satisfy "at least 1" — then the f check throws) |
+| builtin | `(curry m)` (m a Macro) | `builtin: curry expects a function, got #<macro m>` |
+| eval | `((curry car (quote (1)) 2))` | `eval: car expects 1 argument, got 2` (f receives curried ++ applied args — the §v0.17 compose arity precedent) |
+| user | `((curry (lambda (x) (error "k")) 1))` | `user: k` (f's error propagates at call time) |
+
+(Non-errors that never throw: `(sort-by identity (quote ()))` → `()`; `(group-by identity (quote ()))` → `()`; `(curry list)` → a builtin value (one argument is legal); `((curry list 1 2))` → `(1 2)`; `(deep-copy 5)` → `5` — `deep-copy` has no type errors, any value is a legal argument.)
+
+### v0.18.6 `examples/v18.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the three `define` lines print nothing, so the 11-line program yields exactly 8 stdout lines (one per `display`). File content (pinned):
+
+```
+; v18.sxpr — v0.18 feature tour (SPEC.md §v0.18)
+; Run: node bin/sxpr.js examples/v18.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (a bb ccc)
+; (1 2 3)
+; ((odd (1 3 5)) (even (2 4 6)))
+; ()
+; (9 2)
+; (1 2)
+; 7
+; (1 2 3)
+
+(display (sort-by (lambda (s) (strlen s)) (quote ("bb" "a" "ccc"))))
+(display (sort-by identity (quote (3 1 2))))
+(display (group-by (lambda (x) (if (even? x) (quote even) (quote odd))) (quote (1 2 3 4 5 6))))
+(display (group-by identity (quote ())))
+(define l (quote ((1 2) (3))))
+(define c (deep-copy l))
+(display (list-set! (car c) 0 9))
+(display (car l))
+(define add2 (curry + 2))
+(display (add2 5))
+(display ((curry list 1 2) 3))
+```
+
+Derivation notes: `(sort-by (lambda (s) (strlen s)) (quote ("bb" "a" "ccc")))` → `(a bb ccc)` (keys 2/1/3 → a, bb, ccc; strings render unquoted inside the list per §3 `format`); `(sort-by identity (quote (3 1 2)))` → `(1 2 3)`; `(group-by (lambda (x) (if (even? x) (quote even) (quote odd))) (quote (1 2 3 4 5 6)))` → `((odd (1 3 5)) (even (2 4 6)))` (1 → `odd` is the first-seen key, 2 → `even` second; groups collect in original order); `(group-by identity (quote ()))` → `()`; the two `define` lines around the `deep-copy` are silent per §5; `(list-set! (car c) 0 9)` mutates the copy's inner list → `(9 2)` (the v0.16 aliasing rule — `list-set!` returns the same array); `(car l)` → `(1 2)` (the original's inner list is untouched — the §v0.18.3 aliasing proof); the `(define add2 (curry + 2))` line is silent; `(add2 5)` → `7` (apply(+, [2, 5])); `((curry list 1 2) 3)` → `(1 2 3)`.
+
+### v0.18.7 v0.1–v0.17 compatibility matrix
+
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/hash.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js` / `test/numext.test.js` / `test/listext.test.js` / `test/typeof.test.js` / `test/stringext.test.js` / `test/predicates.test.js` / `test/higher.test.js` / `test/json.test.js` / `test/listmut.test.js` / `test/hashext.test.js` / `test/eq.test.js` / `test/combinators.test.js`: the 130 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven; v0.12's eighteen; v0.13's eight; v0.14's fifteen; v0.15's four; v0.16's six; v0.17's six); the four v0.18 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `strArity`/`listArity`/`checkListArg`/`checkCallableB` are reused with their exact templates; `deepEqual` is untouched — `group-by` consumes it, `deep-copy` gets its own `deepCopyValue`).
+- `test/sort.test.js`: `sort` and `stableMergeSort` byte-identical → pass unchanged; `sort-by` is a new key and does not reuse `stableMergeSort` (the v0.5 `sort` contract — `(sort lst cmp)` — is unaffected).
+- `test/listmut.test.js`: `listSetFn`/`listCopyFn` byte-identical → pass; the v18 example's `(list-set! (car c) 0 9)` exercises `list-set!` on a fresh copy; `deep-copy` is a new key (recursive vs `list-copy`'s shallow copy).
+- `test/hash.test.js` / `test/hashext.test.js`: `hashCopyFn` byte-identical → passes; `deep-copy` is a new key; `group-by` returns an assoc list, not a HashMap, and never touches `normalizeKey`.
+- `test/combinators.test.js`: `composeFn`/`constFn`/`identityFn` byte-identical → pass; `curry` is a new key; the curry-of-compose row lives in `test/wrangle.test.js`.
+- `test/typeof.test.js` / `test/predicates.test.js` / `test/handler.test.js`: `typeOfFn`/`procedureQFn`/`handlerPushFn` byte-identical → pass; the `curry` result is a plain JS function, so `type-of` answers `builtin`, `procedure?` answers `#t`, and `handler-push!` accepts it (the §v0.17 `compose`/`const` precedent).
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the four new names join the sorted listing exactly as `installGlobals` defines them — the §v0.12–§v0.17 precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/eval.js` and every v0.1–v0.17 test/example: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v17 example captures.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`); `Sym`, `Closure`, `Vector`, `HashMap` and `Fiber` are consumed by `test/wrangle.test.js` via `../src/ast.js` directly (the §v0.11 `test/equal.test.js` / §v0.17 `test/eq.test.js` direct-import precedent) — no barrel change.

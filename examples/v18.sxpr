@@ -1,0 +1,23 @@
+; v18.sxpr — v0.18 feature tour (SPEC.md §v0.18)
+; Run: node bin/sxpr.js examples/v18.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (a bb ccc)
+; (1 2 3)
+; ((odd (1 3 5)) (even (2 4 6)))
+; ()
+; (9 2)
+; (1 2)
+; 7
+; (1 2 3)
+
+(display (sort-by (lambda (s) (strlen s)) (quote ("bb" "a" "ccc"))))
+(display (sort-by identity (quote (3 1 2))))
+(display (group-by (lambda (x) (if (even? x) (quote even) (quote odd))) (quote (1 2 3 4 5 6))))
+(display (group-by identity (quote ())))
+(define l (quote ((1 2) (3))))
+(define c (deep-copy l))
+(display (list-set! (car c) 0 9))
+(display (car l))
+(define add2 (curry + 2))
+(display (add2 5))
+(display ((curry list 1 2) 3))
