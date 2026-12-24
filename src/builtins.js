@@ -437,6 +437,77 @@ const typeOfFn = (args) => {
   throw new SxprError('builtin', `type-of: unknown value: ${format(v)}`);
 };
 
+const stringReverseFn = (args) => {
+  strArity('string-reverse', args, 1);
+  checkString('string-reverse', args[0]);
+  return [...args[0]].reverse().join(''); // codepoint reversal — surrogate pairs survive
+};
+
+const stringTrimFn = (args) => {
+  strArity('string-trim', args, 1);
+  checkString('string-trim', args[0]);
+  return args[0].trim(); // JS trim: spaces, tabs, newlines, CR, form feed, vertical tab
+};
+
+const stringSplitFn = (args) => {
+  strArity('string-split', args, 2);
+  const [s, sep] = args;
+  checkString('string-split', s); // s before sep — pinned
+  checkString('string-split', sep);
+  if (sep === '') throw new SxprError('builtin', 'string-split: separator must be non-empty');
+  return s.split(sep); // JS split: empty segments preserved
+};
+
+const stringJoinFn = (args) => {
+  strArity('string-join', args, 2);
+  const [lst, sep] = args;
+  checkListArg('string-join', '', lst); // `string-join expects a list, got <format(v)>` — the v0.2 helper, exact match
+  const parts = [];
+  for (const el of lst) {
+    if (typeof el === 'string') parts.push(el);
+    else if (el instanceof Sym) parts.push(el.name); // symbols stringify to their names — (quote (a b c)) joins to "a-b-c"
+    else throw new SxprError('builtin', `string-join expects strings, got ${format(el)}`); // first offending element
+  }
+  if (typeof sep !== 'string') throw new SxprError('builtin', `string-join expects a string separator, got ${format(sep)}`);
+  return parts.join(sep); // [] → ''
+};
+
+const stringIndexofFn = (args) => {
+  strArity('string-indexof', args, 2);
+  const [s, sub] = args;
+  checkString('string-indexof', s); // s before sub — pinned
+  checkString('string-indexof', sub);
+  return s.indexOf(sub); // '' → 0 (JS semantics); -1 when absent
+};
+
+const stringReplaceFn = (args) => {
+  strArity('string-replace', args, 3);
+  const [s, from, to] = args;
+  checkString('string-replace', s); // order s → from → to — pinned
+  checkString('string-replace', from);
+  checkString('string-replace', to);
+  if (from === '') throw new SxprError('builtin', 'string-replace: search must be non-empty');
+  return s.split(from).join(to); // every occurrence; no regex escaping issues
+};
+
+const symbolToStringFn = (args) => {
+  strArity('symbol->string', args, 1);
+  const [v] = args;
+  if (!(v instanceof Sym)) throw new SxprError('builtin', `symbol->string expects a symbol, got ${format(v)}`);
+  return v.name; // exact inverse of v0.8 string->symbol
+};
+
+const stringToNumberFn = (args) => {
+  strArity('string->number', args, 1);
+  const [s] = args;
+  checkString('string->number', s);
+  const t = s.trim();
+  if (t === '') throw new SxprError('builtin', `string->number: not a number: ${format(s)}`); // message embeds the ORIGINAL value, raw
+  const n = Number(t);
+  if (Number.isNaN(n)) throw new SxprError('builtin', `string->number: not a number: ${format(s)}`);
+  return n; // "3.14" → 3.14; "1e3" → 1000; "0x10" → 16; " 42 " → 42; "Infinity" → Infinity
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -674,6 +745,14 @@ export const BUILTIN_TABLE = {
   'member?': memberQFn,
   last: lastFn,
   'type-of': typeOfFn,
+  'string-reverse': stringReverseFn,
+  'string-trim': stringTrimFn,
+  'string-split': stringSplitFn,
+  'string-join': stringJoinFn,
+  'string-indexof': stringIndexofFn,
+  'string-replace': stringReplaceFn,
+  'symbol->string': symbolToStringFn,
+  'string->number': stringToNumberFn,
 };
 
 export function installGlobals(opts = {}) {

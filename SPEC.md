@@ -2887,3 +2887,214 @@ Every value-producing non-`define` form is wrapped in `(display …)` so the §5
 - `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v11 example captures.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`); `test/typeof.test.js` additionally imports the seven ast classes via `../src/ast.js` directly (the §v0.3 `Macro` / §v0.10 `HashMap` / §v0.11 `Vector` direct-import precedent) — no barrel change.
+
+---
+
+## v0.13 — string stdlib completion
+
+**Scope.** v0.13 adds exactly one feature group — a **string stdlib extension** (eight builtins `string-reverse` / `string-trim` / `string-split` / `string-join` / `string-indexof` / `string-replace` / `symbol->string` / `string->number` beside the existing `str` / `str-append` / `str-ref` / `str-substr` / `str-upcase` / `str-downcase` / `strlen` / `number->string` / `string->symbol` / `parse-int`) — and nothing else. §1–§7 and §v0.2–§v0.12 remain in force verbatim; this section extends §3.10 (builtin table: 91 → 99 entries) and nothing else: no new value class, no new `format` case, no new error phase (every v0.13 error uses the existing `'builtin'` phase — the §v0.2.8 widening precedent is not needed), no new guard constant (every v0.13 builtin is a pure JS operation), and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.12.
+
+**Files touched by v0.13** (every other path in the tree stays byte-identical to v0.12):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — eight entries appended to `BUILTIN_TABLE` (91 → 99: `string-reverse`, `string-trim`, `string-split`, `string-join`, `string-indexof`, `string-replace`, `symbol->string`, `string->number`); the 91 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `gensymCounter`, `normalizeKey`, `checkNumberB`, `checkIntegerB`, the v0.12 numeric named consts, the vector check helpers and named consts, the hash named consts, the handler named consts) byte-identical incl. v0.1's pinned quirks; **no import changes** — every symbol the eight entries need (`SxprError` from `./errors.js`; `format` and `Sym` from `./ast.js`) is already imported by the v0.12 file |
+| `test/stringext.test.js` | create — table-driven string-reverse/string-trim/string-split/string-join/string-indexof/string-replace/symbol->string/string->number: value rows and every exact error string (§v0.13.2) via direct `env.get` calls, plus `runSource` rows (§v0.13.1) |
+| `examples/v13.sxpr` | create — feature tour; header comment pins the 12-line expected stdout, line 5 blank (§v0.13.3) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.12 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the eight new names are auto-defined with no barrel or bin change (the §v0.12 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** None of the eight names exists in `BUILTIN_TABLE`. The table's 91 keys are `+ - * / = < > <= >= not cons car cdr list null? display str strlen str-append str-ref str-substr str-upcase str-downcase length list-ref reverse map filter fold min max mod abs read-file write-file file-exists? parse-int sort error assoc string=? string<? string>? string<=? string>=? gensym number->string string->symbol set-car! set-cdr! watch-dir watch-events watch-close heap-dump mem-usage hash hash-set! hash-ref hash-has? hash-size hash->list for-each equal? vector vector-ref vector-set! vector-length vector->list list->vector vector? handler-push! handler-pop! handler-count floor ceil round sqrt expt even? odd? zero? positive? negative? append take drop range zip member? last type-of`; `string-reverse`/`string-trim`/`string-split`/`string-join`/`string-indexof`/`string-replace`/`symbol->string`/`string->number` are all distinct (note `string-reverse` ≠ `reverse` — the list builtin; `string-indexof` ≠ `str-ref`; `string-replace` ≠ `str-substr`; `symbol->string` ≠ `str`/`number->string`; `string->number` ≠ `parse-int`/`string->symbol`; `string-split`/`string-join` ≠ `str-append`). No rename is needed.
+
+**Value rendering in v0.13 builtin errors.** Offending values render via `format(v)` — strings render RAW (no quotes): a non-string value `"x"` renders as `x`, never `"x"` — the §v0.11/§v0.12 precedent, NOT `renderArg` (the §v0.3.1 `render` helper is scoped by its own text to "only the seven new v0.3 builtins"). So `(string-reverse 5)` → `builtin: string-reverse expects a string, got 5` and `(symbol->string "abc")` → `builtin: symbol->string expects a symbol, got abc`.
+
+**Arity template.** Every v0.13 builtin has fixed arity (1, 1, 2, 2, 2, 3, 1, 1) and uses the §v0.2 `strArity` builtin-phase template — `` `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` `` with phase `'builtin'` — via the existing helper (the `strlen`/`str-upcase` precedent; the v0.1 `checkArity` is phase `'eval'` and stays untouched). No v0.13 builtin is variadic and none pins a custom arity shape (contrast `range`'s §v0.12.2 template).
+
+### v0.13.1 String stdlib extension — eight builtins (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `string-reverse` | exactly 1 | `args[0]` must be a string; returns the **codepoint**-reversed string via `[...s].reverse().join('')` — surrogate pairs survive intact (`"a😀b"` → `"b😀a"`); `("abc")` → `"cba"`; `("")` → `""` | `builtin: string-reverse expects 1 argument, got <n>`; `builtin: string-reverse expects a string, got <format(v)>` |
+| `string-trim` | exactly 1 | string; strips leading and trailing whitespace with JS `String.prototype.trim` semantics (spaces, tabs, newlines, CR, form feed, vertical tab); `("  hi  ")` → `"hi"`; `("   ")` → `""`; interior whitespace untouched | `builtin: string-trim expects 1 argument, got <n>`; `builtin: string-trim expects a string, got <format(v)>` |
+| `string-split` | exactly 2 | `s` and `sep` must both be strings (`s` checked before `sep`); `sep` must be non-empty; returns the list of substrings per JS `String.prototype.split` semantics with empty segments preserved (`("a,,b" ",")` → `("a" "" "b")`; `("abc" ",")` → `("abc")`; `("" ",")` → `("")`) | `builtin: string-split expects 2 arguments, got <n>`; `builtin: string-split expects a string, got <format(v)>` (either position, same shape); `builtin: string-split: separator must be non-empty` |
+| `string-join` | exactly 2 | `lst` must be a list; every element must be a string (first offending element reported); `sep` must be a string; returns `lst.join(sep)`; the empty list → `""` | `builtin: string-join expects 2 arguments, got <n>`; `builtin: string-join expects a list, got <format(v)>`; `builtin: string-join expects strings, got <format(v)>`; `builtin: string-join expects a string separator, got <format(v)>` |
+| `string-indexof` | exactly 2 | `s` and `sub` must both be strings (`s` checked before `sub`); returns `s.indexOf(sub)` — `-1` when absent; an empty `sub` → `0` (JS semantics) | `builtin: string-indexof expects 2 arguments, got <n>`; `builtin: string-indexof expects a string, got <format(v)>` (either position, same shape) |
+| `string-replace` | exactly 3 | `s`, `from`, `to` must all be strings (checked in order `s` → `from` → `to`); `from` must be non-empty; replaces **every** occurrence via `s.split(from).join(to)` — no regex escaping issues (`("a.b.c" "." "-")` → `"a-b-c"`); non-overlapping left-to-right (`("aaa" "aa" "b")` → `"ba"`); no match → `s` unchanged | `builtin: string-replace expects 3 arguments, got <n>`; `builtin: string-replace expects a string, got <format(v)>` (any position, same shape); `builtin: string-replace: search must be non-empty` |
+| `symbol->string` | exactly 1 | `args[0]` must be a `Sym`; returns the symbol's name as a plain string — the exact inverse of §v0.8 `string->symbol`: `(symbol->string (string->symbol "abc"))` → `"abc"` | `builtin: symbol->string expects 1 argument, got <n>`; `builtin: symbol->string expects a symbol, got <format(v)>` |
+| `string->number` | exactly 1 | `args[0]` must be a string; trims surrounding whitespace; empty-after-trim → error; otherwise JS `Number()` semantics (`"3.14"` → `3.14`, `"1e3"` → `1000`, `"0x10"` → `16`, `" 42 "` → `42`, `"Infinity"` → `Infinity`); non-numeric → error. Complements §v0.8 `parse-int` (integer-only, no `0x`/exponent support) with float/hex/exponent support | `builtin: string->number expects 1 argument, got <n>`; `builtin: string->number expects a string, got <format(v)>`; `builtin: string->number: not a number: <format(s)>` (the **original** argument rendered raw, not the trimmed form) |
+
+**Check order (pinned, every entry):** arity → type (arguments left to right) → domain (non-empty separator/search; empty-after-trim) → operation. So `(string-split 5 5)` reports `got 5` for `s` (not `sep`), `(string-replace "a" "" 5)` reports `string-replace expects a string, got 5` (the `to` type check precedes the empty-search domain check), `(string-join (quote (a 1)) 5)` reports `expects strings, got 1` (the element check precedes the separator check), and `(string->number "")` reports the not-a-number error rather than parsing `Number("")` → `0`.
+
+**Helper reuse (pinned).** The eight entries reuse the existing v0.2 module helpers wherever the message matches byte-for-byte — `strArity` (every arity check), `checkString` (every plain string check: `string-reverse`, `string-trim`, `string-split` both positions, `string-indexof` both positions, `string-replace` all three positions, `string->number`), `checkListArg(name, '', v)` (the `string-join` receiver) — and inline the remaining throws (the §v0.11 vector-entry precedent). No new shared validator is added: unlike v0.12's `checkNumberB` (needed because `checkNumber` is eval-phase), `checkString` is already `'builtin'`-phase, so a `checkStringB` twin would be dead weight.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; named consts follow the `carFn`/`vectorRefFn`/`floorFn` precedent — existing entries byte-identical):**
+
+```js
+const stringReverseFn = (args) => {
+  strArity('string-reverse', args, 1);
+  checkString('string-reverse', args[0]);
+  return [...args[0]].reverse().join(''); // codepoint reversal — surrogate pairs survive
+};
+
+const stringTrimFn = (args) => {
+  strArity('string-trim', args, 1);
+  checkString('string-trim', args[0]);
+  return args[0].trim(); // JS trim: spaces, tabs, newlines, CR, form feed, vertical tab
+};
+
+const stringSplitFn = (args) => {
+  strArity('string-split', args, 2);
+  const [s, sep] = args;
+  checkString('string-split', s); // s before sep — pinned
+  checkString('string-split', sep);
+  if (sep === '') throw new SxprError('builtin', 'string-split: separator must be non-empty');
+  return s.split(sep); // JS split: empty segments preserved
+};
+
+const stringJoinFn = (args) => {
+  strArity('string-join', args, 2);
+  const [lst, sep] = args;
+  checkListArg('string-join', '', lst); // `string-join expects a list, got <format(v)>` — the v0.2 helper, exact match
+  for (const el of lst) {
+    if (typeof el !== 'string') throw new SxprError('builtin', `string-join expects strings, got ${format(el)}`); // first offending element
+  }
+  if (typeof sep !== 'string') throw new SxprError('builtin', `string-join expects a string separator, got ${format(sep)}`);
+  return lst.join(sep); // [] → ''
+};
+
+const stringIndexofFn = (args) => {
+  strArity('string-indexof', args, 2);
+  const [s, sub] = args;
+  checkString('string-indexof', s); // s before sub — pinned
+  checkString('string-indexof', sub);
+  return s.indexOf(sub); // '' → 0 (JS semantics); -1 when absent
+};
+
+const stringReplaceFn = (args) => {
+  strArity('string-replace', args, 3);
+  const [s, from, to] = args;
+  checkString('string-replace', s); // order s → from → to — pinned
+  checkString('string-replace', from);
+  checkString('string-replace', to);
+  if (from === '') throw new SxprError('builtin', 'string-replace: search must be non-empty');
+  return s.split(from).join(to); // every occurrence; no regex escaping issues
+};
+
+const symbolToStringFn = (args) => {
+  strArity('symbol->string', args, 1);
+  const [v] = args;
+  if (!(v instanceof Sym)) throw new SxprError('builtin', `symbol->string expects a symbol, got ${format(v)}`);
+  return v.name; // exact inverse of v0.8 string->symbol
+};
+
+const stringToNumberFn = (args) => {
+  strArity('string->number', args, 1);
+  const [s] = args;
+  checkString('string->number', s);
+  const t = s.trim();
+  if (t === '') throw new SxprError('builtin', `string->number: not a number: ${format(s)}`); // message embeds the ORIGINAL value, raw
+  const n = Number(t);
+  if (Number.isNaN(n)) throw new SxprError('builtin', `string->number: not a number: ${format(s)}`);
+  return n; // "3.14" → 3.14; "1e3" → 1000; "0x10" → 16; " 42 " → 42; "Infinity" → Infinity
+};
+```
+
+**Pinned value rows (non-errors):** `(string-reverse "abc")` → `"cba"`; `(string-reverse "")` → `""`; `(string-reverse "a😀b")` → `"b😀a"` (surrogate pair survives as one codepoint); `(string-trim "  hi  ")` → `"hi"`; `(string-trim "hi")` → `"hi"` (already trimmed); `(string-trim "\t\n hi \r\n")` → `"hi"`; `(string-trim "")` → `""`; `(string-trim "   ")` → `""` (all-whitespace → empty); `(string-split "a,b,c" ",")` → `("a" "b" "c")`; `(string-split "a,,b" ",")` → `("a" "" "b")` (empty segments preserved); `(string-split "abc" ",")` → `("abc")` (no match → single-element list); `(string-split "" ",")` → `("")` (JS `"".split(",")` → `[""]`); `(string-split "a--b--c" "--")` → `("a" "b" "c")` (multi-char separator); `(string-join (quote (a b c)) "-")` → `"a-b-c"`; `(string-join (quote ()) "-")` → `""`; `(string-join (quote (a)) "-")` → `"a"` (single element); `(string-join (quote ("a b" "c d")) ", ")` → `"a b, c d"`; `(string-indexof "hello" "ll")` → `2`; `(string-indexof "hello" "z")` → `-1`; `(string-indexof "hello" "")` → `0`; `(string-indexof "hello" "hello")` → `0`; `(string-indexof "aaa" "aa")` → `0` (first occurrence); `(string-replace "a-b-c" "-" "+")` → `"a+b+c"`; `(string-replace "a.b.c" "." "-")` → `"a-b-c"` (literal dot — split/join, not regex); `(string-replace "aaa" "aa" "b")` → `"ba"` (non-overlapping left-to-right per `split`/`join`); `(string-replace "abc" "x" "y")` → `"abc"` (no match → unchanged); `(string-replace "a--" "-" "")` → `"a"` (empty replacement); `(symbol->string (quote foo))` → `"foo"`; `(symbol->string (string->symbol "abc"))` → `"abc"` (round-trip); `(string->number "3.14")` → `3.14`; `(string->number "1e3")` → `1000`; `(string->number "0x10")` → `16`; `(string->number " 42 ")` → `42`; `(string->number "+5")` → `5`; `(string->number "-7")` → `-7`; `(string->number "1.5e-3")` → `0.0015`; `(string->number "Infinity")` → `Infinity` (JS `Number` accepts it; `format` renders `Infinity`).
+
+### v0.13.2 Exact-errors table (every v0.13 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(string-reverse)` | `builtin: string-reverse expects 1 argument, got 0` |
+| builtin | `(string-reverse "a" "b")` | `builtin: string-reverse expects 1 argument, got 2` |
+| builtin | `(string-reverse 5)` | `builtin: string-reverse expects a string, got 5` |
+| builtin | `(string-reverse (quote foo))` | `builtin: string-reverse expects a string, got foo` |
+| builtin | `(string-trim)` | `builtin: string-trim expects 1 argument, got 0` |
+| builtin | `(string-trim "a" "b")` | `builtin: string-trim expects 1 argument, got 2` |
+| builtin | `(string-trim 5)` | `builtin: string-trim expects a string, got 5` |
+| builtin | `(string-trim (vector "a"))` | `builtin: string-trim expects a string, got #(a)` |
+| builtin | `(string-split)` | `builtin: string-split expects 2 arguments, got 0` |
+| builtin | `(string-split "a")` | `builtin: string-split expects 2 arguments, got 1` |
+| builtin | `(string-split "a" "," "x")` | `builtin: string-split expects 2 arguments, got 3` |
+| builtin | `(string-split 5 ",")` | `builtin: string-split expects a string, got 5` (s checked before sep) |
+| builtin | `(string-split "a" 5)` | `builtin: string-split expects a string, got 5` |
+| builtin | `(string-split "a" "")` | `builtin: string-split: separator must be non-empty` |
+| builtin | `(string-join)` | `builtin: string-join expects 2 arguments, got 0` |
+| builtin | `(string-join (quote (a)))` | `builtin: string-join expects 2 arguments, got 1` |
+| builtin | `(string-join (quote (a)) "-" "x")` | `builtin: string-join expects 2 arguments, got 3` |
+| builtin | `(string-join 5 "-")` | `builtin: string-join expects a list, got 5` |
+| builtin | `(string-join (vector "a") "-")` | `builtin: string-join expects a list, got #(a)` (a Vector is not an Array — the §v0.12 `(take (vector 1) 1)` precedent) |
+| builtin | `(string-join (quote (a 1)) "-")` | `builtin: string-join expects strings, got 1` (first offending element) |
+| builtin | `(string-join (quote (a b)) 5)` | `builtin: string-join expects a string separator, got 5` |
+| builtin | `(string-join (quote (a 1)) 5)` | `builtin: string-join expects strings, got 1` (the element check precedes the separator check) |
+| builtin | `(string-join (quote ()) 5)` | `builtin: string-join expects a string separator, got 5` (the element check passes vacuously; the separator check still runs) |
+| builtin | `(string-indexof)` | `builtin: string-indexof expects 2 arguments, got 0` |
+| builtin | `(string-indexof "a")` | `builtin: string-indexof expects 2 arguments, got 1` |
+| builtin | `(string-indexof "a" "b" "c")` | `builtin: string-indexof expects 2 arguments, got 3` |
+| builtin | `(string-indexof 5 "a")` | `builtin: string-indexof expects a string, got 5` (s checked before sub) |
+| builtin | `(string-indexof "a" 5)` | `builtin: string-indexof expects a string, got 5` |
+| builtin | `(string-replace)` | `builtin: string-replace expects 3 arguments, got 0` |
+| builtin | `(string-replace "a" "-")` | `builtin: string-replace expects 3 arguments, got 2` |
+| builtin | `(string-replace "a" "-" "+" "x")` | `builtin: string-replace expects 3 arguments, got 4` |
+| builtin | `(string-replace 5 "-" "+")` | `builtin: string-replace expects a string, got 5` (s first) |
+| builtin | `(string-replace "a" 5 "+")` | `builtin: string-replace expects a string, got 5` (from second) |
+| builtin | `(string-replace "a" "-" 5)` | `builtin: string-replace expects a string, got 5` (to third) |
+| builtin | `(string-replace "a" "" "+")` | `builtin: string-replace: search must be non-empty` |
+| builtin | `(symbol->string)` | `builtin: symbol->string expects 1 argument, got 0` |
+| builtin | `(symbol->string (quote a) (quote b))` | `builtin: symbol->string expects 1 argument, got 2` |
+| builtin | `(symbol->string "abc")` | `builtin: symbol->string expects a symbol, got abc` (a string renders raw) |
+| builtin | `(symbol->string 5)` | `builtin: symbol->string expects a symbol, got 5` |
+| builtin | `(string->number)` | `builtin: string->number expects 1 argument, got 0` |
+| builtin | `(string->number "1" "2")` | `builtin: string->number expects 1 argument, got 2` |
+| builtin | `(string->number 5)` | `builtin: string->number expects a string, got 5` |
+| builtin | `(string->number "")` | `builtin: string->number: not a number: ` (empty value after the colon) |
+| builtin | `(string->number "   ")` | `builtin: string->number: not a number:    ` (the raw three-space value follows the colon — four spaces total) |
+| builtin | `(string->number "abc")` | `builtin: string->number: not a number: abc` |
+| builtin | `(string->number "12abc")` | `builtin: string->number: not a number: 12abc` |
+| builtin | `(string->number " abc ")` | `builtin: string->number: not a number:  abc ` (the ORIGINAL value renders raw, not the trimmed `abc`) |
+
+(Non-errors: `(string-reverse "")` → `""`; `(string-trim "   ")` → `""`; `(string-split "" ",")` → `("")`; `(string-join (quote ()) "-")` → `""`; `(string-indexof "hello" "")` → `0`; `(string-replace "abc" "x" "y")` → `"abc"`; `(string->number " 42 ")` → `42`. None of these errors — empty inputs are legal except where the table pins a domain error.)
+
+### v0.13.3 `examples/v13.sxpr` — feature tour with pinned stdout
+
+Every value-producing form is wrapped in `(display …)` so the §5 echo rule adds nothing; the 12-line program yields exactly 12 stdout lines (one per `display`), line 5 blank (the `display` of `""` from `(string-join (quote ()) "-")` writes just the newline). File content (pinned):
+
+```
+; v13.sxpr — v0.13 feature tour (SPEC.md §v0.13)
+; Run: node bin/sxpr.js examples/v13.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block:
+; cba
+; hi
+; (a b c)
+; a-b-c
+;
+; 2
+; -1
+; a+b+c
+; foo
+; 3.14
+; 1000
+; 42
+
+(display (string-reverse "abc"))
+(display (string-trim "  hi  "))
+(display (string-split "a,b,c" ","))
+(display (string-join (quote (a b c)) "-"))
+(display (string-join (quote ()) "-"))
+(display (string-indexof "hello" "ll"))
+(display (string-indexof "hello" "z"))
+(display (string-replace "a-b-c" "-" "+"))
+(display (symbol->string (quote foo)))
+(display (string->number "3.14"))
+(display (string->number "1e3"))
+(display (string->number (number->string 42)))
+```
+
+`node bin/sxpr.js examples/v13.sxpr` must print exactly the 12 lines pinned above. Derivation notes: `(string-reverse "abc")` → `cba`; `(string-trim "  hi  ")` → `hi`; `(string-split "a,b,c" ",")` → `["a","b","c"]`, and `format` renders a list of strings with each element raw → `(a b c)` (the §3 `format` array rule — no quotes inside the list); `(string-join (quote (a b c)) "-")` → `a-b-c`; `(string-join (quote ()) "-")` → `""` → `display` writes an empty line (line 5); `(string-indexof "hello" "ll")` → `2`; `(string-indexof "hello" "z")` → `-1`; `(string-replace "a-b-c" "-" "+")` → `a+b+c`; `(symbol->string (quote foo))` → `foo` (strings render raw); `(string->number "3.14")` → `3.14`; `(string->number "1e3")` → `1000` (`format(1000)` → `1000`); `(string->number (number->string 42))` → `42` (the v0.8 `number->string` → v0.13 `string->number` round-trip).
+
+### v0.13.4 v0.1–v0.12 compatibility matrix
+
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/hash.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js` / `test/numext.test.js` / `test/listext.test.js` / `test/typeof.test.js`: the 91 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven; v0.12's eighteen); the eight v0.13 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `strArity`, `checkString` and `checkListArg` are called by the new entries but not modified).
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the eight new names join the sorted listing exactly as `installGlobals` defines them; the test pins `typeName`'s strings, not the full listing — the §v0.12 precedent).
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v12 example captures.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new test imports (`runSource`, `SxprError`, `installGlobals`, `Sym`); `Vector` is consumed by `test/stringext.test.js` via `../src/ast.js` directly (the §v0.11 `Vector` / §v0.12 `test/typeof.test.js` direct-import precedent) — no barrel change.

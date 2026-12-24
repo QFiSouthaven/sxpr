@@ -1,0 +1,28 @@
+; v13.sxpr — v0.13 feature tour (SPEC.md §v0.13)
+; Run: node bin/sxpr.js examples/v13.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block:
+; cba
+; hi
+; (a b c)
+; a-b-c
+;
+; 2
+; -1
+; a+b+c
+; foo
+; 3.14
+; 1000
+; 42
+
+(display (string-reverse "abc"))
+(display (string-trim "  hi  "))
+(display (string-split "a,b,c" ","))
+(display (string-join (quote (a b c)) "-"))
+(display (string-join (quote ()) "-"))
+(display (string-indexof "hello" "ll"))
+(display (string-indexof "hello" "z"))
+(display (string-replace "a-b-c" "-" "+"))
+(display (symbol->string (quote foo)))
+(display (string->number "3.14"))
+(display (string->number "1e3"))
+(display (string->number (number->string 42)))
