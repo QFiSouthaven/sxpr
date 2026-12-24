@@ -1,0 +1,41 @@
+; v15.sxpr — v0.15 feature tour (SPEC.md §v0.15)
+; Run: node bin/sxpr.js examples/v15.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; 42
+; "a"
+; true
+; false
+; "a"
+; [1,2,"a"]
+; [1,2]
+; []
+; {"k":1}
+; 42
+; a
+; (1 2 (3))
+; ()
+; hashmap
+; 1
+; (1 9 3)
+; (1 9 3)
+
+(display (to-json 42))
+(display (to-json "a"))
+(display (to-json #t))
+(display (to-json #f))
+(display (to-json (quote a)))
+(display (to-json (quote (1 2 "a"))))
+(display (to-json (vector 1 2)))
+(display (to-json (quote ())))
+(define h (hash))
+(display (to-json (hash-set! h "k" 1)))
+(display (from-json "42"))
+(display (from-json "\"a\""))
+(display (from-json "[1,2,[3]]"))
+(display (from-json "null"))
+(define p (from-json "{\"a\":1}"))
+(display (type-of p))
+(display (hash-ref p "a"))
+(define l (quote (1 2 3)))
+(display (list-set! l 1 9))
+(display (list-copy l))

@@ -562,6 +562,63 @@ const countFn = higherOrder('count', (f, lst) => {
   return n; // empty list → 0
 });
 
+// v0.15 — recursive JSON serializer (the value model in the §v0.15.1 table)
+function toJsonValue(v) {
+  if (typeof v === 'number') return JSON.stringify(v); // NaN/Infinity → "null" — JSON.stringify's own rule
+  if (typeof v === 'string') return JSON.stringify(v);  // adds quotes and escapes
+  if (typeof v === 'boolean') return v === true ? 'true' : 'false';
+  if (v instanceof Sym) return JSON.stringify(v.name);  // same treatment as §v0.13 string-join
+  if (Array.isArray(v)) return `[${v.map(toJsonValue).join(',')}]`; // [] → "[]"
+  if (v instanceof Vector) return `[${v.items.map(toJsonValue).join(',')}]`; // same as a list of its items
+  if (v instanceof HashMap) { // keys render via the stored original datum (the [k, v] pair §v0.10 hash-set! stores), never the tag
+    const parts = [...v.map.values()].map(([k, val]) => `${toJsonValue(k)}:${toJsonValue(val)}`);
+    return `{${parts.join(',')}}`; // {} → "{}"
+  }
+  if (v instanceof Closure) throw new SxprError('builtin', 'to-json: cannot serialize: closure');
+  if (v instanceof Macro) throw new SxprError('builtin', 'to-json: cannot serialize: macro');
+  if (v instanceof Fiber) throw new SxprError('builtin', 'to-json: cannot serialize: fiber');
+  if (v instanceof Watcher) throw new SxprError('builtin', 'to-json: cannot serialize: watcher');
+  if (typeof v === 'function') throw new SxprError('builtin', 'to-json: cannot serialize: builtin');
+  throw new SxprError('builtin', 'to-json: cannot serialize: unknown');
+}
+const toJsonFn = (args) => {
+  strArity('to-json', args, 1); // `to-json expects 1 argument, got <n>` — the v0.13 helper, exact match
+  return toJsonValue(args[0]);
+};
+
+// v0.15 — recursive JSON → value converter (the mapping table in §v0.15.2)
+function fromJsonValue(v) {
+  if (v === null) return []; // JSON null → the empty list ()
+  if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') return v;
+  if (Array.isArray(v)) return v.map(fromJsonValue); // array → list, recursive
+  const h = new HashMap(); // typeof v === 'object' — JSON.parse's only remaining case
+  for (const [k, val] of Object.entries(v)) h.map.set(normalizeKey(k), [k, fromJsonValue(val)]); // string keys stored exactly as hash-set! stores them
+  return h;
+}
+const fromJsonFn = (args) => {
+  strArity('from-json', args, 1); // `from-json expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  checkString('from-json', s); // `from-json expects a string, got <format(v)>` — the v0.13 helper, exact match
+  let parsed;
+  try { parsed = JSON.parse(s); } catch { throw new SxprError('builtin', `from-json: invalid JSON: ${s}`); } // raw s embedded, not format(s)
+  return fromJsonValue(parsed);
+};
+
+const listSetFn = (args) => {
+  listArity('list-set!', args, 3); // `list-set! expects 3 arguments, got <n>` — the v0.2 helper, exact match
+  const [lst, i, v] = args;
+  checkListArg('list-set!', '', lst); // `list-set! expects a list, got <format(v)>` — list-before-index order pinned
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `list-set! expects an integer index, got ${format(i)}`); // inline — checkIntegerB's text mismatches
+  if (i < 0 || i >= lst.length) throw new SxprError('builtin', `list-set!: index out of range: ${format(i)}`); // negative included; empty list → any index out of range
+  lst[i] = v;
+  return lst; // the SAME array object — aliasing observable (the set-car! precedent)
+};
+const listCopyFn = (args) => {
+  listArity('list-copy', args, 1); // `list-copy expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('list-copy', '', args[0]); // `list-copy expects a list, got <format(v)>`
+  return args[0].slice(); // shallow copy: new array, same element references
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -822,6 +879,10 @@ export const BUILTIN_TABLE = {
   'all?': allFn,
   'find': findFn,
   'count': countFn,
+  'to-json': toJsonFn,
+  'from-json': fromJsonFn,
+  'list-set!': listSetFn,
+  'list-copy': listCopyFn,
 };
 
 export function installGlobals(opts = {}) {

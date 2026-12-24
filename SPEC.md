@@ -3346,3 +3346,252 @@ Every value-producing non-`define` form is wrapped in `(display …)` so the §5
 - `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v13 example captures.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `Sym`, `Closure`); `Macro`, `Fiber`, `Watcher`, `HashMap` and `Vector` are consumed by `test/predicates.test.js` via `../src/ast.js` directly (the §v0.11 `Vector` / §v0.12 `test/typeof.test.js` direct-import precedent) — no barrel change.
+
+## v0.15 — JSON serialization and list mutation helpers
+
+**Scope.** v0.15 adds exactly two feature groups — **JSON serialization** (two builtins `to-json` / `from-json` implementing the §v0.15.1 / §v0.15.2 value model over the existing value classes) and **list mutation helpers** (two builtins `list-set!` / `list-copy` beside §v0.8's `set-car!` / `set-cdr!`) — and nothing else. §1–§7 and §v0.2–§v0.14 remain in force verbatim; this section extends §3.10 (builtin table: 114 → 118 entries) and nothing else: no new value class, no new `format` case, no new error phase (every v0.15 error uses the existing `'builtin'` phase — the §v0.2.8 widening precedent is not needed), no new guard constant (every v0.15 builtin is a pure JS operation — `JSON.stringify`, `JSON.parse`, array indexing/slicing), and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.14.
+
+**Files touched by v0.15** (every other path in the tree stays byte-identical to v0.14):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four entries appended to `BUILTIN_TABLE` (114 → 118: `to-json`, `from-json`, `list-set!`, `list-copy`); the 114 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `gensymCounter`, `normalizeKey`, the vector check helpers `checkVectorArg`/`checkVectorIndex`/`checkVectorRange`, the v0.10 hash named consts, the v0.11 vector/handler named consts and `equalFn`/`vectorFn` family, `checkNumberB`/`checkIntegerB` and the v0.12 numeric named consts, the v0.12 list named consts and `typeOfFn`, the v0.13 string named consts, and the v0.14 `predicateQ`/`checkCallableB`/`higherOrder` helpers and named consts) byte-identical incl. v0.1's pinned quirks; the only new module helpers are `toJsonValue` and `fromJsonValue` (§v0.15.1/§v0.15.2 reference code) — `list-set!` INLINES its integer-index and range throws (the §v0.10 `hashSetFn` inline-check precedent) because `checkIntegerB`'s `expects an integer` text and `checkVectorIndex`'s vector scoping both mismatch the pinned `expects an integer index` message; **no import changes** — every class `to-json`/`from-json` need (`Sym`, `Closure`, `Macro`, `Fiber`, `Watcher`, `HashMap`, `Vector`) is already imported from `./ast.js` |
+| `test/json.test.js` | create — `to-json`: int/float numbers, a plain string AND a string containing a quote (escaped in the output), booleans, `Sym`, lists (empty, nested, mixed `(quote (1 (2 "a" #t) #f))` → `[1,[2,"a",true],false]`), `Vector`, `HashMap` (empty → `{}` and with entries), the five unserializable-type errors via direct construction (`Closure`/`Macro`/`Fiber`/`Watcher`/builtin via `env.get`) incl. the same message raised from a nested position, arity; `from-json`: number, string (via JS-side `'"a"'` construction AND `runSource` with the escaped literal `(from-json "\"a\"")`), boolean, array, nested array, `null` → `()`, object → `HashMap` + `hash-ref` verification, invalid-JSON rows (`"{"`, `"[1,"`, `"nan"`), arity + non-string error; round-trip `(equal? (from-json (to-json (quote (1 2 "a")))) (quote (1 2 "a")))` → `#t` (§v0.15.1/§v0.15.2) |
+| `test/listmut.test.js` | create — `list-set!`: normal mutation with the SAME-array-return proof (`assert.strictEqual` on the returned reference vs the env-bound array — the §v0.8 `test/mutate.test.js` `results[1] === results[0]` pattern), first/last index, out-of-range high AND negative, non-integer index, non-list receiver, arity; `list-copy`: equal-but-not-same reference, mutation independence both directions, empty-list copy, non-list error, arity (§v0.15.3) |
+| `examples/v15.sxpr` | create — the §v0.15.5 program; header comment pins the 17-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.14 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no barrel or bin change (the §v0.13/§v0.14 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** None of the four names exists in `BUILTIN_TABLE` (verified against the 114 v0.14 keys): `to-json` is distinct from `str`/`number->string`/`symbol->string`/`string->number`; `from-json` is distinct from `string->number`/`string->symbol`/`vector->list`/`hash->list`/`list->vector`; `list-set!` is distinct from `set-car!`/`set-cdr!`/`vector-set!`/`hash-set!`/`list-ref`/`list->vector`/`list?`; `list-copy` is distinct from `list`/`list-ref`/`list?`/`list->vector`/`reverse`. No rename is needed.
+
+**Value rendering in v0.15 builtin errors.** Offending values render via `format(v)` — strings render RAW (no quotes): `5` → `5`, `"a"` → `a`, `(quote (1))` → `(1)`, `(vector 1)` → `#(1)`, `(hash)` → `#<hashmap 0>` — the §v0.11–§v0.14 precedent, NOT `renderArg`. The one exception is `from-json`'s invalid-JSON message, which embeds the raw argument string verbatim (`invalid JSON: {`), not `format(s)` — the §v0.4 `parse-int: invalid integer: <s>` raw-embedding precedent.
+
+**Arity template.** All four builtins have fixed arity — `to-json` 1, `from-json` 1, `list-set!` 3, `list-copy` 1 — and every v0.15 arity error uses the §v0.2 builtin-phase template `` `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` `` with phase `'builtin'`: the two JSON builtins call the existing `strArity` (the §v0.13 `strlen` precedent), the two list helpers call the existing `listArity` (the §v0.2 `length`/`reverse` precedent). No v0.15 builtin is variadic and none pins a custom arity shape (contrast `range`'s §v0.12.2 template).
+
+### v0.15.1 `to-json` — JSON serialization (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `to-json` | exactly 1 | accepts **any** value (no type-check step — the type dispatch happens inside `toJsonValue`); returns a JSON string per the value model below; nested values recurse with the same rules, and a nested unserializable value raises the same `cannot serialize` error from the nested position | `builtin: to-json expects 1 argument, got <n>`; `builtin: to-json: cannot serialize: <type-of name>` |
+
+**Value model (pinned, every class):**
+
+| value | rendering | examples |
+|---|---|---|
+| number | `JSON.stringify(v)` | `42` → `42` · `1.5` → `1.5` · `-0` → `0` (`JSON.stringify(-0)` is `"0"`, matching the §v0.4 `parse-int` `-0` → `0` normalization) · `NaN` / `Infinity` → `null` (`JSON.stringify`'s own rule — pinned by the rule itself) |
+| string | `JSON.stringify(v)` — adds quotes and escapes | `a` → `"a"` · `a"b` → `"a\"b"` · `a` + newline + `b` → `"a\nb"` (the two-char escape) |
+| boolean | `"true"` / `"false"` (i.e. `JSON.stringify(v)`) | `#t` → `true` · `#f` → `false` |
+| Sym | `JSON.stringify(v.name)` — the JSON string of the symbol's name, the same treatment as §v0.13 `string-join` | `(quote a)` → `"a"` |
+| Array (list) | `"[" + the elements' to-json joined with "," + "]"` — empty list → `"[]"` | `(quote (1 2 "a"))` → `[1,2,"a"]` · `(quote ())` → `[]` · `(quote (1 (2 "a" #t) #f))` → `[1,[2,"a",true],false]` |
+| Vector | the same as a list of its items — `"[" + v.items.map(toJsonValue).join(",") + "]"` | `(vector 1 2)` → `[1,2]` · `(vector)` → `[]` |
+| HashMap | `"{" + the entries' key-JSON + ":" + value-JSON joined with "," + "}"` — empty → `"{}"`; each entry is the `[k, v]` pair §v0.10 `hash-set!` stores, and the key renders via the **stored original key datum** `k` — never the `normalizeKey` tag — using the same value rules (a string key `"k"` → `"k"`, pinned by §v0.15.5 line 10; a Sym key → its quoted name; a number key `42` → `42`; a boolean key → `true`/`false`) | `(hash)` → `{}` · `(hash-set! (hash) "k" 1)` → `{"k":1}` |
+| Closure / Macro / Fiber / Watcher / builtin function | error `builtin: to-json: cannot serialize: <type-of name>` with the §v0.12 `type-of` row name — `closure` / `macro` / `fiber` / `watcher` / `builtin` | `(to-json car)` → `builtin: to-json: cannot serialize: builtin` |
+| anything else | error `builtin: to-json: cannot serialize: unknown` (the `typeName` `unknown` row; unreachable for values `eval` can produce) | — |
+
+**Key rendering (pinned).** `hash-set!` stores `map.set(normalizeKey(k), [k, v])` — the pair's first element is the ORIGINAL key datum (§v0.10.1: "the pair form is what lets `hash->list` return the ORIGINAL key datums instead of the tags"). `to-json` reads that stored `k` and serializes it with the same value rules as any other value, so a string key `"k"` renders as `"k"` (NOT `"str:k"`) and a Sym key `(quote k)` renders as `"k"` — the example pins the string case; the Sym case is the same treatment as the Sym value row. Because `normalizeKey` restricts keys to `number | string | boolean | Sym`, every stored key is serializable — a key can never be the source of a `cannot serialize` error.
+
+**Check order (pinned):** arity → serialize. `to-json` has no type-check step (any value is a valid argument), so `(to-json)` reports the arity error and `(to-json (lambda (x) x))` reports the closure error.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the §v0.14 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.15 — recursive JSON serializer (the value model in the §v0.15.1 table)
+function toJsonValue(v) {
+  if (typeof v === 'number') return JSON.stringify(v); // NaN/Infinity → "null" — JSON.stringify's own rule
+  if (typeof v === 'string') return JSON.stringify(v);  // adds quotes and escapes
+  if (typeof v === 'boolean') return v === true ? 'true' : 'false';
+  if (v instanceof Sym) return JSON.stringify(v.name);  // same treatment as §v0.13 string-join
+  if (Array.isArray(v)) return `[${v.map(toJsonValue).join(',')}]`; // [] → "[]"
+  if (v instanceof Vector) return `[${v.items.map(toJsonValue).join(',')}]`; // same as a list of its items
+  if (v instanceof HashMap) { // keys render via the stored original datum (the [k, v] pair §v0.10 hash-set! stores), never the tag
+    const parts = [...v.map.values()].map(([k, val]) => `${toJsonValue(k)}:${toJsonValue(val)}`);
+    return `{${parts.join(',')}}`; // {} → "{}"
+  }
+  if (v instanceof Closure) throw new SxprError('builtin', 'to-json: cannot serialize: closure');
+  if (v instanceof Macro) throw new SxprError('builtin', 'to-json: cannot serialize: macro');
+  if (v instanceof Fiber) throw new SxprError('builtin', 'to-json: cannot serialize: fiber');
+  if (v instanceof Watcher) throw new SxprError('builtin', 'to-json: cannot serialize: watcher');
+  if (typeof v === 'function') throw new SxprError('builtin', 'to-json: cannot serialize: builtin');
+  throw new SxprError('builtin', 'to-json: cannot serialize: unknown');
+}
+const toJsonFn = (args) => {
+  strArity('to-json', args, 1); // `to-json expects 1 argument, got <n>` — the v0.13 helper, exact match
+  return toJsonValue(args[0]);
+};
+```
+
+**Pinned value rows (non-errors, direct construction unless noted):** `to-json`: `env.get('to-json')([42])` → JS string `42`; `([1.5])` → `1.5`; `([-0])` → `0`; `(["a"])` → `"a"` (with quotes); `(['a"b'])` → `"a\"b"`; `([true])` → `true`; `([false])` → `false`; `([new Sym('a')])` → `"a"`; `([[]])` → `[]`; `([[1, [2, 'a', true], false]])` → `[1,[2,"a",true],false]`; `([new Vector([1, 2])])` → `[1,2]`; `([new Vector([])])` → `[]`; `([new HashMap()])` → `{}`; `([new HashMap(new Map([['str:k', ['k', 1]]]))])` → `{"k":1}`; nested-error: `([[new Closure(['x'], [], env)]])` → `builtin: to-json: cannot serialize: closure` (the same message raised from the nested position). runSource rows: `(to-json 42)` → `42`; `(to-json "a")` → `"a"`; `(to-json #t)` → `true`; `(to-json #f)` → `false`; `(to-json (quote a))` → `"a"`; `(to-json (quote (1 2 "a")))` → `[1,2,"a"]`; `(to-json (vector 1 2))` → `[1,2]`; `(to-json (quote ()))` → `[]`; `(define h (hash))` + `(to-json (hash-set! h "k" 1))` → `{"k":1}`; `(define h (hash))` + `(to-json (hash-set! h (quote k) 1))` → `{"k":1}` (the Sym key renders via its name, not the `sym:k` tag).
+
+### v0.15.2 `from-json` — JSON parsing (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `from-json` | exactly 1 | `s` must be a string; parsed via JS `JSON.parse`; invalid JSON → `builtin: from-json: invalid JSON: <raw s>`; the parsed value is mapped to Sxpr values per the mapping table below (recursive) | `builtin: from-json expects 1 argument, got <n>`; `builtin: from-json expects a string, got <format(v)>`; `builtin: from-json: invalid JSON: <raw s>` |
+
+**Mapping table (pinned, every JSON value kind):**
+
+| JSON value | Sxpr value | examples |
+|---|---|---|
+| number | number (the JS number, verbatim) | `"42"` → `42` · `"1.5"` → `1.5` · `"1e3"` → `1000` |
+| string | string (verbatim, unescaped) | `"\"a\""` → `a` |
+| boolean | boolean | `"true"` → `#t` · `"false"` → `#f` |
+| array | list (recursive — every element mapped by the same rules) | `"[1,2]"` → `(1 2)` · `"[1,2,[3]]"` → `(1 2 (3))` |
+| null | `()` — the empty list (the ONLY consumer of JS `null`; a nested `null` inside an array becomes an empty-list element) | `"null"` → `()` · `"[1,null]"` → `(1 ())` |
+| object | `HashMap` with string keys (recursive — nested values by the same rules); each key `k` is stored exactly as §v0.10 `hash-set!` stores it — tag `str:${k}` → pair `[k, value]` (via `normalizeKey(k)`) | `"{\"a\":1}"` → a `HashMap` whose `(hash-ref p "a")` → `1` |
+
+**Check order (pinned):** arity → string → parse → map. So `(from-json 42)` reports the string error (not a parse error), and `(from-json)` reports the arity error before any string check.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; existing entries byte-identical):**
+
+```js
+// v0.15 — recursive JSON → value converter (the mapping table in §v0.15.2)
+function fromJsonValue(v) {
+  if (v === null) return []; // JSON null → the empty list ()
+  if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') return v;
+  if (Array.isArray(v)) return v.map(fromJsonValue); // array → list, recursive
+  const h = new HashMap(); // typeof v === 'object' — JSON.parse's only remaining case
+  for (const [k, val] of Object.entries(v)) h.map.set(normalizeKey(k), [k, fromJsonValue(val)]); // string keys stored exactly as hash-set! stores them
+  return h;
+}
+const fromJsonFn = (args) => {
+  strArity('from-json', args, 1); // `from-json expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  checkString('from-json', s); // `from-json expects a string, got <format(v)>` — the v0.13 helper, exact match
+  let parsed;
+  try { parsed = JSON.parse(s); } catch { throw new SxprError('builtin', `from-json: invalid JSON: ${s}`); } // raw s embedded, not format(s)
+  return fromJsonValue(parsed);
+};
+```
+
+**Pinned value rows (non-errors):** `from-json`: `env.get('from-json')(['42'])` → `42`; `(['1.5'])` → `1.5`; `(['"a"'])` → `'a'` (the JS-side `'"a"'` construction) AND `runSource('(from-json "\\"a\\"")')` → `a` (the escaped-literal path — the lexer's `\"` escape, src/lexer.js line 84); `(['true'])` → `true`; `(['false'])` → `false`; `(['[1,2]'])` → `[1, 2]`; `(['[1,2,[3]]'])` → `[1, 2, [3]]`; `(['null'])` → `[]`; `(['[1,null]'])` → `[1, []]`; `(['{"a":1}'])` → a `HashMap` — assert `instanceof HashMap` and `env.get('hash-ref')([h, 'a'])` → `1`; `(['{"a":{"b":[1,null]}}'])` → nested: `hash-ref` → HashMap, its `hash-ref "b"` → `[1, []]`. runSource rows: `(from-json "42")` → `42`; `(from-json "\"a\"")` → `a`; `(from-json "[1,2,[3]]")` → `(1 2 (3))`; `(from-json "null")` → `()`; `(define p (from-json "{\"a\":1}"))` + `(type-of p)` → `hashmap` + `(hash-ref p "a")` → `1`.
+
+**Round-trip row (pinned):** `(equal? (from-json (to-json (quote (1 2 "a")))) (quote (1 2 "a")))` → `#t` — `to-json` → `[1,2,"a"]` → `from-json` → `[1, 2, 'a']`, and `deepEqual` compares elementwise against `(quote (1 2 "a"))` = `[1, 2, 'a']`.
+
+### v0.15.3 `list-set!` and `list-copy` — list mutation helpers (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `list-set!` | exactly 3 | `lst` must be a list; `i` must be an integer within `0..length-1` (negative included); `lst[i] = v` **in place**; returns the **same array object** — aliasing observable, NOT a copy (the §v0.8 `set-car!` precedent) | `builtin: list-set! expects 3 arguments, got <n>`; `builtin: list-set! expects a list, got <format(v)>`; `builtin: list-set! expects an integer index, got <format(v)>`; `builtin: list-set!: index out of range: <format(i)>` |
+| `list-copy` | exactly 1 | `lst` must be a list; returns a **shallow copy** — `lst.slice()`: a NEW array with the same element references (mutating the copy via `list-set!` does not affect the original and vice versa; `equal?` original-vs-copy is `#t`, reference-equality is not) | `builtin: list-copy expects 1 argument, got <n>`; `builtin: list-copy expects a list, got <format(v)>` |
+
+**Check order (pinned):** `list-set!`: arity → list → integer index → range → mutate. So `(list-set! 5 "x" 1)` reports the LIST error (the list check precedes the index check), and `(list-set! (quote ()) 0 1)` reports `index out of range: 0` (an empty list has no valid index — contrast `set-car!`'s dedicated `cannot set car of an empty list`). `list-copy`: arity → list → copy.
+
+**Index-check helpers (pinned).** `list-set!` INLINES its integer-index and range throws: `checkIntegerB` produces `expects an integer` (not `expects an integer index`) and `checkVectorIndex`/`checkVectorRange` are vector-scoped (the §v0.14 note "the v0.11 checkVectorIndex is vector-scoped and stays untouched"); the inlined text is byte-identical to what those helpers produce for the same name/value, matching the pinned messages. `listArity`/`checkListArg` are reused directly (the §v0.2 `length`/`list-ref` precedent).
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the §v0.8 `set-car!`/`set-cdr!` named-const precedent — existing entries byte-identical):**
+
+```js
+const listSetFn = (args) => {
+  listArity('list-set!', args, 3); // `list-set! expects 3 arguments, got <n>` — the v0.2 helper, exact match
+  const [lst, i, v] = args;
+  checkListArg('list-set!', '', lst); // `list-set! expects a list, got <format(v)>` — list-before-index order pinned
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `list-set! expects an integer index, got ${format(i)}`); // inline — checkIntegerB's text mismatches
+  if (i < 0 || i >= lst.length) throw new SxprError('builtin', `list-set!: index out of range: ${format(i)}`); // negative included; empty list → any index out of range
+  lst[i] = v;
+  return lst; // the SAME array object — aliasing observable (the set-car! precedent)
+};
+const listCopyFn = (args) => {
+  listArity('list-copy', args, 1); // `list-copy expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('list-copy', '', args[0]); // `list-copy expects a list, got <format(v)>`
+  return args[0].slice(); // shallow copy: new array, same element references
+};
+```
+
+**Pinned value rows (non-errors):** `list-set!`: `(define l (quote (1 2 3)))` + `(list-set! l 1 9)` → `(1 9 3)` AND the result is the same array the env binds to `l` (`assert.strictEqual(results[1], results[0])` — the §v0.8 `test/mutate.test.js` same-instance proof); first index `(list-set! l 0 7)` → `(7 2 3)`; last index `(list-set! l 2 7)` → `(1 2 7)`; aliasing `(define b (quote (1 2)))` + `(define a (list b b))` + `(list-set! b 0 9)` + `(display a)` → `((9 2) (9 2))`. `list-copy`: `(define l (quote (1 2 3)))` + `(list-copy l)` → `(1 2 3)` — `deepEqual` true, `assert.notEqual` reference; mutation independence both directions: `(define c (list-copy l))` + `(list-set! c 0 9)` → `c` → `(9 2 3)` and `l` still `(1 2 3)`; `(list-set! l 0 9)` → `l` → `(9 2 3)` and `c` unchanged; `(list-copy (quote ()))` → `()` (a new array — `notEqual` reference); direct construction `env.get('list-copy')([[1, 2]])` → a new `[1, 2]` (`deepEqual` true, `notEqual` reference).
+
+### v0.15.4 Exact-errors table (every v0.15 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(to-json)` | `builtin: to-json expects 1 argument, got 0` |
+| builtin | `(to-json 1 2)` | `builtin: to-json expects 1 argument, got 2` |
+| builtin | `(define f (lambda (x) x))` + `(to-json f)` | `builtin: to-json: cannot serialize: closure` |
+| builtin | `(macro m (x) (quote x))` + `(to-json m)` | `builtin: to-json: cannot serialize: macro` |
+| builtin | `(define fb (fiber 1))` + `(to-json fb)` | `builtin: to-json: cannot serialize: fiber` |
+| builtin | direct `new Watcher('p', null)` | `builtin: to-json: cannot serialize: watcher` (`watch-dir` needs a real path — the §v0.12 `test/typeof.test.js` direct-construction precedent) |
+| builtin | `(to-json car)` | `builtin: to-json: cannot serialize: builtin` |
+| builtin | direct `[new Closure(['x'], [], env)]` (nested) | `builtin: to-json: cannot serialize: closure` (the same message raised from the nested position) |
+| builtin | `(from-json)` | `builtin: from-json expects 1 argument, got 0` |
+| builtin | `(from-json "1" "2")` | `builtin: from-json expects 1 argument, got 2` |
+| builtin | `(from-json 42)` | `builtin: from-json expects a string, got 42` |
+| builtin | `(from-json (quote a))` | `builtin: from-json expects a string, got a` (strings render raw — the §v0.11–§v0.14 precedent) |
+| builtin | `(from-json (quote (1)))` | `builtin: from-json expects a string, got (1)` |
+| builtin | `(from-json "{")` | `builtin: from-json: invalid JSON: {` (raw s embedded, not `format(s)`) |
+| builtin | `(from-json "[1,")` | `builtin: from-json: invalid JSON: [1,` |
+| builtin | `(from-json "nan")` | `builtin: from-json: invalid JSON: nan` |
+| builtin | `(from-json "")` | `builtin: from-json: invalid JSON: ` (empty raw string) |
+| builtin | `(list-set! (quote (1)) 0)` | `builtin: list-set! expects 3 arguments, got 2` |
+| builtin | `(list-set! (quote (1)) 0 1 2)` | `builtin: list-set! expects 3 arguments, got 4` |
+| builtin | `(list-set! 5 0 1)` | `builtin: list-set! expects a list, got 5` |
+| builtin | `(list-set! "ab" 0 1)` | `builtin: list-set! expects a list, got ab` |
+| builtin | `(list-set! (vector 1) 0 1)` | `builtin: list-set! expects a list, got #(1)` |
+| builtin | `(list-set! (quote (1)) 1.5 2)` | `builtin: list-set! expects an integer index, got 1.5` |
+| builtin | `(list-set! (quote (1)) "0" 2)` | `builtin: list-set! expects an integer index, got 0` (string renders raw) |
+| builtin | `(list-set! (quote (1 2)) 2 3)` | `builtin: list-set!: index out of range: 2` |
+| builtin | `(list-set! (quote (1 2)) -1 3)` | `builtin: list-set!: index out of range: -1` |
+| builtin | `(list-set! (quote ()) 0 1)` | `builtin: list-set!: index out of range: 0` (empty list — contrast `set-car!: cannot set car of an empty list`) |
+| builtin | `(list-set! 5 "x" 1)` | `builtin: list-set! expects a list, got 5` (the list check precedes the index check) |
+| builtin | `(list-copy)` | `builtin: list-copy expects 1 argument, got 0` |
+| builtin | `(list-copy (quote (1)) (quote (2)))` | `builtin: list-copy expects 1 argument, got 2` |
+| builtin | `(list-copy 5)` | `builtin: list-copy expects a list, got 5` |
+| builtin | `(list-copy (vector 1))` | `builtin: list-copy expects a list, got #(1)` |
+| builtin | `(list-copy (hash))` | `builtin: list-copy expects a list, got #<hashmap 0>` |
+
+(Non-errors: `(to-json (quote ()))` → `[]`; `(to-json (hash))` → `{}`; `(from-json "null")` → `()`; `(list-copy (quote ()))` → `()` — the empty-list rows never error.)
+
+### v0.15.5 `examples/v15.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the three `define` lines are silent, so the 20-line program yields exactly 17 stdout lines (one per `display`). Lines 12 and 15 rely on the lexer's `\"` string escape (src/lexer.js line 84). File content (pinned):
+
+```
+; v15.sxpr — v0.15 feature tour (SPEC.md §v0.15)
+; Run: node bin/sxpr.js examples/v15.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; 42
+; "a"
+; true
+; false
+; "a"
+; [1,2,"a"]
+; [1,2]
+; []
+; {"k":1}
+; 42
+; a
+; (1 2 (3))
+; ()
+; hashmap
+; 1
+; (1 9 3)
+; (1 9 3)
+
+(display (to-json 42))
+(display (to-json "a"))
+(display (to-json #t))
+(display (to-json #f))
+(display (to-json (quote a)))
+(display (to-json (quote (1 2 "a"))))
+(display (to-json (vector 1 2)))
+(display (to-json (quote ())))
+(define h (hash))
+(display (to-json (hash-set! h "k" 1)))
+(display (from-json "42"))
+(display (from-json "\"a\""))
+(display (from-json "[1,2,[3]]"))
+(display (from-json "null"))
+(define p (from-json "{\"a\":1}"))
+(display (type-of p))
+(display (hash-ref p "a"))
+(define l (quote (1 2 3)))
+(display (list-set! l 1 9))
+(display (list-copy l))
+```
+
+`node bin/sxpr.js examples/v15.sxpr` must print exactly the 17 lines pinned above. Derivation notes: `(to-json 42)` → `42`; `(to-json "a")` → `"a"` (the quotes are part of the JSON string `display` prints raw); `(to-json #t)` → `true`; `(to-json #f)` → `false`; `(to-json (quote a))` → `"a"` (the symbol's name as a JSON string); `(to-json (quote (1 2 "a")))` → `[1,2,"a"]`; `(to-json (vector 1 2))` → `[1,2]`; `(to-json (quote ()))` → `[]`; the `(define h (hash))` line is silent per §5; `(to-json (hash-set! h "k" 1))` → `{"k":1}` (`hash-set!` returns the same `h`, whose stored key datum `"k"` renders as `"k"`); `(from-json "42")` → `42`; `(from-json "\"a\"")` → `a` (the parsed string renders RAW through `display`/`format` — the quotes were JSON syntax, not content); `(from-json "[1,2,[3]]")` → `(1 2 (3))`; `(from-json "null")` → `()`; the `(define p (from-json "{\"a\":1}"))` line is silent; `(type-of p)` → `hashmap`; `(hash-ref p "a")` → `1`; the `(define l (quote (1 2 3)))` line is silent; `(list-set! l 1 9)` → `(1 9 3)` (the mutated same array); `(list-copy l)` → `(1 9 3)` (the copy of the mutated list).
+
+### v0.15.6 v0.1–v0.14 compatibility matrix
+
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/hash.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js` / `test/numext.test.js` / `test/listext.test.js` / `test/typeof.test.js` / `test/stringext.test.js` / `test/predicates.test.js` / `test/higher.test.js`: the 114 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven; v0.12's eighteen; v0.13's eight; v0.14's fifteen); the four v0.15 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `checkIntegerB`/`checkVectorIndex`/`checkVectorRange` are NOT reused by `list-set!` — its index checks are inlined — so the v0.11/v0.12 messages are untouched; `strArity`/`checkString`/`listArity`/`checkListArg` are reused with their exact templates).
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the four new names join the sorted listing exactly as `installGlobals` defines them; the test pins `typeName`'s strings, not the full listing — the §v0.12/§v0.13/§v0.14 precedent).
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v14 example captures.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `Sym`, `Closure`); `Macro`, `Fiber`, `Watcher`, `HashMap` and `Vector` are consumed by `test/json.test.js` via `../src/ast.js` directly (the §v0.11 `Vector` / §v0.12 `test/typeof.test.js` / §v0.14 `test/predicates.test.js` direct-import precedent) — no barrel change.
