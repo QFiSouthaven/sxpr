@@ -3879,3 +3879,231 @@ Derivation notes: `(let* ((x 1) (y (+ x 1))) y)` → `2` (y's init sees x = 1 �
 - `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the six new names join the sorted listing exactly as `installGlobals` defines them — the §v0.12/§v0.13/§v0.14/§v0.15 precedent).
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `evaluate`); `HashMap` and `Sym` are consumed by `test/hashext.test.js` via `../src/ast.js` directly (the §v0.10 `test/hash.test.js` precedent) — no barrel change. The evalGen parity tests in `test/letforms.test.js` reach `evalGen` through `(fiber P)` + `(resume f)` (the §v0.9 `test/fiber.test.js` pattern — `evalGen` itself is module-internal and stays unexported).
+
+## v0.17 — identity equality, search, and combinators
+
+**Scope.** v0.17 adds exactly two feature groups — **identity equality and search** (`eq?`, `member`, `assq`) and **combinators** (`identity`, `compose`, `const`) — six new `BUILTIN_TABLE` entries (124 → 130), and nothing else. All six live in `src/builtins.js`; `compose` and `const` are the first builtins in the language to RETURN callable values (plain JS functions). §1–§7 and §v0.2–§v0.16 remain in force verbatim; this section extends §3.10 (builtin table: 124 → 130 entries) and nothing else: no new value class, no new `format` case (the compose/const results render as `#<builtin>` through the existing `typeof v === 'function'` branch), no new error phase (every v0.17 builtin error uses the existing `'builtin'` phase; the only `eval`-phase errors v0.17 can surface are `apply`-path errors raised by a composed function's `f`/`g` at call time — the §v0.2.7 `map` precedent), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.16.
+
+**Files touched by v0.17** (every other path in the tree stays byte-identical to v0.16):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — six entries appended to `BUILTIN_TABLE` (124 → 130: `eq?`, `member`, `assq`, `identity`, `compose`, `const`); the 124 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `gensymCounter`, `normalizeKey`, the vector check helpers `checkVectorArg`/`checkVectorIndex`/`checkVectorRange`, the v0.10 hash named consts, the v0.11 vector/handler named consts and `equalFn`/`vectorFn` family, `checkNumberB`/`checkIntegerB` and the v0.12 numeric named consts, the v0.12 list named consts and `typeOfFn`, the v0.13 string named consts, the v0.14 `predicateQ`/`checkCallableB`/`higherOrder` helpers and named consts, the v0.15 `toJsonValue`/`fromJsonValue` helpers and named consts, and the v0.16 hash named consts) byte-identical incl. v0.1's pinned quirks; the only new module helper is `eqValues` (§v0.17.1 — `deepEqual` is NOT reused by `eq?` and stays untouched); the six new named consts follow the §v0.11/§v0.16 named-const precedent (§v0.17.1–§v0.17.6 reference code); `member` reuses `listArity`/`checkListArg` (the v0.2 helpers — exact wording with the name replaced) and the exported `deepEqual` (the §v0.12 `member?` matching rule); `assq` reuses `listArity`/`checkListArg` and `eqValues` (NOT `deepEqual` — the §v0.6 `assoc` difference); `eq?`/`identity`/`const`/`compose` reuse `strArity` (the v0.13 helper); `compose` also reuses `checkCallableB` (the §v0.14 helper — the §v0.11 `handler-push!` contract wording with the name replaced) and `apply` (the §v0.2.7 application path `map` uses); **no import changes** — `SxprError`, `format`, `Closure`, `Sym`, `Macro`, `Fiber`, `Watcher`, `HashMap`, `Vector`, `Environment` and `apply` are already imported |
+| `test/eq.test.js` | create — `eq?`: number/string/boolean true rows + false rows, Sym same-name `#t` / different-name `#f` (direct `new Sym` pairs), array reference-identity `#t` (`define l` + `eq? l l`) vs equal-but-fresh `#f` (with the `equal?` contrast row), Closure/HashMap/Vector reference rows via direct construction, cross-type `#f` rows, arity (§v0.17.1); `member`: first/middle/last hit returning the correct sublist, absent → `#f`, empty list → `#f`, nested match via `deepEqual` (`(member (quote (1 2)) (quote ((a) (1 2))))` → `((1 2))`), non-list receiver, arity (§v0.17.2); `assq`: hit, first-match-wins (`(assq (quote a) (quote ((a 1) (a 2))))` → `(a 1)`), number-key rows, non-list receiver, arity, and the assoc-vs-assq distinction row (same data, both builtins) (§v0.17.3) |
+| `test/combinators.test.js` | create — `identity`: value rows (number/string/Sym/list/vector via direct + `runSource`), arity (§v0.17.4); `compose`: `(compose car cdr)` over `(quote (1 2 3))` → `2`, compose with Closure `f` and builtin `g`, double application — compose result called with multiple args (g gets all, f gets g's result), non-callable `f` error, non-callable `g` error, arity, f-throws/g-throws propagation at call time (§v0.17.5); `const`: `((const 7) 1 2 3)` → `7`, `((const 7))` → `7`, const of a list value, arity (§v0.17.6); `type-of`/`procedure?` rows for the compose/const results (both `builtin`/`#t`) and `handler-push!` acceptance of them |
+| `examples/v17.sxpr` | create — the §v0.17.8 program; header comment pins the 12-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.16 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the six new names are auto-defined with no barrel or bin change (the §v0.13/§v0.14/§v0.15/§v0.16 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** None of the six names is an existing `BUILTIN_TABLE` key. `eq?` is distinct from v0.11's `equal?`; `member` is distinct from v0.12's `member?` (a different key, and a different argument order — §v0.17.2); `assq` is distinct from v0.6's `assoc`; `identity`, `compose`, `const` have no v0.1–v0.16 counterpart. No rename is needed, and no existing program's lookup changes when the six join the table.
+
+### v0.17.1 `eq?` — identity equality (src/builtins.js)
+
+`(eq? a b)` — exactly two arguments (else `builtin: eq? expects 2 arguments, got <n>`); `a` and `b` are any values.
+
+**The identity comparator (`eqValues`).** `eq?` gets its own comparator — `deepEqual` (v0.6/v0.11, the structural comparator) is NOT reused and stays untouched; `eq?` adds no structural rules:
+
+| pair | result |
+|---|---|
+| number / number | `a === b` (JS `===`: `NaN` vs `NaN` → `#f`, `-0` vs `0` → `#t` — the same primitive outcomes `deepEqual`'s `a === b` first line gives) |
+| string / string | `a === b` |
+| boolean / boolean | `a === b` |
+| Sym / Sym | `a.name === b.name` — Syms are value-identified by name (the parser's behavior and §v0.6 `assoc`/§v0.11 `deepEqual`'s symbol rule): two distinct `new Sym('a')` instances are `eq?` |
+| Sym / non-Sym | `#f` |
+| Array / Array · HashMap / HashMap · Vector / Vector · Closure / Closure · Macro / Macro · Fiber / Fiber · Watcher / Watcher · builtin function / builtin function | `a === b` — reference identity: `(eq? (quote (1 2)) (quote (1 2)))` → `#f` but `(define l (quote (1 2)))` then `(eq? l l)` → `#t`; two distinct `new Vector([1, 2])` instances are NOT `eq?` even though `equal?` answers `#t` |
+| any cross-type pair (number vs string, Sym vs number, Array vs Vector, Closure vs builtin, …) | `#f` |
+
+`equal?` stays the structural comparator (the v0.11/v0.12 rules are untouched); `eq?` never consults it.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; the §v0.11 `equalFn` named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.17 — identity comparator (the §v0.17.1 table). deepEqual (v0.6/v0.11) is NOT
+// reused here and stays untouched: eq? adds no structural rules.
+function eqValues(a, b) {
+  if (typeof a === 'number' || typeof a === 'string' || typeof a === 'boolean') {
+    return typeof b === typeof a && a === b; // primitives match only within their own type — cross-type → false
+  }
+  if (a instanceof Sym) return b instanceof Sym && a.name === b.name; // value-identified by name (the parser/assoc/deepEqual rule)
+  return a === b; // Array/HashMap/Vector/Closure/Macro/Fiber/Watcher/builtin — reference identity; cross-type pairs → false
+}
+const eqFn = (args) => {
+  strArity('eq?', args, 2); // `eq? expects 2 arguments, got <n>` — the v0.13 helper, byte-identical to equal?'s inline wording
+  return eqValues(args[0], args[1]);
+};
+```
+
+**Pinned value rows (direct construction unless noted).** `(eq? 1 1)` → `#t` · `(eq? 1 2)` → `#f` · `(eq? "a" "a")` → `#t` · `(eq? "a" "b")` → `#f` · `(eq? #t #t)` → `#t` · `(eq? #f #f)` → `#f` · `(eq? #t #f)` → `#f` · `(eq? (quote a) (quote a))` → `#t` · `(eq? (quote a) (quote b))` → `#f` · `env.get('eq?')([new Sym('a'), new Sym('a')])` → `#t` (distinct instances, same name) · `env.get('eq?')([new Sym('a'), new Sym('b')])` → `#f` · `(define l (quote (1 2)))` + `(eq? l l)` → `#t` · `(eq? (quote (1 2)) (quote (1 2)))` → `#f` (the pinned contrast: `(equal? (quote (1 2)) (quote (1 2)))` → `#t`) · `const v = new Vector([1, 2])`: `eq?([v, v])` → `#t`, `eq?([v, new Vector([1, 2])])` → `#f` (contrast `equal?([v, new Vector([1, 2])])` → `#t`) · `const h = env.get('hash')([])`: `eq?([h, h])` → `#t`, `eq?([h, env.get('hash')([])])` → `#f` · `const c = new Closure(['x'], [], env)`: `eq?([c, c])` → `#t`, `eq?([c, new Closure(['x'], [], env)])` → `#f` · cross-type rows `(eq? 1 "a")`, `(eq? "a" 1)`, `(eq? #t 1)`, `(eq? (quote a) 1)`, `(eq? (quote (1)) (vector 1))` → all `#f`.
+
+### v0.17.2 `member` — structural search returning the sublist (src/builtins.js)
+
+`(member x lst)` — exactly two arguments (else `builtin: member expects 2 arguments, got <n>`); `x` is any value; `lst` must be a list (else `builtin: member expects a list, got <formatted value>`).
+
+**Semantics (pinned).** Returns the sublist of `lst` starting at the first element `equal?` to `x` — the match test is the exported `deepEqual`, the same matching rule §v0.12 `member?` uses (`member?` answers `#t`/`#f`; `member` answers the sublist). Argument order is `x` first, `lst` second — contrast `member?`'s `(member? lst v)`; the v0.12 order is pinned for `member?` only. Absent → `#f`; `(member 1 (quote ()))` → `#f`. The returned sublist is `lst.slice(i)` — a new array carrying the remaining element references (the `cdr`/`take` precedent).
+
+**Reference implementation:**
+
+```js
+const memberFn = (args) => {
+  listArity('member', args, 2); // `member expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('member', '', lst); // `member expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(lst[i], x)) return lst.slice(i); // first equal? match — the §v0.12 member? matching rule
+  }
+  return false; // absent (or empty list) → #f
+};
+```
+
+**Pinned value rows.** `(member (quote a) (quote (a b c)))` → `(a b c)` (first hit) · `(member (quote b) (quote (a b c)))` → `(b c)` (middle hit) · `(member (quote c) (quote (a b c)))` → `(c)` (last hit) · `(member (quote z) (quote (a b c)))` → `#f` · `(member 1 (quote ()))` → `#f` · `(member (quote (1 2)) (quote ((a) (1 2))))` → `((1 2))` (the element `(1 2)` matches via `deepEqual`, not `eq?` — the result is the fresh slice `[[1, 2]]`).
+
+### v0.17.3 `assq` — identity-keyed lookup (src/builtins.js)
+
+`(assq k lst)` — exactly two arguments (else `builtin: assq expects 2 arguments, got <n>`); `k` is any value; `lst` must be a list (else `builtin: assq expects a list, got <formatted value>`).
+
+**Semantics (pinned).** Returns the FIRST entry of `lst` whose car is `eq?` to `k` (the §v0.17.1 `eqValues` rules), or `#f` when none matches. §v0.6 `assoc` matches via `deepEqual`; `assq` matches via `eq?` — `(assq (quote b) (quote ((a 1) (b 2))))` → `(b 2)`; `(assq 1 (quote ((2 3))))` → `#f`; entries whose car is a non-matching type never match (`(assq 1 (quote ((a 1))))` → `#f` — a number key never matches a Sym car). Non-list entries are skipped exactly as `assoc` skips them (`if (!Array.isArray(el)) continue;` — `(assq (quote a) (quote (b (a 1))))` → `(a 1)`). First-match-wins: `(assq (quote a) (quote ((a 1) (a 2))))` → `(a 1)`.
+
+**assoc-vs-assq distinction (pinned — same data, both builtins).** With `data = (((1 2) x) ((3 4) y))`: `(assoc (quote (1 2)) data)` → `((1 2) x)` (deepEqual matches the fresh structure) while `(assq (quote (1 2)) data)` → `#f` (the entry's car is a different array object). With `data2 = ((a 1) (b 2))`: `(assoc (quote b) data2)` and `(assq (quote b) data2)` both → `(b 2)`.
+
+**Reference implementation:**
+
+```js
+const assqFn = (args) => {
+  listArity('assq', args, 2); // `assq expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [k, lst] = args;
+  checkListArg('assq', '', lst); // `assq expects a list, got <format(lst)>` — the v0.2 helper, assoc's wording with the name replaced
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (eqValues(k, el[0])) return el; // eq? rules (§v0.17.1) — NOT deepEqual (the assoc difference)
+  }
+  return false; // no match → #f
+};
+```
+
+### v0.17.4 `identity` — the identity combinator (src/builtins.js)
+
+`(identity x)` — exactly one argument (else `builtin: identity expects 1 argument, got <n>`); `x` is any value; returns `x` — for object values the same reference (`(define v (vector 1 2))` + `(eq? (identity v) v)` → `#t`).
+
+```js
+const identityFn = (args) => {
+  strArity('identity', args, 1); // `identity expects 1 argument, got <n>` — the v0.13 helper, exact match
+  return args[0];
+};
+```
+
+### v0.17.5 `compose` — function composition returning a callable value (src/builtins.js)
+
+`(compose f g)` — exactly two arguments (else `builtin: compose expects 2 arguments, got <n>`); `f` is checked first, then `g`; both must be callable — Closure or builtin function, the §v0.11 `handler-push!` contract wording with the name replaced (else `builtin: compose expects a function, got <formatted value>`; a Macro is NOT callable). Returns a **builtin function** — a plain JS function, so `type-of` → `builtin`, `format` → `#<builtin>`, `procedure?` → `#t`, `handler-push!` accepts it, and it is callable via the normal `apply` path (`apply` on a JS function calls `fn(args)` — the §v0.2.7 mechanism `map` uses) — that, applied to any arguments, computes `f(g(...args))`: `g` receives ALL the arguments, `f` receives `g`'s single result. Errors from `f` or `g` propagate at call time, not at compose time.
+
+```js
+const composeFn = (args) => {
+  strArity('compose', args, 2); // `compose expects 2 arguments, got <n>` — the v0.13 helper, exact match
+  const [f, g] = args;
+  checkCallableB('compose', f); // f checked BEFORE g — pinned; `compose expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkCallableB('compose', g); // `compose expects a function, got <format(g)>`
+  return (fnArgs) => apply(f, [apply(g, fnArgs)]); // g gets ALL args; f gets g's single result — the §v0.2.7 apply path map uses
+};
+```
+
+**Pinned rows.** `(define f (compose car cdr))` + `(f (quote (1 2 3)))` → `2` · direct: `const f = env.get('compose')([env.get('car'), env.get('cdr')])` → `f([[1, 2, 3]])` → `2` · Closure `f` + builtin `g`: `(define f (compose (lambda (x) (car x)) cdr))` + `(f (quote (1 2 3)))` → `2` (g=cdr → `(2 3)`; f=(lambda (x) (car x)) → `2`) · multi-arg call — g gets all, f gets g's result: `(define f (compose car (lambda (a b) (cons a b))))` + `(f (quote (1 2)) (quote (3 4)))` → `(1 2)` (g receives BOTH args → `((1 2) (3 4))`; f=car → `(1 2)`) · arity proof that g gets all args: `((compose car cdr) (quote (1 2)) (quote (3 4)))` → `eval: cdr expects 1 argument, got 2` · f-throws at call time: `(define f (compose car (lambda (x) (+ x 1))))` + `(f 5)` → `eval: car expects a list, got 6` · g-throws at call time: `((compose car cdr) 5)` → `eval: cdr expects a list, got 5` · `env.get('type-of')([composed])` → `'builtin'` · `env.get('procedure?')([composed])` → `#t` · `(handler-push! composed)` → returns it (`#<builtin>` — the §v0.11 aliasing precedent).
+
+### v0.17.6 `const` — constant function returning a callable value (src/builtins.js)
+
+`(const x)` — exactly one argument (else `builtin: const expects 1 argument, got <n>`); `x` is any value. Returns a **builtin function** (plain JS function — `type-of` → `builtin`, `format` → `#<builtin>`, `procedure?` → `#t`, `handler-push!` accepts it) that accepts any number of arguments (zero or more — the args array is ignored) and always returns `x`. `((const 7) 1 2 3)` → `7`; `((const 7))` → `7`.
+
+```js
+const constFn = (args) => {
+  strArity('const', args, 1); // `const expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [x] = args;
+  return () => x; // accepts any number of arguments (ignored); always returns x — the same value/reference
+};
+```
+
+**Pinned rows.** `((const 7) 1 2 3)` → `7` · `((const 7))` → `7` · direct: `const c = env.get('const')([7])` → `c([1, 2, 3])` → `7`, `c([])` → `7` · const of a list value: `(define c (const (quote (1 2))))` + `(c)` → `(1 2)` + `(c 9 9)` → `(1 2)` · `env.get('type-of')([c])` → `'builtin'` · `env.get('procedure?')([c])` → `#t`.
+
+### v0.17.7 Exact-errors table (every v0.17 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(eq?)` | `builtin: eq? expects 2 arguments, got 0` |
+| builtin | `(eq? 1)` | `builtin: eq? expects 2 arguments, got 1` |
+| builtin | `(eq? 1 2 3)` | `builtin: eq? expects 2 arguments, got 3` |
+| builtin | `(member)` | `builtin: member expects 2 arguments, got 0` |
+| builtin | `(member (quote a))` | `builtin: member expects 2 arguments, got 1` |
+| builtin | `(member (quote a) (quote (b)) 1)` | `builtin: member expects 2 arguments, got 3` |
+| builtin | `(member (quote a) 5)` | `builtin: member expects a list, got 5` |
+| builtin | `(member (quote a) (vector 1))` | `builtin: member expects a list, got #(1)` |
+| builtin | `(member 5 "ab")` | `builtin: member expects a list, got ab` |
+| builtin | `(assq)` | `builtin: assq expects 2 arguments, got 0` |
+| builtin | `(assq (quote a))` | `builtin: assq expects 2 arguments, got 1` |
+| builtin | `(assq (quote a) (quote ()) 1)` | `builtin: assq expects 2 arguments, got 3` |
+| builtin | `(assq (quote a) 5)` | `builtin: assq expects a list, got 5` |
+| builtin | `(assq (quote a) (vector 1))` | `builtin: assq expects a list, got #(1)` |
+| builtin | `(identity)` | `builtin: identity expects 1 argument, got 0` |
+| builtin | `(identity 1 2)` | `builtin: identity expects 1 argument, got 2` |
+| builtin | `(identity 1 2 3)` | `builtin: identity expects 1 argument, got 3` |
+| builtin | `(compose)` | `builtin: compose expects 2 arguments, got 0` |
+| builtin | `(compose car)` | `builtin: compose expects 2 arguments, got 1` |
+| builtin | `(compose car cdr cdr)` | `builtin: compose expects 2 arguments, got 3` |
+| builtin | `(compose 5 cdr)` | `builtin: compose expects a function, got 5` |
+| builtin | `(compose 5 6)` | `builtin: compose expects a function, got 5` (the f check precedes the g check — f's value is named) |
+| builtin | `(compose car 5)` | `builtin: compose expects a function, got 5` |
+| builtin | `(compose m cdr)` (m a Macro) | `builtin: compose expects a function, got #<macro m>` (a Macro is not callable — the §v0.11 `handler-push!` contract) |
+| builtin | `(const)` | `builtin: const expects 1 argument, got 0` |
+| builtin | `(const 1 2)` | `builtin: const expects 1 argument, got 2` |
+| builtin | `(const 1 2 3)` | `builtin: const expects 1 argument, got 3` |
+| eval | `((compose car cdr) 5)` | `eval: cdr expects a list, got 5` (g's error propagates at call time — the §v0.2.7 apply precedent) |
+| eval | `((compose car cdr) (quote (1 2)) (quote (3 4)))` | `eval: cdr expects 1 argument, got 2` (g receives ALL the arguments — the arity error names 2) |
+| eval | `((compose car (lambda (x) (+ x 1))) 5)` | `eval: car expects a list, got 6` (f's error propagates at call time) |
+
+(Non-errors that never throw: `(eq? 1 "a")` → `#f` — `eq?` has no type errors, any two values are valid; `(member 1 (quote ()))` → `#f`; `(assq (quote a) (quote ()))` → `#f`; `((const 7))` → `7` — the zero-argument call of a `const` result is legal.)
+
+### v0.17.8 `examples/v17.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the two `define` lines print nothing, so the 14-line program yields exactly 12 stdout lines (one per `display`). File content (pinned):
+
+```
+; v17.sxpr — v0.17 feature tour (SPEC.md §v0.17)
+; Run: node bin/sxpr.js examples/v17.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block:
+; #t
+; #t
+; #t
+; #t
+; #f
+; (b c)
+; #f
+; (b 2)
+; #f
+; 2
+; 5
+; 7
+
+(display (eq? 1 1))
+(display (eq? "a" "a"))
+(display (eq? (quote a) (quote a)))
+(define l (quote (1 2)))
+(display (eq? l l))
+(display (eq? (quote (1 2)) (quote (1 2))))
+(display (member (quote b) (quote (a b c))))
+(display (member (quote z) (quote (a b c))))
+(display (assq (quote b) (quote ((a 1) (b 2)))))
+(display (assq (quote z) (quote ((a 1) (b 2)))))
+(define f (compose car cdr))
+(display (f (quote (1 2 3))))
+(display (identity 5))
+(display ((const 7) 1 2 3))
+```
+
+Derivation notes: `(eq? 1 1)` → `#t` (number `===`); `(eq? "a" "a")` → `#t` (string `===`); `(eq? (quote a) (quote a))` → `#t` (same-name Syms); the `(define l (quote (1 2)))` line is silent per §5; `(eq? l l)` → `#t` (reference identity); `(eq? (quote (1 2)) (quote (1 2)))` → `#f` (two distinct array objects — `equal?` would answer `#t`); `(member (quote b) (quote (a b c)))` → `(b c)` (the sublist from the first `equal?` match); `(member (quote z) (quote (a b c)))` → `#f` (absent); `(assq (quote b) (quote ((a 1) (b 2))))` → `(b 2)` (the matching entry); `(assq (quote z) (quote ((a 1) (b 2))))` → `#f`; the `(define f (compose car cdr))` line is silent; `(f (quote (1 2 3)))` → `2` (g=cdr → `(2 3)`; f=car → `2`); `(identity 5)` → `5`; `((const 7) 1 2 3)` → `7` (the const result ignores its arguments).
+
+### v0.17.9 v0.1–v0.16 compatibility matrix
+
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/hash.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js` / `test/numext.test.js` / `test/listext.test.js` / `test/typeof.test.js` / `test/stringext.test.js` / `test/predicates.test.js` / `test/higher.test.js` / `test/json.test.js` / `test/listmut.test.js` / `test/hashext.test.js`: the 124 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven; v0.12's eighteen; v0.13's eight; v0.14's fifteen; v0.15's four; v0.16's six); the six v0.17 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `strArity`/`listArity`/`checkListArg`/`checkCallableB` are reused with their exact templates; `deepEqual` is untouched — `eq?` gets its own `eqValues`).
+- `test/equal.test.js`: `equalFn` byte-identical → passes unchanged; the v0.11/v0.12 structural rules are untouched by `eq?` (the `eq?`-vs-`equal?` contrast rows live in `test/eq.test.js`).
+- `test/assoc.test.js`: `assoc` byte-identical → passes unchanged; `assq` is a new key, not a redefinition (the §v0.6 entry keeps its `deepEqual` matching).
+- `test/listext.test.js`: `memberQFn` byte-identical → passes unchanged; `member` is a new key with a different argument order (`x lst` vs `member?`'s `lst v`) — the v0.12 `member?` contract is unaffected.
+- `test/handler.test.js` / `test/predicates.test.js` / `test/typeof.test.js`: `handlerPushFn`/`procedureQFn`/`typeOfFn` byte-identical → pass unchanged; the `compose`/`const` results are plain JS functions, so `handler-push!` accepts them and `type-of` answers `builtin` (the §v0.11 aliasing precedent: `(display (handler-push! display))` → `#<builtin>`).
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output byte-identical (the six new names join the sorted listing exactly as `installGlobals` defines them — the §v0.12–§v0.16 precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/eval.js` and every v0.1–v0.16 test/example: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v16 example captures.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`); `Sym`, `Closure`, `Vector` and `HashMap` are consumed by `test/eq.test.js` via `../src/ast.js` directly (the §v0.11 `test/equal.test.js` / §v0.10 `test/hash.test.js` direct-import precedent) — no barrel change.

@@ -664,6 +664,60 @@ const hashCopyFn = (args) => {
   return new HashMap(new Map(h.map)); // shallow: new Map, same [k, v] pair references
 };
 
+// v0.17 — identity comparator (the §v0.17.1 table). deepEqual (v0.6/v0.11) is NOT
+// reused here and stays untouched: eq? adds no structural rules.
+function eqValues(a, b) {
+  if (typeof a === 'number' || typeof a === 'string' || typeof a === 'boolean') {
+    return typeof b === typeof a && a === b; // primitives match only within their own type — cross-type → false
+  }
+  if (a instanceof Sym) return b instanceof Sym && a.name === b.name; // value-identified by name (the parser/assoc/deepEqual rule)
+  return a === b; // Array/HashMap/Vector/Closure/Macro/Fiber/Watcher/builtin — reference identity; cross-type pairs → false
+}
+const eqFn = (args) => {
+  strArity('eq?', args, 2); // `eq? expects 2 arguments, got <n>` — the v0.13 helper, byte-identical to equal?'s inline wording
+  return eqValues(args[0], args[1]);
+};
+
+const memberFn = (args) => {
+  listArity('member', args, 2); // `member expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('member', '', lst); // `member expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(lst[i], x)) return lst.slice(i); // first equal? match — the §v0.12 member? matching rule
+  }
+  return false; // absent (or empty list) → #f
+};
+
+const assqFn = (args) => {
+  listArity('assq', args, 2); // `assq expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [k, lst] = args;
+  checkListArg('assq', '', lst); // `assq expects a list, got <format(lst)>` — the v0.2 helper, assoc's wording with the name replaced
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (eqValues(k, el[0])) return el; // eq? rules (§v0.17.1) — NOT deepEqual (the assoc difference)
+  }
+  return false; // no match → #f
+};
+
+const identityFn = (args) => {
+  strArity('identity', args, 1); // `identity expects 1 argument, got <n>` — the v0.13 helper, exact match
+  return args[0];
+};
+
+const composeFn = (args) => {
+  strArity('compose', args, 2); // `compose expects 2 arguments, got <n>` — the v0.13 helper, exact match
+  const [f, g] = args;
+  checkCallableB('compose', f); // f checked BEFORE g — pinned; `compose expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkCallableB('compose', g); // `compose expects a function, got <format(g)>`
+  return (fnArgs) => apply(f, [apply(g, fnArgs)]); // g gets ALL args; f gets g's single result — the §v0.2.7 apply path map uses
+};
+
+const constFn = (args) => {
+  strArity('const', args, 1); // `const expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [x] = args;
+  return () => x; // accepts any number of arguments (ignored); always returns x — the same value/reference
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -934,6 +988,12 @@ export const BUILTIN_TABLE = {
   'hash-update!': hashUpdateFn,
   'hash-clear!': hashClearFn,
   'hash-copy': hashCopyFn,
+  'eq?': eqFn,
+  member: memberFn,
+  assq: assqFn,
+  identity: identityFn,
+  compose: composeFn,
+  const: constFn,
 };
 
 export function installGlobals(opts = {}) {

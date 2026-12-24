@@ -1,0 +1,30 @@
+; v17.sxpr — v0.17 feature tour (SPEC.md §v0.17)
+; Run: node bin/sxpr.js examples/v17.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block:
+; #t
+; #t
+; #t
+; #t
+; #f
+; (b c)
+; #f
+; (b 2)
+; #f
+; 2
+; 5
+; 7
+
+(display (eq? 1 1))
+(display (eq? "a" "a"))
+(display (eq? (quote a) (quote a)))
+(define l (quote (1 2)))
+(display (eq? l l))
+(display (eq? (quote (1 2)) (quote (1 2))))
+(display (member (quote b) (quote (a b c))))
+(display (member (quote z) (quote (a b c))))
+(display (assq (quote b) (quote ((a 1) (b 2)))))
+(display (assq (quote z) (quote ((a 1) (b 2)))))
+(define f (compose car cdr))
+(display (f (quote (1 2 3))))
+(display (identity 5))
+(display ((const 7) 1 2 3))
