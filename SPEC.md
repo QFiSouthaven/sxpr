@@ -1886,3 +1886,260 @@ Every value-producing non-`define` form is wrapped in `(display …)` except the
 - `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js`: the 50 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four); the five v0.9 entries are appended → all pass unchanged. `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`), so appending entries cannot break it.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `Fiber`/`Watcher` are consumed by `test/fiber.test.js`/`test/watch.test.js`/`test/heap.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` precedent — the one documented exception to graft 5); `installedEnv` stays module-internal to `builtins.js` (the §v0.2.7/§v0.5.7 precedent).
+
+---
+
+## v0.10 — Hash maps, for-each, with-output-to-string
+
+**Scope.** v0.10 adds exactly three feature groups — **hash maps** (the `HashMap` value class plus six builtins: `hash`, `hash-set!`, `hash-ref`, `hash-has?`, `hash-size`, `hash->list`), **`for-each`** (the ordered side-effecting iteration builtin `map` never had a sibling for), and **`with-output-to-string`** (a capture special form, plus the `setWriteSink`/`getWriteSink` accessors that expose the module-level write sink) — and nothing else. §1–§7 and §v0.2–§v0.9 remain in force verbatim; this section extends §3.9 (special forms: twenty-four → twenty-five — `with-output-to-string` joins `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`/`quasiquote`/`unquote`/`for`/`while`/`apply`/`try`/`eval`/`import`/`case`/`do`/`fiber`/`resume`/`yield`), extends §3.10 (builtin table: 55 → 62 entries — the six hash builtins + `for-each`), and extends §3.1's `Value` union to `number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap`. No new error phase — every v0.10 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'` union (the §v0.2.8/§v0.3.4/§v0.5.4 widening precedent is not needed; `errors.js` already interpolates any phase string). No new guard constant — hash maps are pure JS `Map` operations, `for-each` applies through the existing `apply` (whose own `MAX_DEPTH` accounting is unchanged), and `with-output-to-string` evaluates its body through the existing guarded paths (`evalOperand` / `evalOperandGen`).
+
+**Files touched by v0.10** (every other path in the tree stays byte-identical to v0.9):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — `HashMap` class + one `format` case `#<hashmap n>` (Sym/Closure/Macro/Fiber/Watcher classes and every existing `format` case byte-identical; `Value` typedef extended) |
+| `src/builtins.js` | modify — seven entries appended to `BUILTIN_TABLE` (55 → 62: `hash`, `hash-set!`, `hash-ref`, `hash-has?`, `hash-size`, `hash->list`, `for-each`); the 55 existing entries byte-identical incl. v0.1's pinned quirks; module gains exported `setWriteSink(fn)` / `getWriteSink()` function declarations over the existing module-level `let write` binding (additive — `installGlobals`'s `write = opts.write ?? …` capture line stays byte-identical; no parallel sink is introduced); `./ast.js` import gains `HashMap` |
+| `src/eval.js` | modify — `with-output-to-string` special form in BOTH `runLoop` and `evalGen` + `SPECIAL_FORMS` 24 → 25 + `setWriteSink`/`getWriteSink` added to the `./builtins.js` import; ALL v0.1–v0.9 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply` export + every existing special form, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `evalDo`/`MAX_DO_ITERATIONS`, `makeFiber`/`resumeFiber`/`activeFiber`, the `evalGen` mirror) byte-identical |
+| `test/hash.test.js` | create — creation + `#<hashmap n>` format; set/ref roundtrips for number, string, Sym and boolean keys; the `(quote x)` vs `"x"` non-collision case; ref-miss → `#f`; `has?` both ways; size growth; `->list` insertion order with original keys; unsupported-key-type error (list key) from `hash-set!`/`hash-ref`/`hash-has?`; non-hash receiver errors for all six builtins; arity errors for all six; mutation returns the same instance |
+| `test/foreach.test.js` | create — call order verified via a `with-output-to-string` capture and a `set!` accumulator; returns `#f`; empty list → `#f`; non-function error; non-list error; arity error; error propagation from `f`; closure-arity error surfacing through `apply` |
+| `test/output.test.js` | create — basic capture (display calls → concatenated string); capture of display's exact rendering (numbers, booleans, lists); zero-body error; body-throws case where the error propagates AND the real sink is restored afterward (asserted by capturing a later display); nested capture returns the inner string; capture with a fiber body that yields (the `evalGen` path) |
+| `examples/v10.sxpr` | create — exercises every v0.10 feature; header comment pins exact expected stdout (§v0.10.5) |
+| `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.9 test and example | **unchanged** — `HashMap` is consumed by `test/hash.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` precedent — the barrel's export list is untouched); `setWriteSink`/`getWriteSink` are consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent); `with-output-to-string` needs no lexer/parser change (the operand is a plain datum) |
+
+**Import-cycle note.** `src/eval.js`'s `./builtins.js` import widens from `{ installGlobals, BUILTIN_TABLE, deepEqual }` to `{ installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink }`. `src/builtins.js`'s `./ast.js` import widens from `{ format, Closure, Sym, Macro, Fiber, Watcher }` to `{ format, Closure, Sym, Macro, Fiber, Watcher, HashMap }`. No new cycle: the only cycle stays the hoisted-function `eval.js` ↔ `builtins.js` pair (§v0.2.7). `setWriteSink`/`getWriteSink` are exported `function` declarations (hoisted — importable from `eval.js` regardless of module evaluation order, the same TDZ rule that keeps `apply` importable), and the `write` binding they read is a module `let` read only inside function bodies (the §v0.9 `installedEnv` precedent). The `display` table entry keeps closing over the `write` **binding** (a `let`, read at call time — not a snapshot taken at module load), so a `setWriteSink` swap is visible to every later `display` call on every path — `runLoop`, `evalGen`, and `apply`.
+
+### v0.10.1 Hash maps — `HashMap` value + six builtins (src/ast.js + src/builtins.js)
+
+**Value (`src/ast.js`):** `export class HashMap { constructor(map = new Map()) }` — `map: Map<string, [Value, Value]>` maps each normalized key tag to the pair `[originalKeyDatum, value]` (the pair form is what lets `hash->list` return the ORIGINAL key datums instead of the tags). `format` gains exactly one new case, placed after the `Watcher` case and before the `typeof v === 'function'` case: `v instanceof HashMap` → `` `#<hashmap ${v.map.size}>` `` → `#<hashmap 0>`, `#<hashmap 1>`, `#<hashmap 2>`. The `Sym`, `Closure`, `Macro`, `Fiber`, `Watcher` classes and every other `format` case stay byte-identical. The `Value` typedef becomes `number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap`.
+
+**Key normalization — `normalizeKey(v)` (module-level helper in `builtins.js`, used by `hash-set!`, `hash-ref` and `hash-has?`):** keys are restricted to `number | string | boolean | Sym`. The Map key is a type-tagged string:
+
+| key type | tag | examples |
+|---|---|---|
+| number | `num:${String(n)}` | `5` → `num:5` · `-0` → `num:0` (`String(-0)` is `"0"`) · `3.5` → `num:3.5` |
+| string | `str:${s}` | `"x"` → `str:x` |
+| boolean | `bool:#t` / `bool:#f` | `#t` → `bool:#t` · `#f` → `bool:#f` |
+| Sym | `sym:${v.name}` | `(quote x)` → `sym:x` |
+
+The tag is what makes `(quote x)` and `"x"` distinct keys (`sym:x` ≠ `str:x`) — the type prefix is load-bearing, not cosmetic. Any other value (list, Closure, Macro, Fiber, Watcher, JS function) throws `SxprError('builtin', 'hash-set!: unsupported key type: ' + format(v))`. **The message names `hash-set!` verbatim from all three call sites** — the shared helper hardcodes the name (the §v0.1 `cons`-formats-`a` precedent for a pinned shared-helper message), so `(hash-ref h (quote (1)))` and `(hash-has? h (quote (1)))` both report `builtin: hash-set!: unsupported key type: (1)`.
+
+**Builtins (six entries appended to `BUILTIN_TABLE`; all errors phase `'builtin'`; offending values render via `format`):**
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `hash` | exactly 0 | returns a fresh empty `HashMap` — `new HashMap()` (constructor default `new Map()`) → `#<hashmap 0>` | `builtin: hash expects 0 arguments, got <n>` |
+| `hash-set!` | exactly 3 | `h` must be a `HashMap`; `k` normalized via `normalizeKey`; `map.set(tag, [k, v])` **in place** (JS Map semantics: re-setting an existing key updates the value and keeps the original insertion position); returns the **same `h` instance** (aliasing observable) | `builtin: hash-set! expects 3 arguments, got <n>`; `builtin: hash-set! expects a hash map, got <format(h)>`; `builtin: hash-set!: unsupported key type: <format(k)>` |
+| `hash-ref` | exactly 2 | `h` must be a `HashMap`; `k` normalized; returns the value stored at `k`, or `false` (`#f`) when absent (a stored `#f` is indistinguishable from a miss — documented) | `builtin: hash-ref expects 2 arguments, got <n>`; `builtin: hash-ref expects a hash map, got <format(h)>`; `builtin: hash-set!: unsupported key type: <format(k)>` (shared helper) |
+| `hash-has?` | exactly 2 | `h` must be a `HashMap`; `k` normalized; returns `map.has(tag)` as a JS boolean | `builtin: hash-has? expects 2 arguments, got <n>`; `builtin: hash-has? expects a hash map, got <format(h)>`; `builtin: hash-set!: unsupported key type: <format(k)>` (shared helper) |
+| `hash-size` | exactly 1 | `h` must be a `HashMap`; returns `map.size` as a JS number | `builtin: hash-size expects 1 argument, got <n>`; `builtin: hash-size expects a hash map, got <format(h)>` |
+| `hash->list` | exactly 1 | `h` must be a `HashMap`; returns a list of two-element lists `[[k1, v1], [k2, v2], …]` in **insertion order**, each pair carrying the **original key datum** (not the tag) | `builtin: hash->list expects 1 argument, got <n>`; `builtin: hash->list expects a hash map, got <format(h)>` |
+
+**Check order (pinned, every keyed builtin):** arity → receiver (`h instanceof HashMap`) → key (`normalizeKey`) → operation. So `(hash-set! 5 (quote (1)) 2)` reports the receiver error (not the key error), and `(hash-ref h (quote (1)) 2)` reports the arity error first.
+
+**Reference implementation (`src/builtins.js`, appended to `BUILTIN_TABLE`; named consts follow the `carFn`/`cdrFn`/`consFn` precedent — the existing inline-arrow entries stay byte-identical):**
+
+```js
+function normalizeKey(v) {
+  if (typeof v === 'number') return `num:${String(v)}`;
+  if (typeof v === 'string') return `str:${v}`;
+  if (typeof v === 'boolean') return `bool:${v ? '#t' : '#f'}`;
+  if (v instanceof Sym) return `sym:${v.name}`;
+  throw new SxprError('builtin', `hash-set!: unsupported key type: ${format(v)}`);
+}
+
+const hashFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `hash expects 0 arguments, got ${args.length}`);
+  return new HashMap();
+};
+const hashSetFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `hash-set! expects 3 arguments, got ${args.length}`);
+  const [h, k, v] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-set! expects a hash map, got ${format(h)}`);
+  h.map.set(normalizeKey(k), [k, v]);
+  return h;
+};
+const hashRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-ref expects 2 arguments, got ${args.length}`);
+  const [h, k] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-ref expects a hash map, got ${format(h)}`);
+  const entry = h.map.get(normalizeKey(k));
+  return entry === undefined ? false : entry[1];
+};
+const hashHasFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-has? expects 2 arguments, got ${args.length}`);
+  const [h, k] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-has? expects a hash map, got ${format(h)}`);
+  return h.map.has(normalizeKey(k));
+};
+const hashSizeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-size expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-size expects a hash map, got ${format(h)}`);
+  return h.map.size;
+};
+const hashToListFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash->list expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash->list expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => [k, v]);
+};
+
+// BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
+// 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
+```
+
+**Name-collision check:** none of the six names collides with the 55 existing entries (`hash`/`hash-set!`/`hash-ref`/`hash-has?`/`hash-size`/`hash->list` are distinct from `str`/`assoc`/`length`; `for-each` is distinct from the `for` special form, which is not a builtin).
+
+### v0.10.2 `for-each` (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `for-each` | exactly 2 | `f` must be callable — `typeof f === 'function' || f instanceof Closure` (the §v0.5 `sort` comparator-check shape; a `Macro` is NOT callable and reports the function error); `lst` must be a list; applies `f` to each element in order via `apply(f, [x])` (the §v0.2.7 `apply` export, already imported by `builtins.js`); returns `false` (`#f`); an error raised by `f` propagates out of `for-each` (remaining elements unvisited) | `builtin: for-each expects 2 arguments, got <n>`; `builtin: for-each expects a function, got <format(f)>`; `builtin: for-each expects a list, got <format(lst)>` |
+
+```js
+'for-each': (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `for-each expects 2 arguments, got ${args.length}`);
+  const [f, lst] = args;
+  if (!(typeof f === 'function' || f instanceof Closure)) {
+    throw new SxprError('builtin', `for-each expects a function, got ${format(f)}`);
+  }
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `for-each expects a list, got ${format(lst)}`);
+  for (const x of lst) {
+    apply(f, [x]); // f's return values are discarded; errors propagate
+  }
+  return false;
+},
+```
+
+- Empty list → `#f`, zero calls. `f` is applied exactly once per element, left-to-right.
+- A closure with the wrong arity surfaces as `eval: closure expects <n> argument(s), got 1` (phase `eval`, from `apply` — the §v0.2.7 `map`/`filter`/`fold` precedent, not a `builtin:` error).
+- `for-each` + `display` is the canonical side-effecting iteration; combined with §v0.10.3 it is how a program captures a computation's output.
+
+### v0.10.3 `with-output-to-string` — special form + sink accessors (src/eval.js + src/builtins.js)
+
+**The accessors (`src/builtins.js`):** the module already holds `let write = (s) => process.stdout.write(s)` (the §3.10 injectable sink, reassigned by `installGlobals`). v0.10 adds two exported function declarations over that **same** binding:
+
+```js
+export function getWriteSink() { return write; }
+export function setWriteSink(fn) { write = fn; }
+```
+
+`installGlobals(opts)` keeps its existing `write = opts.write ?? ((s) => process.stdout.write(s));` line byte-identical — the accessors sit ON the binding; they do not replace the capture, and no parallel sink is introduced. Because the hoisted `display` table entry closes over the `write` **binding** (a `let`, read at call time — not a snapshot taken at module load), every `display` call reads the currently installed sink. That is what makes a mid-evaluation swap observable from `runLoop`, from `evalGen`, and from `apply` alike — `evalGen` delegates to the same table entries, so the sink is honored there without any extra plumbing.
+
+**Special form (`src/eval.js`, `SPECIAL_FORMS` gains `'with-output-to-string'` — the full twenty-five):** `(with-output-to-string body…)` — one or more body forms; `(with-output-to-string)` → `SxprError('eval', 'with-output-to-string requires at least 1 body form')` (the §v0.7 `case requires at least 1 clause` custom-message precedent, not the `expects N arguments` template). The form **returns directly** (not TCO-looped) — its value is the captured string, not the last body form's value. The `runLoop` body:
+
+```js
+case 'with-output-to-string': {
+  if (expr.length < 2) {
+    throw new SxprError('eval', 'with-output-to-string requires at least 1 body form');
+  }
+  const prev = getWriteSink();
+  const chunks = [];
+  setWriteSink((s) => { chunks.push(s); });
+  try {
+    for (let i = 1; i < expr.length; i++) {
+      evalOperand(expr[i], frame);
+    }
+  } finally {
+    setWriteSink(prev);
+  }
+  return chunks.join('');
+}
+```
+
+The `evalGen` mirror is identical with `evalOperand(expr[i], frame)` → `yield* evalOperandGen(expr[i], frame)` (the §v0.9 mirror rule: same structure, same validation, same messages; the only per-case difference is the operand entry point).
+
+- **Capture:** every `display` during the body appends `format(v) + "\n"` to `chunks`; the form returns `chunks.join('')` — the exact bytes written, newlines included. `(with-output-to-string (display "a") (display "b"))` → `"a\nb\n"`.
+- **Restore in `finally`:** the previous sink is restored even when a body form throws; the error propagates and the partial capture is discarded.
+- **Nesting:** an inner form captures into its own buffer and restores the outer buffer as the active sink on exit — `(with-output-to-string (display (with-output-to-string (display "x"))))`: the inner form returns `"x\n"`; the outer `display` writes `"x\n" + "\n"` into the outer buffer → the outer form returns `"x\n\n"`.
+- **Fiber bodies:** `(with-output-to-string (resume (fiber (display "x") (yield 1))))` runs the fiber body through `evalGen`; the body's `display` reads the swapped sink → `"x\n"`. (A fiber resumed *outside* any capture writes to whatever sink is active at resume time — the swap is dynamic-scope, exactly like `installGlobals`'s sink.)
+
+### v0.10.4 Exact-errors table (every v0.10 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(hash 1)` | `builtin: hash expects 0 arguments, got 1` |
+| builtin | `(hash 1 2)` | `builtin: hash expects 0 arguments, got 2` |
+| builtin | `(hash-set! h)` — `h` a HashMap | `builtin: hash-set! expects 3 arguments, got 1` |
+| builtin | `(hash-set! h "a")` | `builtin: hash-set! expects 3 arguments, got 2` |
+| builtin | `(hash-set! h "a" 1 2)` | `builtin: hash-set! expects 3 arguments, got 4` |
+| builtin | `(hash-set! 5 "a" 1)` | `builtin: hash-set! expects a hash map, got 5` |
+| builtin | `(hash-set! "ab" "a" 1)` | `builtin: hash-set! expects a hash map, got ab` |
+| builtin | `(hash-set! (quote (1)) "a" 1)` | `builtin: hash-set! expects a hash map, got (1)` |
+| builtin | `(hash-set! h (quote (1)) 2)` — list key | `builtin: hash-set!: unsupported key type: (1)` |
+| builtin | `(hash-set! h (lambda (x) x) 2)` — closure key | `builtin: hash-set!: unsupported key type: #<closure (x)>` |
+| builtin | `(hash-ref h)` | `builtin: hash-ref expects 2 arguments, got 1` |
+| builtin | `(hash-ref h "a" 2)` | `builtin: hash-ref expects 2 arguments, got 3` |
+| builtin | `(hash-ref 5 "a")` | `builtin: hash-ref expects a hash map, got 5` |
+| builtin | `(hash-ref "ab" "a")` | `builtin: hash-ref expects a hash map, got ab` |
+| builtin | `(hash-ref (quote (1)) "a")` | `builtin: hash-ref expects a hash map, got (1)` |
+| builtin | `(hash-ref h (quote (1)))` — list key | `builtin: hash-set!: unsupported key type: (1)` (shared helper names `hash-set!`) |
+| builtin | `(hash-has? h)` | `builtin: hash-has? expects 2 arguments, got 1` |
+| builtin | `(hash-has? h "a" 2)` | `builtin: hash-has? expects 2 arguments, got 3` |
+| builtin | `(hash-has? 5 "a")` | `builtin: hash-has? expects a hash map, got 5` |
+| builtin | `(hash-has? (quote (1)) "a")` | `builtin: hash-has? expects a hash map, got (1)` |
+| builtin | `(hash-has? h (quote (1)))` — list key | `builtin: hash-set!: unsupported key type: (1)` (shared helper names `hash-set!`) |
+| builtin | `(hash-size)` | `builtin: hash-size expects 1 argument, got 0` |
+| builtin | `(hash-size h 1)` | `builtin: hash-size expects 1 argument, got 2` |
+| builtin | `(hash-size 5)` | `builtin: hash-size expects a hash map, got 5` |
+| builtin | `(hash-size (quote (1)))` | `builtin: hash-size expects a hash map, got (1)` |
+| builtin | `(hash->list)` | `builtin: hash->list expects 1 argument, got 0` |
+| builtin | `(hash->list h 1)` | `builtin: hash->list expects 1 argument, got 2` |
+| builtin | `(hash->list 5)` | `builtin: hash->list expects a hash map, got 5` |
+| builtin | `(hash->list (quote (1)))` | `builtin: hash->list expects a hash map, got (1)` |
+| builtin | `(for-each f)` — `f` a Closure | `builtin: for-each expects 2 arguments, got 1` |
+| builtin | `(for-each f lst 1)` | `builtin: for-each expects 2 arguments, got 3` |
+| builtin | `(for-each 5 (quote ()))` | `builtin: for-each expects a function, got 5` |
+| builtin | `(for-each (quote (1)) (quote ()))` | `builtin: for-each expects a function, got (1)` |
+| builtin | `(for-each f 5)` | `builtin: for-each expects a list, got 5` |
+| builtin | `(for-each f "ab")` | `builtin: for-each expects a list, got ab` |
+| builtin | `(for-each (lambda (x y) x) (quote (1)))` — wrong arity via `apply` | `eval: closure expects 2 argument(s), got 1` (phase `eval`, from `apply`) |
+| builtin | `(for-each (lambda (x) (error "boom")) (quote (1)))` — `f` throws | `user: boom` (propagates from the `error` builtin through `apply` and `for-each`) |
+| eval | `(with-output-to-string)` | `eval: with-output-to-string requires at least 1 body form` |
+
+(Non-errors: `(hash)` → `#<hashmap 0>`; `(hash-ref h k)` on a missing key → `#f`; `(for-each f (quote ()))` → `#f`; `(with-output-to-string (display "a"))` → `"a\n"`.)
+
+### v0.10.5 `examples/v10.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing (the single `(define h (hash))` form is silent; there are no `macro` forms, so no echo lines). File content (pinned):
+
+```
+; v10.sxpr — v0.10 feature tour (SPEC.md §v0.10)
+; Run: node bin/sxpr.js examples/v10.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block:
+; #<hashmap 0>
+; #<hashmap 1>
+; #<hashmap 2>
+; 1
+; ((a 1) (b 2))
+; a
+; b
+; c
+;
+; x
+;
+;
+
+; --- hash maps -----------------------------------------------------------
+(display (hash))
+(define h (hash))
+(display (hash-set! h "a" 1))
+(display (hash-set! h (quote b) 2))
+(display (hash-ref h "a"))
+(display (hash->list h))
+
+; --- for-each + with-output-to-string -------------------------------------
+(display (with-output-to-string (for-each display (list "a" "b" "c"))))
+
+; --- nested with-output-to-string -------------------------------------------
+(display (with-output-to-string (display (with-output-to-string (display "x")))))
+```
+
+`node bin/sxpr.js examples/v10.sxpr` must print exactly the 12 lines pinned above (lines 9, 11 and 12 are the empty lines produced by the captured strings' trailing newlines — the v02 §v0.2.9 empty-line precedent). Derivation notes: `(display (hash))` → `#<hashmap 0>`; `(define h (hash))` silent; `(display (hash-set! h "a" 1))` → the same instance, now 1 entry → `#<hashmap 1>`; `(display (hash-set! h (quote b) 2))` → `#<hashmap 2>` (the hash after two `hash-set!` calls); `(display (hash-ref h "a"))` → `1` (the `"a"`/`(quote a)` non-collision is exercised in `test/hash.test.js`; here only `"a"` is set); `(display (hash->list h))` → `((a 1) (b 2))` (insertion order; the pair carries the original key datums — `"a"` renders by content, `b` renders as the bare Sym name); `(display (with-output-to-string (for-each display (list "a" "b" "c"))))` → the capture is `"a\nb\nc\n"`, displayed → lines `a`, `b`, `c`, `` (the trailing newline renders as line 9's emptiness); `(display (with-output-to-string (display (with-output-to-string (display "x")))))` → inner capture `"x\n"`, outer display writes `"x\n\n"`, outer capture `"x\n\n"` → lines `x`, ``, ``.
+
+### v0.10.6 v0.1–v0.9 compatibility matrix
+
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/error.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js`: `evaluate`'s tail loop and the twenty-four existing special-form cases are byte-identical; the only changes are one `SPECIAL_FORMS` entry (`with-output-to-string`), one new `case` block in `runLoop`, its `evalGen` mirror, and the widened `./builtins.js` import. No existing test source uses `with-output-to-string` as a bare Sxpr symbol or in call position (the pinned v02–v09 example sources and every test source were checked) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v09 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/heap.test.js` / `test/watch.test.js`: the 55 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five); the seven v0.10 entries are appended → all pass unchanged. `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`), so appending entries cannot break it.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `HashMap` is consumed by `test/hash.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` precedent — the one documented exception to graft 5); `setWriteSink`/`getWriteSink` are consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent — the barrel's export list is untouched).

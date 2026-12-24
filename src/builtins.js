@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch } from 'node:fs';
@@ -158,6 +158,8 @@ function stableMergeSort(arr, less) {
 // so installGlobals rebinds this binding from opts instead of declaring a local.
 let write = (s) => process.stdout.write(s);
 let installedEnv = null;
+export function getWriteSink() { return write; }
+export function setWriteSink(fn) { write = fn; }
 
 export function deepEqual(a, b) {
   if (a === b) return true;
@@ -180,6 +182,54 @@ function strCompare(name, fn) {
 }
 
 let gensymCounter = 0;
+function normalizeKey(v) {
+  if (typeof v === 'number') return `num:${String(v)}`;
+  if (typeof v === 'string') return `str:${v}`;
+  if (typeof v === 'boolean') return `bool:${v ? '#t' : '#f'}`;
+  if (v instanceof Sym) return `sym:${v.name}`;
+  throw new SxprError('builtin', `hash-set!: unsupported key type: ${format(v)}`);
+}
+
+const hashFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `hash expects 0 arguments, got ${args.length}`);
+  return new HashMap();
+};
+const hashSetFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `hash-set! expects 3 arguments, got ${args.length}`);
+  const [h, k, v] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-set! expects a hash map, got ${format(h)}`);
+  h.map.set(normalizeKey(k), [k, v]);
+  return h;
+};
+const hashRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-ref expects 2 arguments, got ${args.length}`);
+  const [h, k] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-ref expects a hash map, got ${format(h)}`);
+  const entry = h.map.get(normalizeKey(k));
+  return entry === undefined ? false : entry[1];
+};
+const hashHasFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-has? expects 2 arguments, got ${args.length}`);
+  const [h, k] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-has? expects a hash map, got ${format(h)}`);
+  return h.map.has(normalizeKey(k));
+};
+const hashSizeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-size expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-size expects a hash map, got ${format(h)}`);
+  return h.map.size;
+};
+const hashToListFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash->list expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash->list expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => [k, v]);
+};
+
+// BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
+// 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
+
 export const BUILTIN_TABLE = {
   '+': (args) => fold('+', args),
   '-': (args) => fold('-', args),
@@ -367,6 +417,24 @@ export const BUILTIN_TABLE = {
   'watch-close': (args) => { if (args.length !== 1) throw new SxprError('builtin', `watch-close expects 1 argument, got ${args.length}`); const [w] = args; if (!(w instanceof Watcher)) throw new SxprError('builtin', `watch-close expects a watcher, got ${format(w)}`); if (w.closed) throw new SxprError('builtin', 'watch-close: watcher is already closed'); w.handle.close(); w.closed = true; return w; },
   'heap-dump': (args) => { if (args.length !== 0) throw new SxprError('builtin', `heap-dump expects 0 arguments, got ${args.length}`); return [...installedEnv.bindings.keys()].sort().map((name) => [new Sym(name), typeName(installedEnv.bindings.get(name))]); },
   'mem-usage': (args) => { if (args.length !== 0) throw new SxprError('builtin', `mem-usage expects 0 arguments, got ${args.length}`); return process.memoryUsage().heapUsed; },
+  hash: hashFn,
+  'hash-set!': hashSetFn,
+  'hash-ref': hashRefFn,
+  'hash-has?': hashHasFn,
+  'hash-size': hashSizeFn,
+  'hash->list': hashToListFn,
+  'for-each': (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `for-each expects 2 arguments, got ${args.length}`);
+  const [f, lst] = args;
+  if (!(typeof f === 'function' || f instanceof Closure)) {
+    throw new SxprError('builtin', `for-each expects a function, got ${format(f)}`);
+  }
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `for-each expects a list, got ${format(lst)}`);
+  for (const x of lst) {
+    apply(f, [x]); // f's return values are discarded; errors propagate
+  }
+  return false;
+},
 };
 
 export function installGlobals(opts = {}) {

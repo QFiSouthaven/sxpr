@@ -16,11 +16,12 @@
  * Updated for v0.7: import/case special forms (SPEC.md §v0.7.1–§v0.7.2)
  * Updated for v0.8: do special form (SPEC.md §v0.8.3)
  * Updated for v0.9: fibers — fiber/resume/yield + evalGen mirror (SPEC.md §v0.9.1)
+ * Updated for v0.10: with-output-to-string special form (SPEC.md §v0.10.3)
  */
 import { SxprError } from './errors.js';
 import { Sym, Closure, format, Macro, Fiber } from './ast.js';
 import { Environment } from './env.js';
-import { installGlobals, BUILTIN_TABLE, deepEqual } from './builtins.js';
+import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink } from './builtins.js';
 import { readFileSync } from 'node:fs';
 import { tokenize } from './lexer.js';
 import { parseAll } from './parser.js';
@@ -69,6 +70,7 @@ const SPECIAL_FORMS = [
   'fiber',
   'resume',
   'yield',
+  'with-output-to-string',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -549,6 +551,22 @@ function runLoop(exp, env) {
           // v0.8 size. Check order pinned: arity → operand eval → Fiber type →
           // already-running → exhausted → advance. Returns directly.
           return resumeFiber(expr, frame);
+        }
+        case 'with-output-to-string': {
+          if (expr.length < 2) {
+            throw new SxprError('eval', 'with-output-to-string requires at least 1 body form');
+          }
+          const prev = getWriteSink();
+          const chunks = [];
+          setWriteSink((s) => { chunks.push(s); });
+          try {
+            for (let i = 1; i < expr.length; i++) {
+              evalOperand(expr[i], frame);
+            }
+          } finally {
+            setWriteSink(prev);
+          }
+          return chunks.join('');
         }
         default: {
           // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),
@@ -1245,6 +1263,22 @@ function* evalGen(exp, env) {
           }
           value.state = 'suspended';
           return it.value; // the yielded value
+        }
+        case 'with-output-to-string': {
+          if (expr.length < 2) {
+            throw new SxprError('eval', 'with-output-to-string requires at least 1 body form');
+          }
+          const prev = getWriteSink();
+          const chunks = [];
+          setWriteSink((s) => { chunks.push(s); });
+          try {
+            for (let i = 1; i < expr.length; i++) {
+              yield* evalOperandGen(expr[i], frame);
+            }
+          } finally {
+            setWriteSink(prev);
+          }
+          return chunks.join('');
         }
         default: {
           // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),

@@ -1,0 +1,29 @@
+; v10.sxpr — v0.10 feature tour (SPEC.md §v0.10)
+; Run: node bin/sxpr.js examples/v10.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block:
+; #<hashmap 0>
+; #<hashmap 1>
+; #<hashmap 2>
+; 1
+; ((a 1) (b 2))
+; a
+; b
+; c
+;
+; x
+;
+;
+
+; --- hash maps -----------------------------------------------------------
+(display (hash))
+(define h (hash))
+(display (hash-set! h "a" 1))
+(display (hash-set! h (quote b) 2))
+(display (hash-ref h "a"))
+(display (hash->list h))
+
+; --- for-each + with-output-to-string -------------------------------------
+(display (with-output-to-string (for-each display (list "a" "b" "c"))))
+
+; --- nested with-output-to-string -------------------------------------------
+(display (with-output-to-string (display (with-output-to-string (display "x")))))
