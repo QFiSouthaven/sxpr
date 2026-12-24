@@ -1,0 +1,41 @@
+; v03.sxpr — v0.3 feature tour (SPEC.md §v0.3)
+; Run: node bin/sxpr.js examples/v03.sxpr
+; Pinned expected stdout — exactly the 16 lines after this comment block:
+; 1
+; 3
+; 7
+; 1
+; -1
+; 5
+; 5
+; #<macro twice>
+; 42
+; #<macro inc>
+; #<macro inc2>
+; 7
+; hello sxpr
+; hello sxpr
+; #t
+; #f
+
+; --- numeric stdlib ---------------------------------------------------------
+(display (min 3 1 2))
+(display (max 3 1 2))
+(display (min 7))
+(display (mod 7 2))
+(display (mod -7 2))
+(display (abs -5))
+(display (abs 5))
+
+; --- macros -------------------------------------------------------------------
+(macro twice (x) (list (quote +) x x))
+(display (twice 21))
+(macro inc (x) (list (quote +) x 1))
+(macro inc2 (x) (list (quote inc) (list (quote inc) x)))
+(display (inc2 5))
+
+; --- file I/O -------------------------------------------------------------------
+(display (write-file "v03-out.tmp" "hello sxpr"))
+(display (read-file "v03-out.tmp"))
+(display (file-exists? "v03-out.tmp"))
+(display (file-exists? "no-such-file.sxpr"))

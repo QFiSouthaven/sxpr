@@ -1,0 +1,37 @@
+; v06.sxpr — v0.6 feature tour (SPEC.md §v0.6)
+; Run: node bin/sxpr.js examples/v06.sxpr
+; Pinned expected stdout — exactly the 13 lines after this comment block:
+; 3
+; 12
+; 42
+; 7
+; 5
+; (2 b)
+; #f
+; (y 2)
+; #t
+; #t
+; #t
+; #t
+; #f
+
+; --- eval -------------------------------------------------------------------
+(define zz 7)
+(display (eval "(+ 1 2)"))
+(display (eval "(+ 1 2) (* 3 4)"))
+(display (eval (quote (* 6 7))))
+(display (eval "zz"))
+(display (eval 5))
+
+; --- assoc --------------------------------------------------------------------
+(define nums (list (list 1 "a") (list 2 "b")))
+(display (assoc 2 nums))
+(display (assoc 9 nums))
+(display (assoc "y" (list (list "x" 1) (list "y" 2))))
+
+; --- string comparisons ---------------------------------------------------------
+(display (string=? "abc" "abc"))
+(display (string<? "Z" "a"))
+(display (string>? "a" "Z"))
+(display (string<=? "" "a"))
+(display (string>=? "a" "ab"))

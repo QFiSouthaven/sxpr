@@ -1,0 +1,24 @@
+; data.sxpr — code-as-data: quote, car/cdr/cons, list, null?, str (SPEC §3.1, §3.5, §3.9, §3.10)
+; Exercises: quote returning code as an unconverted value, list destructuring,
+; cons with a list tail, the variadic list constructor, null?, and str formatting.
+;
+; expected stdout:
+; (1 2 3)
+; 1
+; (2 3)
+; (0 1 2 3)
+; (4 5 6)
+; #f
+; (1 2)
+; ()
+; #t
+
+(display (quote (1 2 3)))            ; (1 2 3)     — the quoted list IS the value (homoiconic)
+(display (car (quote (1 2 3))))      ; 1
+(display (cdr (quote (1 2 3))))      ; (2 3)       — rest as a list
+(display (cons 0 (quote (1 2 3))))   ; (0 1 2 3)   — cons requires a list tail (no dotted pairs)
+(display (list 4 5 6))               ; (4 5 6)     — variadic list constructor
+(display (null? (quote (1))))        ; #f          — null? is true only for []
+(display (str (quote (1 2))))        ; (1 2)       — str returns format(v) as a string value
+(display (quote ()))                 ; ()          — the empty list formats as ()
+(display (null? (quote ())))         ; #t

@@ -1,0 +1,15 @@
+{
+  "name": "sxpr",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "sxpr": "bin/sxpr.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node bin/sxpr.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

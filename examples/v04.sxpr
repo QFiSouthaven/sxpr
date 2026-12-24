@@ -1,0 +1,50 @@
+; v04.sxpr — v0.4 feature tour (SPEC.md §v0.4)
+; Run: node bin/sxpr.js examples/v04.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; (1 2 3)
+; x
+; (+ 1 7)
+; (a (b 7) c)
+; (a (quasiquote (b 7)))
+; #<macro twice>
+; 42
+; 4
+; 10
+; 10
+; 3
+; 3
+; #f
+; 42
+; -7
+; 3
+; 42
+
+; --- syntax quote / unquote --------------------------------------------------
+(display `(1 2 3))
+(define x 7)
+(display `x)
+(display `(+ 1 ,x))
+(display `(a (b ,x) c))
+(display `(a `(b ,x)))
+
+; --- macro + quasiquote flagship ---------------------------------------------
+(macro twice (x) `(* 2 ,x))
+(display (twice 21))
+
+; --- for -----------------------------------------------------------------------
+(display (for (i 0 5) i))
+(define total 0)
+(display (for (i 1 5) (set! total (+ total i))))
+(display total)
+
+; --- while ---------------------------------------------------------------------
+(define n 0)
+(display (while (< n 3) (set! n (+ n 1))))
+(display n)
+(display (while #f 1))
+
+; --- parse-int -------------------------------------------------------------------
+(display (parse-int "42"))
+(display (parse-int "-7"))
+(display (parse-int "+3"))
+(display (parse-int (str 42)))

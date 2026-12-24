@@ -1,0 +1,18 @@
+; closure.sxpr — lambda, closure capture, multi-expression bodies, higher-order calls (SPEC §3.6, §3.7)
+; Exercises: immediate application of a lambda, closure capture via chained
+; Environment (the call frame's parent is the captured env), a multi-expression
+; body (implicit begin — last value returned), and a string literal with an escape.
+;
+; expected stdout:
+; 25
+; 5
+; hi	there
+; 7
+
+(display ((lambda (x) (* x x)) 5))   ; 25 — apply a lambda without naming it
+(define f (lambda (x) (lambda (y) (+ x y))))
+(display ((f 2) 3))                  ; 5  — (f 2) captures x=2; the inner frame sees it via the chain
+(define (add a b)                    ; multi-expression body:
+  (display "hi\tthere")              ;   side effect prints first (tab escape, §3.3)
+  (+ a b))
+(display (add 3 4))                  ; 7  — body's display runs, then the last value 7 is displayed

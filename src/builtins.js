@@ -1,0 +1,329 @@
+import { SxprError } from './errors.js';
+import { format, Closure, Sym } from './ast.js';
+import { Environment } from './env.js';
+import { apply } from './eval.js';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+
+function checkNumber(op, v) {
+  if (typeof v !== 'number') {
+    throw new SxprError('eval', `${op} expects a number, got ${format(v)}`);
+  }
+  return v;
+}
+
+function checkArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('eval', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+function fold(op, args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', `${op} expects at least 1 argument, got 0`);
+  }
+  args.forEach((v) => checkNumber(op, v));
+  if (op === '+') return args.reduce((a, b) => a + b);
+  if (op === '*') return args.reduce((a, b) => a * b);
+  if (op === '-') return args.length === 1 ? -args[0] : args.reduce((a, b) => a - b);
+  return args.length === 1 ? 1 / args[0] : args.reduce((a, b) => a / b);
+}
+
+function compare(op, args) {
+  if (args.length !== 2) {
+    throw new SxprError('eval', `${op} expects 2 arguments, got ${args.length}`);
+  }
+  const [a, b] = args;
+  checkNumber(op, a);
+  checkNumber(op, b);
+  switch (op) {
+    case '=': return a === b;
+    case '<': return a < b;
+    case '>': return a > b;
+    case '<=': return a <= b;
+    default: return a >= b;
+  }
+}
+
+function listOp(name, fn) {
+  return (args) => {
+    checkArity(name, args, 1);
+    return fn(args[0]);
+  };
+}
+
+function carFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'car: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `car expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `car expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'car: empty list');
+  return v[0];
+}
+
+function cdrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cdr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cdr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cdr expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'cdr: empty list');
+  return v.slice(1);
+}
+
+function consFn(args) {
+  checkArity('cons', args, 2);
+  const [a, b] = args;
+  if (!Array.isArray(b)) {
+    throw new SxprError('eval', `cons expects a list as its second argument, got ${format(b)}`);
+  }
+  // v0.1 quirk pinned by test/builtins.test.js: cons(1,[2]) throws formatting
+  // `a`, not `b` — the check is a === b.length, not "any length-1 tail".
+  if (a === b.length) {
+    throw new SxprError('eval', `cons expects a list as its second argument, got ${format(a)}`);
+  }
+  return [a, ...b];
+}
+
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+function checkFunction(name, v) {
+  const isFunc = typeof v === 'function' || (v && typeof v === 'object' && Array.isArray(v.params));
+  if (!isFunc) {
+    throw new SxprError('builtin', `${name} expects a function as its first argument, got ${format(v)}`);
+  }
+}
+
+function renderArg(v) { return typeof v === 'string' ? JSON.stringify(v) : format(v); }
+function checkNumbers(name, args) { for (const v of args) { if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects numbers, got ${renderArg(v)}`); } }
+
+function stableMergeSort(arr, less) {
+  if (arr.length <= 1) return arr.slice();
+  const mid = Math.floor(arr.length / 2);
+  const left = stableMergeSort(arr.slice(0, mid), less);
+  const right = stableMergeSort(arr.slice(mid), less);
+  const out = new Array(arr.length);
+  let i = 0, j = 0, k = 0;
+  while (i < left.length && j < right.length) {
+    out[k++] = less(right[j], left[i]) ? right[j++] : left[i++];
+  }
+  while (i < left.length) out[k++] = left[i++];
+  while (j < right.length) out[k++] = right[j++];
+  return out;
+}
+
+// Module-level sink: the hoisted table's `display` entry closes over `write`,
+// so installGlobals rebinds this binding from opts instead of declaring a local.
+let write = (s) => process.stdout.write(s);
+
+export function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  return false;
+}
+
+function strCompare(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [a, b] = args;
+    if (typeof a !== 'string' || typeof b !== 'string') {
+      throw new SxprError('builtin', `${name} expects two strings, got ${format(typeof a === 'string' ? b : a)}`);
+    }
+    return fn(a, b);
+  };
+}
+
+let gensymCounter = 0;
+export const BUILTIN_TABLE = {
+  '+': (args) => fold('+', args),
+  '-': (args) => fold('-', args),
+  '*': (args) => fold('*', args),
+  '/': (args) => fold('/', args),
+  '=': (args) => compare('=', args),
+  '<': (args) => compare('<', args),
+  '>': (args) => compare('>', args),
+  '<=': (args) => compare('<=', args),
+  '>=': (args) => compare('>=', args),
+  not: listOp('not', (v) => v === false),
+  cons: consFn,
+  car: carFn,
+  cdr: cdrFn,
+  list: (args) => [...args],
+  'null?': listOp('null?', (v) => Array.isArray(v) && v.length === 0),
+  display: (args) => {
+    checkArity('display', args, 1);
+    write(format(args[0]) + '\n');
+    return args[0];
+  },
+  str: listOp('str', (v) => format(v)),
+  strlen: (args) => {
+    strArity('strlen', args, 1);
+    checkString('strlen', args[0]);
+    return args[0].length;
+  },
+  'str-append': (args) => {
+    args.forEach((v) => checkString('str-append', v));
+    return args.join('');
+  },
+  'str-ref': (args) => {
+    strArity('str-ref', args, 2);
+    const [s, i] = args;
+    if (typeof s !== 'string') throw new SxprError('builtin', `str-ref expects a string as its first argument, got ${format(s)}`);
+    if (typeof i !== 'number') throw new SxprError('builtin', `str-ref expects a number as its second argument, got ${format(i)}`);
+    if (!Number.isInteger(i) || i < 0 || i >= s.length) {
+      throw new SxprError('builtin', `str-ref: index ${format(i)} out of range for string of length ${s.length}`);
+    }
+    return s[i];
+  },
+  'str-substr': (args) => {
+    if (args.length !== 3) {
+      throw new SxprError('builtin', `str-substr expects 2 arguments, got ${args.length}`);
+    }
+    const [s, f, t] = args;
+    if (typeof s !== 'string') throw new SxprError('builtin', `str-substr expects a string as its first argument, got ${format(s)}`);
+    if (typeof f !== 'number') throw new SxprError('builtin', `str-substr expects a number as its second argument, got ${format(f)}`);
+    if (!Number.isInteger(f) || f < 0 || f > s.length) {
+      throw new SxprError('builtin', `str-substr: from ${format(f)} out of range for string of length ${s.length}`);
+    }
+    if (typeof t !== 'number') throw new SxprError('builtin', `str-substr expects a number as its third argument, got ${format(t)}`);
+    if (!Number.isInteger(t)) {
+      throw new SxprError('builtin', `str-substr: to must be an integer, got ${format(t)}`);
+    }
+    const clampedT = Math.min(Math.max(t, 0), s.length);
+    return s.slice(f, clampedT);
+  },
+  'str-upcase': (args) => {
+    strArity('str-upcase', args, 1);
+    checkString('str-upcase', args[0]);
+    return args[0].toUpperCase();
+  },
+  'str-downcase': (args) => {
+    strArity('str-downcase', args, 1);
+    checkString('str-downcase', args[0]);
+    return args[0].toLowerCase();
+  },
+  length: (args) => {
+    listArity('length', args, 1);
+    checkListArg('length', '', args[0]);
+    return args[0].length;
+  },
+  'list-ref': (args) => {
+    listArity('list-ref', args, 2);
+    checkListArg('list-ref', 'first', args[0]);
+    const [list, i] = args;
+    if (typeof i !== 'number') throw new SxprError('builtin', `list-ref expects a number as its second argument, got ${format(i)}`);
+    const n = list.length;
+    if (!Number.isInteger(i) || i < 0 || i >= n) {
+      throw new SxprError('builtin', `list-ref: index ${format(i)} out of range for list of length ${n}`);
+    }
+    return list[i];
+  },
+  reverse: (args) => {
+    listArity('reverse', args, 1);
+    checkListArg('reverse', '', args[0]);
+    return args[0].slice().reverse();
+  },
+  map: (args) => {
+    listArity('map', args, 2);
+    checkFunction('map', args[0]);
+    checkListArg('map', 'second', args[1]);
+    return args[1].map((x) => apply(args[0], [x]));
+  },
+  filter: (args) => {
+    listArity('filter', args, 2);
+    checkFunction('filter', args[0]);
+    checkListArg('filter', 'second', args[1]);
+    return args[1].filter((x) => apply(args[0], [x]) !== false);
+  },
+  fold: (args) => {
+    listArity('fold', args, 3);
+    checkFunction('fold', args[0]);
+    checkListArg('fold', 'third', args[2]);
+    let acc = args[1];
+    for (const x of args[2]) {
+      acc = apply(args[0], [x, acc]);
+    }
+    return acc;
+  },
+  min: (args) => { if (args.length === 0) throw new SxprError('builtin', 'min expects at least 1 argument, got 0'); checkNumbers('min', args); return Math.min(...args); },
+  max: (args) => { if (args.length === 0) throw new SxprError('builtin', 'max expects at least 1 argument, got 0'); checkNumbers('max', args); return Math.max(...args); },
+  mod: (args) => { if (args.length !== 2) throw new SxprError('builtin', `mod expects 2 arguments, got ${args.length}`); checkNumbers('mod', args); return args[0] % args[1]; },
+  abs: (args) => { if (args.length !== 1) throw new SxprError('builtin', `abs expects 1 argument, got ${args.length}`); checkNumbers('abs', args); return Math.abs(args[0]); },
+  'read-file': (args) => { if (args.length !== 1) throw new SxprError('builtin', `read-file expects 1 argument, got ${args.length}`); const [p] = args; if (typeof p !== 'string') throw new SxprError('builtin', `read-file expects a string as its first argument, got ${renderArg(p)}`); try { return readFileSync(p, 'utf8'); } catch (err) { if (err.code === 'ENOENT') throw new SxprError('builtin', `read-file: no such file: ${p}`); throw new SxprError('builtin', `read-file: ${err.message}`); } },
+  'write-file': (args) => { if (args.length !== 2) throw new SxprError('builtin', `write-file expects 2 arguments, got ${args.length}`); const [p, c] = args; if (typeof p !== 'string') throw new SxprError('builtin', `write-file expects a string as its first argument, got ${renderArg(p)}`); if (typeof c !== 'string') throw new SxprError('builtin', `write-file expects a string as its second argument, got ${renderArg(c)}`); try { writeFileSync(p, c, 'utf8'); } catch (err) { throw new SxprError('builtin', `write-file: ${err.message}`); } return c; },
+  'file-exists?': (args) => { if (args.length !== 1) throw new SxprError('builtin', `file-exists? expects 1 argument, got ${args.length}`); const [p] = args; if (typeof p !== 'string') throw new SxprError('builtin', `file-exists? expects a string as its first argument, got ${renderArg(p)}`); return existsSync(p); },
+  'parse-int': (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `parse-int expects 1 argument, got ${args.length}`);
+    const [s] = args;
+    if (typeof s !== 'string') throw new SxprError('builtin', `parse-int expects a string, got ${format(s)}`);
+    if (!/^[+-]?\d+$/.test(s)) throw new SxprError('builtin', `parse-int: invalid integer: ${s}`);
+    const n = Number(s);
+    return n === 0 ? 0 : n; // normalize -0 → +0 (SPEC §v0.4.5 table pins "-0" → 0; Number("-0") is -0)
+  },
+  sort: (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `sort expects 2 arguments, got ${args.length}`);
+    const [lst, cmp] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `sort expects a list, got ${format(lst)}`);
+    if (!(typeof cmp === 'function' || cmp instanceof Closure)) throw new SxprError('builtin', `sort expects a comparator function, got ${format(cmp)}`);
+    return stableMergeSort(lst, (a, b) => apply(cmp, [a, b]) !== false);
+  },
+  error: (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `error expects 1 argument, got ${args.length}`);
+    const [msg] = args;
+    if (typeof msg !== 'string') throw new SxprError('builtin', `error expects a string, got ${format(msg)}`);
+    throw new SxprError('user', msg);
+  },
+  assoc: (args) => { if (args.length !== 2) throw new SxprError('builtin', `assoc expects 2 arguments, got ${args.length}`); const [key, alist] = args; if (!Array.isArray(alist)) throw new SxprError('builtin', `assoc expects a list, got ${format(alist)}`); for (const el of alist) { if (!Array.isArray(el)) continue; if (deepEqual(key, el[0])) return el; } return false; },
+  'string=?': strCompare('string=?', (a, b) => a === b),
+  'string<?': strCompare('string<?', (a, b) => a < b),
+  'string>?': strCompare('string>?', (a, b) => a > b),
+  'string<=?': strCompare('string<=?', (a, b) => a <= b),
+  'string>=?': strCompare('string>=?', (a, b) => a >= b),
+  gensym: (args) => {
+    if (args.length > 1) throw new SxprError('builtin', `gensym expects at most 1 argument, got ${args.length}`);
+    const prefix = args.length === 1 ? args[0] : 'g';
+    if (typeof prefix !== 'string') throw new SxprError('builtin', `gensym expects a string prefix, got ${format(prefix)}`);
+    gensymCounter++;
+    return new Sym(`${prefix}${gensymCounter}`);
+  },
+};
+
+export function installGlobals(opts = {}) {
+  write = opts.write ?? ((s) => process.stdout.write(s));
+  const env = new Environment(null);
+  for (const [name, fn] of Object.entries(BUILTIN_TABLE)) {
+    env.define(name, fn);
+  }
+  return env;
+}

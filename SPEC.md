@@ -1,0 +1,1503 @@
+# Sxpr — Language Specification v0.1.0
+
+**Pitch:** Sxpr is a minimal Lisp in ~600 lines of zero-dependency Node.js ESM where the value model *is* the AST — numbers are JS numbers, identifiers are `Sym` instances, lists are JS arrays, functions are `Closure` instances — so code and data are literally the same structure, and every language semantic fits in one recursive `evaluate` with a five-branch dispatch.
+
+**Provenance:** Winner of the proposal round, finalized with the ten grafts from the runners-up merged in (Cbit: CLI test pattern, injectable write sink, `bin` field, minimal string escapes; Forthlet: `src/index.js` barrel, table-driven builtin tests, `phase` field on `SxprError`, recursion-depth guard, second pinned example, `engines` field). The graft ledger in §7 maps each graft to where it landed.
+
+**Spec corrections applied during finalization** (deviations from the winning proposal's raw contract text, each forced by the merge or by the platform):
+
+1. **`eval` → `evaluate`.** The proposal specified `export function eval(exp, env)`, but `eval` is a restricted binding identifier in ESM strict mode — `export function eval(){}`, `const eval = …`, and even `import { eval } from …` are all `SyntaxError` (verified on Node v24.21.0). The evaluator is therefore exported as `evaluate`; every contract below uses that name.
+2. **Bin file-mode echo rule.** The proposal said bin prints "each non-`define` result via `format`", but `square.sxpr`'s four `(display …)` forms already print via the `display` builtin — echoing their return values too would double the pinned stdout to 8 lines. Final rule: a top-level form's result is echoed **only if the form is not a `define` form and not a `(display …)` call** (see §5). This keeps the pinned example stdout exact.
+3. **`SxprError` constructor takes `phase` first** (`constructor(phase, message, opts)`), the Forthlet-proven shape, so graft (7)'s `phase` field composes uniform actionable messages like `lex: unterminated string (line 2, col 5)` instead of being an optional afterthought.
+
+---
+
+## 1. Example programs
+
+### `examples/square.sxpr` (canonical demo)
+
+```
+; square.sxpr — Sxpr MVP demo
+(define (square x) (* x x))
+(define (hyp a b) (+ (square a) (square b)))
+
+(display (square 7))                       ; 49
+(display (hyp 3 4))                        ; 25
+(display (if (> (square 5) 20) "yes" "no"))  ; yes
+(display (car (quote (8 9 10))))           ; 8 — code-as-data: the quoted list is a value
+```
+
+`node bin/sxpr.js examples/square.sxpr` must print exactly:
+
+```
+49
+25
+yes
+8
+```
+
+### `examples/fib.sxpr` (recursion demo — graft 9)
+
+```
+; fib.sxpr — recursion demo
+(define (fib n)
+  (if (< n 2)
+      n
+      (+ (fib (- n 1)) (fib (- n 2)))))
+
+(display (fib 15))                         ; 610
+```
+
+`node bin/sxpr.js examples/fib.sxpr` must print exactly `610\n`.
+
+---
+
+## 2. Grammar (EBNF)
+
+```
+program   ::= form*
+form      ::= list | atom
+list      ::= "(" form* ")"
+atom      ::= number | string | boolean | symbol
+
+number    ::= "-"? digits ( "." digits )?        ; e.g. 42, -3.5 — lexed via /^-?\d+(?:\.\d+)?$/
+string    ::= '"' char* '"'                      ; escapes processed: \n \t \" \\ (minimal set, graft 4)
+boolean   ::= "#t" | "#f"                        ; lexed as a symbol, mapped by the parser
+symbol    ::= ( char - [whitespace | "(" | ")" | '"'] )+   ; maximal run; "+", "null?", "square", "#t" all lex as symbols
+```
+
+Lexing rules (one per token kind, tried in order at each position):
+
+1. Whitespace (` `, `\t`, `\r`, `\n`) → skip, tracking 1-based `line`/`col`.
+2. `;` → skip to end of line (line comment).
+3. `(` / `)` → `lparen` / `rparen`, value = the character.
+4. `^-?\d+(?:\.\d+)?` → `num`, value = `Number(match)`.
+5. `"` → scan to closing `"`, processing the escape set `{ \n → newline, \t → tab, \" → ", \\ → \ }`; `\` followed by any other character → `SxprError('lex', 'invalid escape sequence \x')`; EOF before closing `"` → `SxprError('lex', 'unterminated string', {line, col})`. Token value = the processed characters between the quotes.
+6. Otherwise → `sym`, value = the maximal run of characters not in `[ \t\r\n()"]` (this is how `+`, `-`, `null?`, `#t`, `#f` lex as symbols).
+
+The parser maps sym `#t` → `true` and sym `#f` → `false`; every other sym becomes `new Sym(name)`.
+
+---
+
+## 3. Semantics
+
+### 3.1 Values
+
+Documented union (in `src/ast.js`):
+
+```
+Value = number | string | boolean | Sym | Value[] | Closure
+```
+
+The AST **is** the value model: `quote` returns code as data with zero conversion, and `car`/`cdr`/`cons` read and write executable structure. Builtins are the one value kind outside the union: plain JS functions `(args: Value[]) => Value` stored in `Environment` (the parser never produces a function literal, so `evaluate` only ever obtains them through `env.get`).
+
+### 3.2 Numbers
+
+IEEE-754 doubles via JS `Number`; literals match `-?\d+(\.\d+)?`. Arithmetic `+ - * /` are variadic; `-`/`/` with one argument are unary negate / reciprocal. Division by zero follows JS semantics (`(/ 1 0)` → `Infinity`; no error). `(/ 10 4)` → `2.5`.
+
+### 3.3 Strings
+
+Double-quoted JS strings. The **only** escapes processed are `\n`, `\t`, `\"`, `\\` (Cbit's minimal set, graft 4); any other `\x` is a lex error. No other string operations exist in the MVP beyond `str` and `display`.
+
+### 3.4 Booleans and truthiness
+
+`#t` / `#f` are JS `true` / `false`. **Only `#f` is falsy**: `0`, `""`, and `[]` are all truthy in `if` test position. `not` returns `args[0] !== false`.
+
+### 3.5 Symbols
+
+Identifiers are `Sym` instances (a class with one field `name`). String literals are plain JS strings, so `Sym` is unambiguous. `format(Sym)` prints the bare name.
+
+### 3.6 Scoping
+
+Lexical scope via a chained `Environment`: `new Environment(parent)` with `define(name, value)` (set/overwrite in **this** frame only, Map-backed) and `get(name)` (walk the parent chain; missing → `SxprError('eval', 'unbound symbol: <name>')`). **`set!` is deliberately absent** — redefinition via `define` only. A `Closure`'s captured `env` becomes the parent of its call frame, which is how `(f 2)` and `(f 3)` see different `x` while sharing captured bindings.
+
+### 3.7 Function definition and calls
+
+- `(define name expr)` — evaluates `expr`, binds `name` in the current frame, returns the value.
+- `(define (name p…) body…)` — sugar: builds `new Closure(params, body, env)` and defines it; returns the closure. Every param must be a `Sym` (`eval: define parameter must be a symbol, got <x>`).
+- `(lambda (p…) body…)` — `new Closure(params, body, env)`; multi-expression body = implicit begin (all forms evaluated in order, last value returned; empty body → `false`).
+- **Application:** fresh `Environment(closure.env)`, bind each param name to the corresponding evaluated argument. Arity mismatch → `SxprError('eval', '<label> expects <n> argument(s), got <m>')` where `<label>` is the operator's source name when the operator is a `Sym`, else `closure`.
+- **Recursion-depth guard (graft 8):** `src/eval.js` holds `const MAX_DEPTH = 1000` and a module-level `depth` counter incremented/decremented around every closure application (`try/finally`). Exceeding it throws `SxprError('eval', 'maximum recursion depth exceeded')` — a clean language error instead of a JS `RangeError` crash. Builtin application does not recurse into `evaluate` and does not increment depth.
+
+### 3.8 Evaluation order
+
+- `evalProgram(forms, env)` evaluates top-level forms strictly in order and returns one result per form.
+- In an application `(f a b c)`: the operator is evaluated first, then operands left-to-right, then the call happens.
+- `if` evaluates only the taken branch; `define` evaluates its value expression before binding.
+- Builtins receive an already-evaluated `args` array; they cannot observe evaluation order.
+
+### 3.9 Special forms — exactly four
+
+`define`, `lambda`, `quote`, `if`. Everything else is a builtin. Special forms are recognized by name **before** the operator is looked up, so a user `define` of the name `define` cannot shadow the special form.
+
+- `quote` — `(quote datum …)` returns the first datum unevaluated (the homoiconic move); extra datums are ignored; `(quote)` → `eval: quote expects exactly one datum, got 0`.
+- `if` — `(if test then [else])`; arity 2–3 (`eval: if expects 2 or 3 arguments, got <n>`); the branch whose condition `!== false` is evaluated; missing `else` → returns `false`.
+
+### 3.10 Builtins — the complete standard library (17 entries, one table)
+
+`installGlobals(opts)` builds `new Environment(null)` and defines every entry below. Builtin signature: `(args: Value[]) => Value`. All errors are `SxprError` with phase `'eval'`; the exact message strings are part of the contract (they are what `test/builtins.test.js` asserts, graft 6).
+
+| name | arity | behavior | error strings (exact) |
+|---|---|---|---|
+| `+` `-` `*` `/` | ≥1, variadic | numeric fold; `-`/`/` one arg = unary | `<op> expects at least 1 argument, got 0`; `<op> expects a number, got <format(v)>` |
+| `=` `<` `>` `<=` `>=` | exactly 2 | numeric compare → boolean (`===`-strict equality for `=`) | `<op> expects 2 arguments, got <n>`; `<op> expects a number, got <format(v)>` |
+| `not` | exactly 1 | `args[0] !== false` | `not expects 1 argument, got <n>` |
+| `cons` | exactly 2 | `[args[0], ...args[1]]`; no dotted pairs | `cons expects 2 arguments, got <n>`; `cons expects a list as its second argument, got <format(b)>` |
+| `car` | exactly 1 | first element | `car expects 1 argument, got <n>`; `car expects a list, got <format(v)>`; `car: empty list` |
+| `cdr` | exactly 1 | rest as array (`v.slice(1)`) | `cdr expects 1 argument, got <n>`; `cdr expects a list, got <format(v)>`; `cdr: empty list` |
+| `list` | ≥0, variadic | `[...args]` | — (no errors) |
+| `null?` | exactly 1 | `Array.isArray(v) && v.length === 0` | `null? expects 1 argument, got <n>` |
+| `display` | exactly 1 | `write(format(v) + "\n")`, returns `v` | `display expects 1 argument, got <n>` |
+| `str` | exactly 1 | `format(v)` as a string value | `str expects 1 argument, got <n>` |
+
+`display` writes through the **injectable sink** (graft 2): `installGlobals(opts?: { write?: (s: string) => void })`, default `write = (s) => process.stdout.write(s)`, so tests capture output without patching `process.stdout`.
+
+### 3.11 Errors
+
+One error type for every language-level failure (graft 7):
+
+```js
+export class SxprError extends Error {
+  constructor(phase, message, opts = {})   // phase: 'lex' | 'parse' | 'eval'
+}
+```
+
+Sets `this.name = 'SxprError'`, `this.phase = phase`, `this.line = opts.line ?? null`, `this.col = opts.col ?? null`, and composes `this.message` as `` `${phase}: ${message}` `` plus ` (line ${line})` when a line is present (plus `, col ${col}` when a col is also present). Examples of composed messages: `lex: unterminated string (line 2, col 5)`, `parse: unbalanced parentheses (line 1, col 1)`, `eval: unbound symbol: bogus`. Lexer/parser/eval/builtins all throw this one class, so the CLI can print `error: <message>` uniformly.
+
+### 3.12 Non-goals (MVP honesty)
+
+No tail-call optimization (the depth guard replaces the old "JS stack depth" caveat), no dotted pairs (`cons` requires a list tail), no macros, no `set!`, no `and`/`or`/`let`/`begin` special forms. String escapes are **no longer** a non-goal — the minimal set from graft 4 is in.
+
+---
+
+## 4. Module table (build queue, dependencies first)
+
+All paths are relative to `C:/Users/Falki/Documents/interpreter`. Every contract below is exact enough that two modules written independently still link.
+
+| # | path | imports | exports (exact signatures) | ~lines |
+|---|---|---|---|---|
+| 1 | `package.json` | — | `{ "name": "sxpr", "version": "0.1.0", "type": "module", "bin": { "sxpr": "bin/sxpr.js" }, "scripts": { "test": "node --test", "start": "node bin/sxpr.js" }, "engines": { "node": ">=18" } }` — no `dependencies`/`devDependencies` keys at all (the zero-dependency proof; `bin` and `engines` are grafts 3 and 10) | 10 |
+| 2 | `src/errors.js` | — | `export class SxprError extends Error` — `constructor(phase: 'lex'\|'parse'\|'eval', message: string, opts?: { line?: number\|null, col?: number\|null })`; fields `name='SxprError'`, `phase`, `line`, `col`; composed message per §3.11 | 20 |
+| 3 | `src/ast.js` | — | `export class Sym { constructor(name: string) }`; `export class Closure { constructor(params: string[], body: Value[], env: Environment) }`; `export function format(v: Value): string`; documented union `Value` (§3.1). `format`: number→`String(n)`, string→raw chars, boolean→`#t`/`#f`, Sym→`name`, array→`(a b c)` recursive (`[]`→`()`), Closure→`` `#<closure (${params.join(' ')})>` ``, JS function→`#<builtin>` | 30 |
+| 4 | `src/lexer.js` | `errors.js` | `export const TOKEN = { LPAREN:'lparen', RPAREN:'rparen', NUM:'num', STR:'str', SYM:'sym' }`; `export function tokenize(src: string): Token[]`, `Token = { type: string, value: string\|number, line: number, col: number }` (1-based line/col of token start). Rules per §2; pure, no state | 70 |
+| 5 | `src/parser.js` | `errors.js`, `ast.js` | `export function parseAll(tokens: Token[]): Value[]` (one value per top-level form; `parseAll([])` → `[]`); `export function parse(tokens: Token[], pos: number): [Value, number]`. Mapping per §2; errors: `parse` at pos past end → `SxprError('parse','unexpected end of input')`; stray `)` in form position → `SxprError('parse','unexpected )',{line,col})`; EOF inside list → `SxprError('parse','unbalanced parentheses',{line,col of the open paren})` | 50 |
+| 6 | `src/env.js` | `errors.js` | `export class Environment { constructor(parent: Environment \| null = null) }`; `define(name: string, value: Value): void` (this frame only, Map-backed); `get(name: string): Value` (walk chain; miss → `SxprError('eval', 'unbound symbol: ' + name)`). No `set!` | 25 |
+| 7 | `src/builtins.js` | `errors.js`, `ast.js` (`format`), `env.js` | `export function installGlobals(opts?: { write?: (s: string) => void }): Environment` — default `write = (s) => process.stdout.write(s)`; defines all 17 builtins per the §3.10 table with the exact error strings | 90 |
+| 8 | `src/eval.js` | `errors.js`, `ast.js`, `env.js`, `builtins.js` | `export function evaluate(exp: Value, env: Environment): Value`; `export function evalProgram(forms: Value[], env: Environment): Value[]`. Dispatch + four special forms + closure application + `MAX_DEPTH = 1000` guard per §3.7–3.9 (name is `evaluate`, not `eval` — see finalization note 1) | 120 |
+| 9 | `src/index.js` | all of `src/*` | Barrel (graft 5) — the single import surface for `bin` and every test: `export { SxprError } from './errors.js'`; `export { Sym, Closure, format } from './ast.js'`; `export { TOKEN, tokenize } from './lexer.js'`; `export { parseAll, parse } from './parser.js'`; `export { Environment } from './env.js'`; `export { installGlobals } from './builtins.js'`; `export { evaluate, evalProgram } from './eval.js'`; plus `export function runSource(source: string, opts?: { write?: (s: string) => void }): Value[]` — `evalProgram(parseAll(tokenize(source)), installGlobals(opts))` | 15 |
+| 10 | `bin/sxpr.js` | `node:fs`, `node:readline`, `node:url`, `../src/index.js` | `#!/usr/bin/env node`; `export function main(argv: string[]): void` (argv = `process.argv` shape, `argv[0]` = script path); `export function chunkIsComplete(src: string): boolean`; `export function startRepl(input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream): void`. Behavior per §5; entry guard `if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv);` | 70 |
+| 11 | `test/lexer.test.js` | `node:test`, `node:assert/strict`, `../src/index.js` | Cases per §6.1 | 60 |
+| 12 | `test/parser.test.js` | `node:test`, `node:assert/strict`, `../src/index.js` | Cases per §6.2 | 60 |
+| 13 | `test/builtins.test.js` | `node:test`, `node:assert/strict`, `../src/index.js` | Table-driven cases per §6.3 | 80 |
+| 14 | `test/eval.test.js` | `node:test`, `node:assert/strict`, `../src/index.js` | Cases per §6.4 | 80 |
+| 15 | `test/cli.test.js` | `node:test`, `node:assert/strict`, `node:child_process`, `../src/index.js` (not needed — spawns) | Cases per §6.5 | 50 |
+| 16 | `examples/square.sxpr` | — | Exact content §1; stdout `49\n25\nyes\n8\n` | 8 |
+| 17 | `examples/fib.sxpr` | — | Exact content §1; stdout `610\n` | 7 |
+
+---
+
+## 5. CLI contract (`bin/sxpr.js`)
+
+`main(argv)` dispatch, in order:
+
+1. `argv[1] === '--version' || '-v'` → write `sxpr 0.1.0\n` to stdout, `process.exitCode = 0`.
+2. `argv[1] === '--help' || '-h'` → write usage to stdout, exit 0. Usage text (pinned):
+   ```
+   usage: sxpr [file.sxpr]
+          sxpr --version | --help
+   ```
+3. Any other `argv[1]` starting with `-` → usage to **stderr**, `process.exitCode = 1`.
+4. `argv[1]` exists (a path) → **file mode**: `readFileSync(argv[1], 'utf8')` → `tokenize` → `parseAll` → `evalProgram(forms, installGlobals())`. Echo rule (finalization note 2): print `format(result) + "\n"` for each top-level form whose form is **not** a `define` form and **not** a `(display …)` call — i.e. `silent(form) = Array.isArray(form) && form[0] instanceof Sym && (form[0].name === 'define' || form[0].name === 'display')`. Success → exit 0. On error: `ENOENT` → stderr `error: cannot read file: <path>`; any other error → stderr `error: <err.message>`; `process.exitCode = 1`.
+5. No args → **REPL mode**: `node:readline` `createInterface({ input, output })`, prompt `sxpr> `. Buffer input lines until `chunkIsComplete(buffer)` — true when the paren depth (count of `(` minus `)`, ignoring parens inside `"…"` string literals, respecting `\"`) is 0 and the buffer is not inside an unterminated string. Empty line → re-prompt. `.quit` or `.exit` → `rl.close()` (Ctrl-C also closes). A complete buffer is parsed as one form and evaluated in the **persistent** global env; the result is echoed with the same silent-form rule as file mode; an `SxprError` prints `error: <message>` and the REPL continues (never crashes).
+
+The entry guard makes `bin/sxpr.js` safely importable (importing it from a test would otherwise run `main`); `test/cli.test.js` spawns it as a process instead of importing it.
+
+---
+
+## 6. Test strategy
+
+Runner: `node:test` + `node:assert/strict` via `npm test` → `node --test`. No test framework dependency (zero `devDependencies`). Every test file imports **only** from `../src/index.js` (graft 5 — the barrel is the single import surface for bin and tests, making the import graph auditable in one file).
+
+### 6.1 `test/lexer.test.js`
+- `(define (square x) (* x x))` → the exact 11-token sequence with line/col: `(`(1,1) `define`(1,2) `(`(1,9) `square`(1,10) `x`(1,17) `)`(1,18) `(`(1,20) `*`(1,21) `x`(1,22) `)`(1,23) `)`(1,24).
+- `42` → num 42; `-3.5` → num -3.5; `"hi"` → str `hi`; `"a\nb"` → str `a<newline>b` (escape processed); `"a\x"` → `SxprError` phase `lex`, message contains `invalid escape sequence`.
+- `; comment` → `[]`; `#t`/`#f` → syms; unterminated `"abc` → `SxprError` phase `lex` with correct line/col; multi-line source → correct line increments.
+
+### 6.2 `test/parser.test.js`
+- `(square 7)` → `[new Sym('square'), 7]`; `(define (square x) (* x x))` → `[Sym('define'), [Sym('square'), Sym('x')], [Sym('*'), Sym('x'), Sym('x')]]`; `42` → 42; `"hi"` → `"hi"`; `#t` → `true`; `#f` → `false`.
+- `(1 2` → `SxprError` phase `parse`, message `parse: unbalanced parentheses (line 1, col 1)` (the open paren's position); stray top-level `)` → `parse: unexpected )`; `parseAll([])` → `[]`.
+
+### 6.3 `test/builtins.test.js` (table-driven, graft 6)
+Build `env = installGlobals({ write: capture })` once. For **each of the 17 names**: a table row `[name, args, expected]` — call `env.get(name)(args)` and assert the exact result (plus captured sink for `display`). Plus a table of error rows `[name, badArgs, expectedMessage]` asserting every arity/type error string from the §3.10 table verbatim (e.g. `env.get('=')([1])` throws message `eval: = expects 2 arguments, got 1`; `env.get('car')([])` throws `eval: car: empty list`).
+
+### 6.4 `test/eval.test.js` (end-to-end acceptance)
+Via `runSource(source, { write: capture })`:
+- `(define (square x) (* x x))` + `(square 7)` → results `[<closure>, 49]`, capture `''` (define is silent and a bare call doesn't print).
+- `(+ 1 2 3)` → 6; `(/ 10 4)` → 2.5; `(- 10)` → -10; `(/ 8)` → 0.125.
+- `(if (> 3 2) "yes" "no")` → `"yes"`; `(if #f 1)` → `false`; `(if 0 "yes" "no")` → `"yes"` (0 is truthy).
+- `(car (quote (8 9 10)))` → 8; `(cons 1 (quote (2 3)))` → `[1,2,3]`; `(str (quote (1 2)))` → `"(1 2)"`; `(display 42)` → capture `"42\n"`, result 42.
+- `((lambda (x) (* x x)) 5)` → 25; closure capture `(define f (lambda (x) (lambda (y) (+ x y))))` + `((f 2) 3)` → 5.
+- `(bogus 1)` → `SxprError` message `eval: unbound symbol: bogus`; `(square)` after define → `eval: square expects 1 argument(s), got 0`.
+- **Recursion guard:** `(define (boom n) (boom (+ n 1)))` + `(boom 0)` → `SxprError` message `eval: maximum recursion depth exceeded` (asserts `err instanceof SxprError`, not `RangeError`).
+- Both example files run via `runSource` produce their pinned captures (`"49\n25\nyes\n8\n"`, `"610\n"`).
+
+### 6.5 `test/cli.test.js` (the demoable path, graft 1)
+`spawnSync(process.execPath, [...])` with cwd = project root:
+- `['bin/sxpr.js', 'examples/square.sxpr']` → `status === 0`, stdout exactly `"49\n25\nyes\n8\n"`.
+- `['bin/sxpr.js', 'examples/fib.sxpr']` → `status === 0`, stdout exactly `"610\n"`.
+- `['bin/sxpr.js', '--version']` → status 0, stdout exactly `"sxpr 0.1.0\n"`; `['bin/sxpr.js', '--help']` → status 0.
+- `['bin/sxpr.js', 'nope.sxpr']` → status 1, stderr contains `cannot read file`.
+- `['bin/sxpr.js', '--bogus']` → status 1 (usage on stderr).
+- REPL: spawn `['bin/sxpr.js']` with stdin `"(define (sq x) (* x x))\n(sq 6)\n.quit\n"` → status 0, stdout contains `36`.
+
+---
+
+## 7. Graft ledger
+
+| # | Graft (source) | Where it landed |
+|---|---|---|
+| 1 | `test/cli.test.mjs` spawnSync pattern, `--version`/`--help`, missing-file → exit 1 (Cbit) | `test/cli.test.js` (§6.5) + `bin/sxpr.js` flag/exit-code contract (§5); named `.js` to match Sxpr's `"type": "module"` test set |
+| 2 | Injectable write sink `installGlobals(opts?: {write})` defaulting to `process.stdout` (Cbit) | `src/builtins.js` contract (§3.10), threaded through `runSource(source, opts)` (§4 row 9) |
+| 3 | `package.json` `"bin"` field (Cbit) | `package.json` (§4 row 1): `"bin": { "sxpr": "bin/sxpr.js" }` |
+| 4 | Minimal string-escape set `\n \t \" \\` (Cbit) | `src/lexer.js` string rule (§2); removes "no string escapes" from non-goals (§3.12) |
+| 5 | `src/index.js` barrel as single import surface (Forthlet) | `src/index.js` (§4 row 9); every test and `bin` import only from it |
+| 6 | Table-driven builtin tests — all builtins called directly, exact results + exact error strings (Forthlet) | `test/builtins.test.js` (§6.3); forced the exact error-string table in §3.10 |
+| 7 | `phase` field (`'lex'\|'parse'\|'eval'`) on the error type (Forthlet) | `SxprError` constructor + composed message format (§3.11) |
+| 8 | Recursion-depth guard ~1000 in closure application (Forthlet) | `src/eval.js` `MAX_DEPTH = 1000` + module-level depth counter with `try/finally` (§3.7); tested in §6.4 |
+| 9 | Second example with pinned exact stdout, `fib → 610` (Cbit/Forthlet) | `examples/fib.sxpr` (§1), asserted in §6.4 and §6.5 |
+| 10 | `engines: { "node": ">=18" }` (Forthlet) | `package.json` (§4 row 1) |
+
+---
+
+## v0.2 — Extensions
+
+**Scope.** v0.2 adds exactly seven features — TCO, `set!`, `let`, `cond`/`when`/`unless`, the string stdlib (6 entries), the list stdlib (6 entries), and `begin` — and nothing else. §1–§7 above remain in force verbatim; this section extends §3.9 (special forms: four → ten), §3.10 (builtin table: 17 → 29 entries), and §3.11 (the `phase` union gains `'builtin'`), and supersedes §3.12: TCO, `set!`, `let`, and `begin` are no longer non-goals.
+
+**Files touched by v0.2** (every other path in the tree stays byte-identical to v0.1):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — TCO tail loop, six new special forms, `apply` export, `MAX_TAIL_ITERATIONS` |
+| `src/builtins.js` | modify — 12 new builtin entries (string + list stdlib); imports `apply` from `./eval.js` |
+| `test/tco.test.js` | create — TCO, `set!` errors, `let` scoping, `cond`/`when`/`unless`, `begin` |
+| `test/stdlib.test.js` | create — table-driven tests for all 12 new builtins incl. exact error strings |
+| `examples/v02.sxpr` | create — feature tour with pinned stdout (§v0.2.9) |
+| `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json` | **unchanged** — see §v0.2.2 (why `env.js` needs no `set` method) and §v0.2.8 (why `errors.js` accepts the new phase as-is); the `package.json` version bump to `0.2.0` is out of scope for this batch |
+
+### v0.2.1 TCO — tail-call optimization
+
+`evaluate(exp, env)` is restructured from pure recursion into a **tail loop**: it keeps a working pair `(expr, frame)` and, whenever the next thing to evaluate is itself in tail position, reassigns `(expr, frame)` and continues the loop instead of making a JS recursive call. Only non-tail subexpressions recurse (through the depth-guarded helper `evalOperand`).
+
+**Tail positions** (exactly these): the last expression of a `lambda`/`define` body; the taken branch of `if`; the last expression of a `begin`, of a `let` body, and of the taken `cond` clause; the last expression of a `when`/`unless` body. Everything else — application operands, `if`/`cond`/`when`/`unless` tests, `define` value expressions, `let` binding expressions, non-final `begin`/body expressions — is **non-tail** and must be evaluated via `evalOperand(exp, env)`.
+
+**Loop contract** (pseudocode; the full per-form semantics are §v0.2.2–§v0.2.5):
+
+```
+evaluate(exp, env):
+  expr ← exp; frame ← env; tailCalls ← 0
+  loop:
+    number | string | boolean  → return it
+    Sym                        → return frame.get(expr.name)
+    Closure                    → return it
+    not Array                  → throw SxprError('eval', `cannot evaluate: ${format(expr)}`)
+    Array whose head is a Sym naming a special form → handle per the switch below.
+      Forms that have a tail subexpression (if, begin, let, cond, when, unless)
+      set expr (and frame, for let) and CONTINUE the loop instead of returning;
+      forms without one (define, lambda, quote, set!) return directly.
+    otherwise (application):
+      operator ← evaluate(head, frame)              ; head is atomic or a lambda literal
+      args     ← exp.slice(1).map(a → evalOperand(a, frame))
+      operator instanceof Closure:
+        label ← head instanceof Sym ? head.name : 'closure'
+        args.length !== operator.params.length → throw SxprError('eval',
+          `${label} expects ${operator.params.length} argument(s), got ${args.length}`)
+        tailCalls ← tailCalls + 1
+        tailCalls > MAX_TAIL_ITERATIONS → throw SxprError('eval', 'maximum recursion depth exceeded')
+        frame ← new Environment(operator.env); bind each param to its arg
+        operator.body empty → return false
+        evaluate every body form except the last via evalOperand; expr ← last body form
+        CONTINUE the loop                                    ; ← this is the TCO step
+      typeof operator === 'function' → return operator(args)  ; builtin: no loop, no depth change
+      else → throw SxprError('eval', `not a function: ${format(operator)}`)
+```
+
+**Guard reconciliation (v0.1 §3.7 vs TCO).** v0.1's `MAX_DEPTH = 1000` counted JS recursion depth and fired on *every* closure application. Under TCO a tail application does not recurse, so `MAX_DEPTH` now guards **non-tail entries only**: `evalOperand(exp, env)` throws `SxprError('eval', 'maximum recursion depth exceeded')` when `depth >= MAX_DEPTH`, else `depth++` / `try { return evaluate(exp, env) } finally { depth-- }`. Tail applications are exempt from `MAX_DEPTH`, so `(down 20000)` runs 20 001 applications at live depth 1 and returns `0`. Pure TCO would turn v0.1's `(define (boom n) (boom (+ n 1)))` + `(boom 0)` into an infinite loop (the v0.1 `test/eval.test.js` guard test would hang), so each `evaluate()` invocation additionally caps tail iterations at `MAX_TAIL_ITERATIONS = 100_000`, throwing the same `eval: maximum recursion depth exceeded` — `(boom 0)` now terminates with the exact v0.1 error (~0.2 s), and `(down 20000)` is 5× under the cap. `evalProgram` is unchanged (`forms.map(form => evaluate(form, env))`).
+
+**Acceptance:** `(define (down n) (if (= n 0) 0 (down (- n 1))))` then `(down 20000)` → `0`.
+
+### v0.2.2 `set!` — mutation
+
+`(set! name expr)` — `name` must be a `Sym`; `expr` is evaluated (non-tail, via `evalOperand`) in the **current** frame, then the **existing** binding is overwritten in the frame that owns it (the current frame or the nearest ancestor that has it) — never a new binding in the current frame. `set!` returns the new value.
+
+`src/env.js` is **not** modified: `eval.js` walks the chain directly via the existing public fields (`f = frame; while (f && !f.bindings.has(name)) f = f.parent`) and calls `f.bindings.set(name, value)` on the owning frame's Map.
+
+Exact errors (phase `eval`):
+
+| source | message |
+|---|---|
+| `(set! x)` | `eval: set! expects 2 arguments, got 1` |
+| `(set! 5 1)` | `eval: set! expects a symbol as its first argument, got 5` |
+| `(set! missing 1)` with no binding anywhere in the chain | `eval: set!: unbound symbol: missing` |
+
+This supersedes §3.6's "`set!` is deliberately absent".
+
+### v0.2.3 `let` — parallel bindings, new scope
+
+`(let ((x 1) (y 2)) body…)`:
+
+1. **Parallel semantics:** every binding expression is evaluated in the **outer** frame (`frame` before the new scope) — bindings cannot see each other. `(define x 1)` + `(let ((x 2) (y x)) y)` → `1`.
+2. A **new** `Environment(frame)` is created and all pairs are defined into it before the body runs; the body's last expression is the tail (loop-continued). Multi-expression body returns the last value; empty body → `false`.
+
+Exact errors (phase `eval`):
+
+| source | message |
+|---|---|
+| `(let)` | `eval: let expects at least 2 arguments, got 0` |
+| `(let x 1)` | `eval: let expects a list of bindings, got x` |
+| `(let ((1 2)) 3)` | `eval: let binding must be a (symbol expr) pair, got (1 2)` |
+
+### v0.2.4 `cond` / `when` / `unless`
+
+`(cond (p e…) (p2 e…) (else e…))` — clauses are non-empty lists. The first clause whose test is truthy (`!== false`) wins; its body expressions are evaluated in order (all but the last via `evalOperand`) and the last is the tail. `else` (a `Sym` named `else`) matches unconditionally and is legal **only** as the final clause. No clause matches → `false`; a winning clause with an empty body → `false`.
+
+Exact errors (phase `eval`):
+
+| source | message |
+|---|---|
+| `(cond)` | `eval: cond expects at least 1 argument, got 0` |
+| `(cond 5)` | `eval: cond clause must be a list, got 5` |
+| `(cond (else 1) (#f 2))` | `eval: cond: else clause must be last` |
+
+`(when test body…)` ≡ `(cond (test body…))` and `(unless test body…)` ≡ `(cond ((not test) body…))` — implemented directly as special forms (v0.1 has no macros): evaluate the test (for `unless`, taken when the test `=== false`); if taken, the last body expression is the tail; if not taken or the body is empty → `false`. Arity: `(when)` → `eval: when expects at least 1 argument, got 0`; `(unless)` → `eval: unless expects at least 1 argument, got 0`.
+
+### v0.2.5 `begin`
+
+**v0.1 reality:** `begin` does **not** exist as a special form (§3.12 lists it as a non-goal; `SPECIAL_FORMS` is `['define','lambda','quote','if']`) — only `lambda` bodies are implicit-begin. v0.2 therefore **adds** `begin` as an explicit special form: `(begin e1 e2 …)` evaluates every expression in order (all but the last via `evalOperand`) and returns the last, which is the tail. `(begin)` → `false` (consistent with v0.1's empty-lambda-body rule). No arity errors.
+
+### v0.2.6 String stdlib (6 new builtins)
+
+All six are added to the single `installGlobals` table alongside the 17 v0.1 entries (which keep their exact v0.1 behavior and `eval`-phase error strings — see §v0.2.10). **Name-collision check:** none of the six names collides with any v0.1 builtin (`+ - * / = < > <= >= not cons car cdr list null? display str`); no rename is needed. Every error from a v0.2 builtin uses the new phase `'builtin'` (§v0.2.8); arity errors follow v0.1's `checkArity` wording (`<name> expects <n> argument(s), got <m>`), type errors use `<name> expects a <type>[ as its <position> argument], got <format(v)>`.
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `strlen` | exactly 1 | `s.length` | `builtin: strlen expects 1 argument, got <n>`; `builtin: strlen expects a string, got <format(v)>` |
+| `str-append` | ≥0, variadic | `args.join('')`; zero args → `""` | `builtin: str-append expects a string, got <format(v)>` (first offending arg; no arity error) |
+| `str-ref` | exactly 2 | `s[i]`; `i` must be an integer in `[0, s.length)` | `builtin: str-ref expects 2 arguments, got <n>`; `builtin: str-ref expects a string as its first argument, got <format(v)>`; `builtin: str-ref expects a number as its second argument, got <format(i)>`; `builtin: str-ref: index <format(i)> out of range for string of length <n>` |
+| `str-substr` | exactly 2 + clamped 3rd | `s.slice(from, to)`; `from` must be an integer in `[0, s.length]`; `to` is clamped to `[0, s.length]` (`to < from` → `""`) | `builtin: str-substr expects 2 arguments, got <n>`; `builtin: str-substr expects a string as its first argument, got <format(v)>`; `builtin: str-substr expects a number as its second argument, got <format(f)>`; `builtin: str-substr expects a number as its third argument, got <format(t)>`; `builtin: str-substr: from <format(f)> out of range for string of length <n>`; `builtin: str-substr: to must be an integer, got <format(t)>` |
+| `str-upcase` | exactly 1 | `s.toUpperCase()` | `builtin: str-upcase expects 1 argument, got <n>`; `builtin: str-upcase expects a string, got <format(v)>` |
+| `str-downcase` | exactly 1 | `s.toLowerCase()` | `builtin: str-downcase expects 1 argument, got <n>`; `builtin: str-downcase expects a string, got <format(v)>` |
+
+### v0.2.7 List stdlib (6 new builtins) + `apply`
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `length` | exactly 1 | `list.length` (`[]` → 0) | `builtin: length expects 1 argument, got <n>`; `builtin: length expects a list, got <format(v)>` |
+| `list-ref` | exactly 2 | `list[i]`; `i` integer in `[0, list.length)` | `builtin: list-ref expects 2 arguments, got <n>`; `builtin: list-ref expects a list as its first argument, got <format(v)>`; `builtin: list-ref expects a number as its second argument, got <format(i)>`; `builtin: list-ref: index <format(i)> out of range for list of length <n>` |
+| `reverse` | exactly 1 | new array `list.slice().reverse()`; input never mutated | `builtin: reverse expects 1 argument, got <n>`; `builtin: reverse expects a list, got <format(v)>` |
+| `map` | exactly 2 | `[f(x) for each x]`; `f` applied via `apply` | `builtin: map expects 2 arguments, got <n>`; `builtin: map expects a function as its first argument, got <format(v)>`; `builtin: map expects a list as its second argument, got <format(v)>` |
+| `filter` | exactly 2 | keeps `x` where `apply(f,[x]) !== false` | `builtin: filter expects 2 arguments, got <n>`; `builtin: filter expects a function as its first argument, got <format(v)>`; `builtin: filter expects a list as its second argument, got <format(v)>` |
+| `fold` | exactly 3 | **left** fold: `acc = f(acc, x)` per element, start `init`; `[]` → `init` | `builtin: fold expects 3 arguments, got <n>`; `builtin: fold expects a function as its first argument, got <format(v)>`; `builtin: fold expects a list as its third argument, got <format(v)>` |
+
+**`apply` (new export of `src/eval.js`):** `export function apply(fn, args)` — `typeof fn === 'function'` → `fn(args)` (the builtin checks its own arity); `fn instanceof Closure` → arity check `eval: closure expects <n> argument(s), got <m>`, `depth++`/`finally depth--` under the `MAX_DEPTH` guard, `new Environment(fn.env)` with params bound, evaluate the body, return the last value (empty body → `false`); otherwise `eval: not a function: <format(fn)>`. `map`/`filter`/`fold` call `apply` for every element, so a closure with the wrong arity surfaces as `eval: closure expects 2 argument(s), got 1` (phase `eval`, from `apply` — not `builtin`).
+
+**ESM cycle note:** `src/builtins.js` gains `import { apply } from './eval.js'` while `src/eval.js` keeps `import { installGlobals } from './builtins.js'`. The cycle is safe **only because both are hoisted `function` declarations** — the code generator must not convert either to a `const`/arrow export (TDZ would break the cycle). `src/index.js` is unchanged: `apply` is consumed module-internally by `builtins.js`, and the two new test files import only names the barrel already exports (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `Environment`).
+
+### v0.2.8 Error phases — `'builtin'` joins the union
+
+§3.11's union becomes `phase: 'lex' | 'parse' | 'eval' | 'builtin'`. `src/errors.js` needs **no edit**: the constructor interpolates whatever phase string it is given (`${phase}: ${message}`), so `new SxprError('builtin', 'strlen expects a string, got 42')` composes `builtin: strlen expects a string, got 42`. v0.1's 17 builtins keep phase `'eval'` (their §3.10 strings are frozen by `test/builtins.test.js`); only the 12 new v0.2 builtins use `'builtin'`. The CLI already prints `error: <message>` for any `SxprError`, so no bin change is needed.
+
+### v0.2.9 `examples/v02.sxpr` — feature tour with pinned stdout
+
+Every non-`define` top-level form is wrapped in `(display …)` so the bin echo rule (§5) adds nothing to stdout. File content (pinned):
+
+```
+; v02.sxpr — v0.2 feature tour (SPEC.md §v0.2)
+; Run: node bin/sxpr.js examples/v02.sxpr
+; Pinned expected stdout — exactly the 26 lines after this comment block:
+; 0
+; 1
+; 1
+; 5
+; 5
+; 3
+; 10
+; big
+; fallback
+; yes
+; #f
+; 5
+; foobar
+;
+; e
+; ell
+; lo
+; MIXED
+; mixed
+; 3
+; b
+; (3 2 1)
+; (1 4 9)
+; (3 4)
+; 10
+; 3
+
+; --- TCO ------------------------------------------------------------------
+(define (down n) (if (= n 0) 0 (down (- n 1))))
+(display (down 20000))
+
+; --- set! -----------------------------------------------------------------
+(define counter 0)
+(display (set! counter (+ counter 1)))
+(display counter)
+(define acc 0)
+(define (add n) (set! acc (+ acc n)))
+(display (add 5))
+(display acc)
+
+; --- let (parallel semantics) ---------------------------------------------
+(define outer 10)
+(display (let ((x 1) (y 2)) (+ x y)))
+(display (let ((outer 20) (y outer)) y))
+
+; --- cond / when / unless ---------------------------------------------------
+(display (cond ((> 3 2) "big") (else "small")))
+(display (cond (#f 1) (else "fallback")))
+(display (when (> 3 2) "yes"))
+(display (unless (> 3 2) "no"))
+
+; --- string stdlib ----------------------------------------------------------
+(display (strlen "hello"))
+(display (str-append "foo" "bar"))
+(display (str-append))
+(display (str-ref "hello" 1))
+(display (str-substr "hello" 1 4))
+(display (str-substr "hello" 3 99))
+(display (str-upcase "MiXeD"))
+(display (str-downcase "MiXeD"))
+
+; --- list stdlib ------------------------------------------------------------
+(display (length (quote (a b c))))
+(display (list-ref (quote (a b c)) 1))
+(display (reverse (quote (1 2 3))))
+(display (map (lambda (x) (* x x)) (quote (1 2 3))))
+(display (filter (lambda (x) (> x 2)) (quote (1 2 3 4))))
+(display (fold + 0 (quote (1 2 3 4))))
+
+; --- begin ------------------------------------------------------------------
+(display (begin 1 2 3))
+```
+
+`node bin/sxpr.js examples/v02.sxpr` must print exactly the 26 lines pinned above (line 14 is the empty line from `(display (str-append))`).
+
+### v0.2.10 v0.1 compatibility matrix
+
+The v0.2 `src/eval.js` and `src/builtins.js` must keep every existing test green:
+
+- `test/eval.test.js`: all 11 tests pass unchanged — `(square 7)` → 49; arithmetic folds; `if` truthiness; code-as-data; closure capture; `eval: unbound symbol: bogus`; `eval: square expects 1 argument(s), got 0`; **`(boom 0)` → `eval: maximum recursion depth exceeded`** (now via `MAX_TAIL_ITERATIONS`, §v0.2.1); `display` sink; both pinned example captures.
+- `test/builtins.test.js`: the 17 v0.1 entries are reproduced **verbatim**, including the v0.1 quirks the test pins — `cons(1,[2])` → `eval: cons expects a list as its second argument, got 1` (formats `a`, not `b`, when the tail list has length 1), and `car([])`/`cdr([])` → `eval: car: empty list` / `eval: cdr: empty list` (the zero-arg check precedes the arity check).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` are untouched, so `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+
+---
+
+## v0.3 — Macros, numeric stdlib, file I/O
+
+**Scope.** v0.3 adds exactly three feature groups — the numeric stdlib (`min`, `max`, `mod`, `abs`), file I/O (`read-file`, `write-file`, `file-exists?`), and `macro` (non-hygienic macros) — and nothing else. §1–§7 and §v0.2 remain in force verbatim; this section extends §3.9 (special forms: ten → eleven, `macro` joins `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`), §3.10 (builtin table: 29 → 36 entries), and §3.11 (the `phase` union gains `'macro'`), and supersedes §3.12's "no macros" non-goal.
+
+**Files touched by v0.3** (every other path in the tree stays byte-identical to v0.2):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — `macro` special form, `Macro` import from `./ast.js`, macro expansion in the application path, `MAX_MACRO_EXPANSIONS` (all v0.2 behavior preserved) |
+| `src/ast.js` | modify — `Macro` class + one `format` case `#<macro name>` (Sym/Closure classes and every other `format` case byte-identical) |
+| `src/builtins.js` | modify — 7 new builtin entries (numeric stdlib + file I/O); adds `import { readFileSync, writeFileSync, existsSync } from 'node:fs'` (zero-dependency preserved — `node:fs` is a Node builtin); all 29 existing entries byte-identical |
+| `test/macro.test.js` | create — definition, expansion, nested expansion, arity error, expansion-limit error |
+| `test/numlib.test.js` | create — table-driven min/max/mod/abs incl. every exact error string |
+| `test/io.test.js` | create — write-file/read-file roundtrip via a temp file under `os.tmpdir()` that gets deleted, `file-exists?` both ways, `read-file` ENOENT error |
+| `examples/v03.sxpr` | create — feature tour with pinned stdout (§v0.3.6) |
+| `src/index.js`, `bin/sxpr.js`, `src/env.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `package.json`, `examples/square.sxpr`, `examples/fib.sxpr`, `examples/v02.sxpr`, `test/lexer.test.js`, `test/parser.test.js`, `test/builtins.test.js`, `test/eval.test.js`, `test/cli.test.js`, `test/tco.test.js`, `test/stdlib.test.js` | **unchanged** — see §v0.3.7 (why `errors.js` accepts the new phase as-is, per the §v0.2.8 precedent) |
+
+**`src/index.js` note.** The barrel is **not** modified in v0.3 (it is outside the fixed v0.3 file set), so `Macro` is not re-exported from it. `test/macro.test.js` imports `Macro` directly from `../src/ast.js` — the one documented exception to graft 5, mirroring how v0.2 consumed `apply` module-internally instead of widening the barrel. Every other v0.3 test imports only names the barrel already exports (`runSource`, `SxprError`, `installGlobals`).
+
+### v0.3.1 Numeric stdlib (4 new builtins)
+
+All four are added to the single `installGlobals` table alongside the 29 existing entries (which keep their exact behavior and phases). **Name-collision check:** `min`, `max`, `mod`, `abs` collide with none of the 29 existing names (`+ - * / = < > <= >= not cons car cdr list null? display str strlen str-append str-ref str-substr str-upcase str-downcase length list-ref reverse map filter fold`); no rename is needed. Every error from the four uses phase `'builtin'`.
+
+**Value rendering in v0.3 builtin errors — `render(v)`:** strings render JSON-quoted (`"x"`), every other value renders via `format(v)` (`5`, `#t`, `(1 2)`). This is what pins the contract example `builtin: min expects numbers, got "x"` (a string arg renders with quotes; `format` alone would render it bare). v0.1/v0.2 error strings keep using `format(v)` verbatim — `render` is used **only** by the seven new v0.3 builtins.
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `min` | ≥1, variadic | `Math.min(...args)`; one arg → that arg | `builtin: min expects at least 1 argument, got 0`; `builtin: min expects numbers, got <render(v)>` (first offending arg) |
+| `max` | ≥1, variadic | `Math.max(...args)`; one arg → that arg | `builtin: max expects at least 1 argument, got 0`; `builtin: max expects numbers, got <render(v)>` (first offending arg) |
+| `mod` | exactly 2 | `args[0] % args[1]` — JS `%` semantics: sign follows the dividend (`mod(-7, 2)` → `-1`, `mod(7, -2)` → `1`), `mod(7, 0)` → `NaN` | `builtin: mod expects 2 arguments, got <n>`; `builtin: mod expects numbers, got <render(v)>` (first offending arg) |
+| `abs` | exactly 1 | `Math.abs(args[0])` | `builtin: abs expects 1 argument, got <n>`; `builtin: abs expects numbers, got <render(v)>` |
+
+### v0.3.2 File I/O (3 new builtins)
+
+Wraps the `node:fs` sync APIs (`import { readFileSync, writeFileSync, existsSync } from 'node:fs'`). **Path semantics:** the path argument is a plain string passed straight to the fs call — relative paths resolve against `process.cwd()`; absolute paths (e.g. `join(tmpdir(), …)`) are equally valid. **Name-collision check:** none of the three names collides with the 29 existing entries. All errors phase `'builtin'`.
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `read-file` | exactly 1 | `readFileSync(path, 'utf8')` → contents as a string | `builtin: read-file expects 1 argument, got <n>`; `builtin: read-file expects a string as its first argument, got <render(v)>`; missing file (ENOENT) → `builtin: read-file: no such file: <path>`; any other fs error → `builtin: read-file: <err.message>` |
+| `write-file` | exactly 2 | `writeFileSync(path, contents, 'utf8')`; returns `contents` | `builtin: write-file expects 2 arguments, got <n>`; `builtin: write-file expects a string as its first argument, got <render(v)>`; `builtin: write-file expects a string as its second argument, got <render(v)>`; fs error → `builtin: write-file: <err.message>` |
+| `file-exists?` | exactly 1 | `existsSync(path)` → boolean (true for files **and** directories) | `builtin: file-exists? expects 1 argument, got <n>`; `builtin: file-exists? expects a string as its first argument, got <render(v)>` |
+
+### v0.3.3 `macro` — non-hygienic macros
+
+**Value (`src/ast.js`):** `export class Macro { constructor(name, params, body, env) }` — `name: string`, `params: string[]`, `body: Value[]`, `env: Environment` (the **defining** env). `format` gains exactly one new case, placed after the `Closure` case: `v instanceof Macro` → `` `#<macro ${v.name}>` ``. The `Value` typedef becomes `number | string | boolean | Sym | Value[] | Closure | Macro`; the `Sym` and `Closure` classes and every other `format` case stay byte-identical.
+
+**Special form** (`src/eval.js` `SPECIAL_FORMS` gains `'macro'`): `(macro name (p…) body…)` — `name` must be a `Sym`; the parameter list must be an array whose every element is a `Sym`; builds `new Macro(name, params, body, frame)` and `frame.define(name, macro)`; returns the Macro (mirrors `define`'s return-the-closure rule). `(macro name (p…))` with an empty body is legal — calling it yields template `false`. `(macro)` / `(macro m)` (fewer than 3 elements) → `eval: macro expects at least 2 arguments, got <n>` where `n = expr.length - 1`.
+
+**Expansion algorithm** — in the application path, when the operator of `(head arg…)` evaluates to a `Macro`, the call **expands** instead of applying. The check runs **before** operands are evaluated (macro args are bound unevaluated) and the result is `return`ed directly (macro calls are not TCO-looped):
+
+```
+expandMacroCall(macro, argDatums, callFrame):        ; argDatums = expr.slice(1), unevaluated
+  root ← expansionChain === null
+  if root: expansionChain ← { count: 0 }
+  try:
+    if argDatums.length !== macro.params.length →
+      throw SxprError('eval', `macro ${macro.name} expects ${macro.params.length} argument(s), got ${argDatums.length}`)
+    if expansionChain.count >= MAX_MACRO_EXPANSIONS →
+      throw SxprError('macro', 'macro expansion limit exceeded')
+    expansionChain.count++
+    scope ← new Environment(macro.env)               ; params scope over the DEFINING env
+    bind each param name to its UNEVALUATED arg datum
+    template ← evaluate every body form in order in scope; the last value is the template
+    return evaluate(template, callFrame)             ; template runs in the CALLER's frame
+  finally:
+    if root: expansionChain ← null
+```
+
+- **Nested expansion:** `evaluate(template, callFrame)` re-enters the application path, so a macro call anywhere inside the template (head **or** operand position) expands the same way and shares the chain's budget.
+- **Chain budget:** `MAX_MACRO_EXPANSIONS = 1000` counts expansions **per chain** — a chain is one top-level macro call plus every nested expansion it triggers (`expansionChain` is a module-level slot set by the root expansion and cleared in its `finally`; a second top-level call starts a fresh chain). The 1001st expansion throws `macro: macro expansion limit exceeded`. This is what catches `(macro loop (x) (loop x))` + `(loop 1)`: each expansion's body `(loop x)` re-expands forever. Body/template evaluation calls `evaluate` **directly** (not `evalOperand`), so a 1000-expansion chain costs ~2000 JS frames and never trips `MAX_DEPTH` first.
+- **Bare symbol:** after `(macro sq (x) …)`, the bare expression `sq` evaluates to the Macro value itself (`#<macro sq>`); only a list call `(sq …)` expands.
+- **Non-goals:** no hygiene (params shadow same-named globals inside the template), no `quasiquote`/`unquote` (templates are built with `list`/`cons`/`quote` — there is no `'x` reader shorthand in the §2 grammar), macros are not `apply`-able (`apply` still throws `eval: not a function: #<macro sq>`), and a macro defined inside a closure body is visible only in that closure's scope chain.
+
+### v0.3.4 Error phases — `'macro'` joins the union
+
+§3.11's union becomes `phase: 'lex' | 'parse' | 'eval' | 'builtin' | 'macro'`. `src/errors.js` needs **no edit**: the constructor interpolates whatever phase string it is given (`${phase}: ${message}`), so `new SxprError('macro', 'macro expansion limit exceeded')` composes `macro: macro expansion limit exceeded` — the same precedent §v0.2.8 set for `'builtin'`. Phase per error source: numeric-stdlib and file-I/O errors → `'builtin'`; macro **definition** errors and macro-call **arity** errors → `'eval'`; macro **expansion-limit** error → `'macro'`. The CLI already prints `error: <message>` for any `SxprError`, so no bin change is needed.
+
+### v0.3.5 Exact-errors table (every v0.3 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(min)` | `builtin: min expects at least 1 argument, got 0` |
+| builtin | `(min "x")` or `(min 1 "x")` | `builtin: min expects numbers, got "x"` |
+| builtin | `(max)` | `builtin: max expects at least 1 argument, got 0` |
+| builtin | `(max 1 #t)` | `builtin: max expects numbers, got #t` |
+| builtin | `(mod 1)` | `builtin: mod expects 2 arguments, got 1` |
+| builtin | `(mod 1 2 3)` | `builtin: mod expects 2 arguments, got 3` |
+| builtin | `(mod "a" 2)` | `builtin: mod expects numbers, got "a"` |
+| builtin | `(abs)` | `builtin: abs expects 1 argument, got 0` |
+| builtin | `(abs 1 2)` | `builtin: abs expects 1 argument, got 2` |
+| builtin | `(abs "z")` | `builtin: abs expects numbers, got "z"` |
+| builtin | `(read-file)` | `builtin: read-file expects 1 argument, got 0` |
+| builtin | `(read-file 5)` | `builtin: read-file expects a string as its first argument, got 5` |
+| builtin | `(read-file "missing")` (no such file) | `builtin: read-file: no such file: missing` |
+| builtin | `(write-file "p")` | `builtin: write-file expects 2 arguments, got 1` |
+| builtin | `(write-file 5 "x")` | `builtin: write-file expects a string as its first argument, got 5` |
+| builtin | `(write-file "p" 5)` | `builtin: write-file expects a string as its second argument, got 5` |
+| builtin | `(file-exists?)` | `builtin: file-exists? expects 1 argument, got 0` |
+| builtin | `(file-exists? 5)` | `builtin: file-exists? expects a string as its first argument, got 5` |
+| eval | `(macro)` | `eval: macro expects at least 2 arguments, got 0` |
+| eval | `(macro m)` | `eval: macro expects at least 2 arguments, got 1` |
+| eval | `(macro 5 (x) 1)` | `eval: macro name must be a symbol, got 5` |
+| eval | `(macro m 5 1)` | `eval: macro parameter list must be a list, got 5` |
+| eval | `(macro m (5) 1)` | `eval: macro parameter must be a symbol, got 5` |
+| eval | `(twice)` after `(macro twice (x) (quote x))` | `eval: macro twice expects 1 argument(s), got 0` |
+| eval | `(twice 1 2)` after `(macro twice (x) (quote x))` | `eval: macro twice expects 1 argument(s), got 2` |
+| macro | `(macro loop (x) (loop x))` + `(loop 1)` | `macro: macro expansion limit exceeded` |
+
+### v0.3.6 `examples/v03.sxpr` — feature tour with pinned stdout
+
+Every non-`define` value-producing form is wrapped in `(display …)` so the bin echo rule (§5, unchanged) adds nothing for them; each top-level `(macro …)` form **does** echo its result (`#<macro name>`) because the bin silent rule only exempts `define`/`display` forms — those three echo lines are part of the pinned stdout. File content (pinned):
+
+```
+; v03.sxpr — v0.3 feature tour (SPEC.md §v0.3)
+; Run: node bin/sxpr.js examples/v03.sxpr
+; Pinned expected stdout — exactly the 16 lines after this comment block:
+; 1
+; 3
+; 7
+; 1
+; -1
+; 5
+; 5
+; #<macro twice>
+; 42
+; #<macro inc>
+; #<macro inc2>
+; 7
+; hello sxpr
+; hello sxpr
+; #t
+; #f
+
+; --- numeric stdlib ---------------------------------------------------------
+(display (min 3 1 2))
+(display (max 3 1 2))
+(display (min 7))
+(display (mod 7 2))
+(display (mod -7 2))
+(display (abs -5))
+(display (abs 5))
+
+; --- macros -------------------------------------------------------------------
+(macro twice (x) (list (quote +) x x))
+(display (twice 21))
+(macro inc (x) (list (quote +) x 1))
+(macro inc2 (x) (list (quote inc) (list (quote inc) x)))
+(display (inc2 5))
+
+; --- file I/O -------------------------------------------------------------------
+(display (write-file "v03-out.tmp" "hello sxpr"))
+(display (read-file "v03-out.tmp"))
+(display (file-exists? "v03-out.tmp"))
+(display (file-exists? "no-such-file.sxpr"))
+```
+
+`node bin/sxpr.js examples/v03.sxpr` must print exactly the 16 lines pinned above. The run leaves `v03-out.tmp` in the process cwd (there is no delete-file builtin in v0.3); `test/io.test.js` unlinks it after asserting the capture. Derivation notes: `(twice 21)` → template `(+ 21 21)` → `42`; `(inc2 5)` → template `(inc (inc 5))` → inner `(inc 5)` → `(+ 5 1)` → `6` → outer → `(+ 6 1)` → `7`; `(mod -7 2)` → `-1` (JS `%` sign rule); `(display (write-file …))` prints the returned contents `hello sxpr`.
+
+### v0.3.7 v0.1/v0.2 compatibility matrix
+
+The v0.3 `src/eval.js`, `src/ast.js` and `src/builtins.js` must keep every existing test green:
+
+- `test/eval.test.js`, `test/parser.test.js`, `test/lexer.test.js`: `src/ast.js` changes are additive (one class + one `format` case; `Sym`/`Closure`/existing `format` cases byte-identical), `src/lexer.js`/`src/parser.js` untouched → all pass unchanged.
+- `test/builtins.test.js` / `test/stdlib.test.js`: the 29 existing entries are reproduced **verbatim** (v0.1's 17 with their `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first — plus v0.2's 12 with their `builtin`-phase strings); the 7 new entries are appended to the same table → both files pass unchanged.
+- `test/tco.test.js`: `evaluate`'s tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, the ten v0.2 special-form cases and the `apply` export are byte-identical; the only application-path change is the `operator instanceof Macro` branch inserted **before** the `Closure` branch (no existing test binds a symbol to a Macro) and `'macro'` added to `SPECIAL_FORMS` (no existing test uses `macro` as a symbol) → all pass unchanged, including `(down 20000)` → `0` and `(boom 0)` → `eval: maximum recursion depth exceeded`.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` are untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `examples/v02.sxpr` capture (asserted in `test/tco.test.js`) is unaffected: v0.2 builtins and eval semantics are unchanged.
+
+---
+
+## v0.4 — Syntax-quote/unquote, iteration forms, parse-int
+
+**Scope.** v0.4 adds exactly three feature groups — syntax-quote/unquote (the `` ` `` and `,` reader tokens plus the `quasiquote`/`unquote` special forms), the iteration forms (`for`, `while`), and the `parse-int` builtin — and nothing else. §1–§7, §v0.2 and §v0.3 remain in force verbatim; this section amends §2 (the lexer's token set and symbol character class; the parser's form rules), extends §3.9 (special forms: eleven → fifteen — `quasiquote`, `unquote`, `for`, `while` join `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`), extends §3.10 (builtin table: 36 → 37 entries), and adds `MAX_WHILE_ITERATIONS` to the guard family (`MAX_DEPTH` §3.7, `MAX_TAIL_ITERATIONS` §v0.2.1, `MAX_MACRO_EXPANSIONS` §v0.3.3). No new error phase — every v0.4 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin'` set (the §v0.2.8/§v0.3.4 union-widening precedent is not needed; `errors.js` already interpolates any phase string).
+
+**Files touched by v0.4** (every other path in the tree stays byte-identical to v0.3):
+
+| path | change |
+|---|---|
+| `src/lexer.js` | modify — `TOKEN` gains `BACKTICK`/`COMMA`; two new prefix rules ahead of the number rule; symbol character class extended (§v0.4.1); the five existing token rules byte-identical |
+| `src/parser.js` | modify — backtick/comma form rules (§v0.4.2); every v0.1–v0.3 parse rule and error string byte-identical |
+| `src/eval.js` | modify — `quasiquote`/`unquote`/`for`/`while` special forms, the `resolveQuasiquote` walker, `MAX_WHILE_ITERATIONS` (all v0.1/v0.2/v0.3 behavior incl. TCO and macros preserved) |
+| `src/builtins.js` | modify — `parse-int` appended to the `installGlobals` table (36 → 37); all 36 existing entries byte-identical |
+| `test/quasiquote.test.js` | create — template self-evaluation, unquote splicing at one level and nested, unquote-outside-quasiquote error, macro-with-quasiquote-body end-to-end |
+| `test/iter.test.js` | create — `for` (zero/one/many iterations, result value, invisible loop var, non-integer bounds error) and `while` (zero/many passes, result value, `#t` guard error at the cap) |
+| `test/parseint.test.js` | create — table-driven `parse-int` incl. every error case |
+| `examples/v04.sxpr` | create — exercises every v0.4 feature; header comment pins exact expected stdout (§v0.4.6) |
+| `src/ast.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.3 test and example | **unchanged** — quasiquote needs no new AST class (the datum `[Sym('quasiquote'), d]` is plain structure, exactly like `quote`); the barrel already exports every name the new tests import (`runSource`, `SxprError`, `Sym`, `format`, `tokenize`, `parseAll`, `installGlobals`) |
+
+### v0.4.1 Lexer — backtick and comma prefix tokens
+
+`TOKEN` becomes `{ LPAREN:'lparen', RPAREN:'rparen', NUM:'num', STR:'str', SYM:'sym', BACKTICK:'backtick', COMMA:'comma' }` — the first five entries byte-identical; the two new ones carry tokens `{ type:'backtick', value:'`', line, col }` and `{ type:'comma', value:',', line, col }` (1-based position of the character).
+
+Dispatch order at each position (amends §2's rule list): 1 whitespace → skip (newline → `line++`, `col = 1`; else `col++`); 2 `;` → skip to end of line; 3 `(` → lparen; 4 `)` → rparen; **5 `` ` `` → backtick token**; **6 `,` → comma token**; 7 `^-?\d+(?:\.\d+)?` → num; 8 `"` → string (escape set unchanged); 9 otherwise → sym.
+
+Two invariants:
+
+- **The backtick and comma checks sit before the number and symbol rules**, so `` ` `` and `,` can never be absorbed into a number or a symbol: `` `42 `` → backtick + num 42 (the backtick check precedes the number rule), `,5` → comma + num 5.
+- **The symbol rule's character class changes from `/[\s()"]/` to `/[\s()"`,]/`** — a maximal symbol run now also stops at backtick and comma. This is the only amendment to §2 rule 6. Consequence: `a,b` lexes as sym `a`, comma, sym `b` (v0.1 lexed it as one sym `a,b`; no existing test pins a comma inside a symbol, and comma has no datum-separator meaning in Sxpr — it is only ever the unquote prefix). The pinned 11-token sequence for `(define (square x) (* x x))` (§6.1) is byte-identical (that source contains neither character).
+
+### v0.4.2 Parser — `` `datum `` and `,expr ``
+
+`parse(tokens, pos)` gains two token-type branches (checked after the existing `rparen`/`lparen` branches; token types are disjoint, so relative order among the type checks is immaterial):
+
+- `tok.type === 'backtick'` → parse the **next form** with the same `parse(tokens, pos + 1)` → return `[[new Sym('quasiquote'), datum], next]`.
+- `tok.type === 'comma'` → parse the next form → return `[[new Sym('unquote'), expr], next]`.
+
+The following form is parsed by the ordinary recursive `parse`, so nested lists/strings/symbols/numbers become template datums with zero conversion (parsing *is* the datum — the parser never evaluates): `` `(a ,b) `` → `[Sym('quasiquote'), [Sym('a'), [Sym('unquote'), Sym('b')]]]`; `(a `b)` → `[Sym('a'), [Sym('quasiquote'), Sym('b')]]`; `` `(+ 1 ,x) `` → `[Sym('quasiquote'), [Sym('+'), 1, [Sym('unquote'), Sym('x')]]]`.
+
+Errors reuse the existing strings verbatim (the prefix tokens delegate to `parse` for their operand): backtick or comma at end of input → `parse: unexpected end of input`; `` ( ` ) `` → `parse: unexpected )`; `` `(a `` → `parse: unbalanced parentheses` (the open paren's line/col). `parseAll` is unchanged (`parseAll([])` → `[]`). Every v0.1–v0.3 parse rule and error string is byte-identical.
+
+### v0.4.3 Eval — `quasiquote` / `unquote`
+
+`SPECIAL_FORMS` gains `'quasiquote'` and `'unquote'` (the full fifteen: `define`, `lambda`, `quote`, `if`, `set!`, `let`, `cond`, `when`, `unless`, `begin`, `macro`, `quasiquote`, `unquote`, `for`, `while`).
+
+**`case 'quasiquote'`** — `expr.length < 2` → `SxprError('eval', 'quasiquote expects exactly one datum, got ' + (expr.length - 1))` (mirrors `quote`; extra datums ignored). Otherwise `return resolveQuasiquote(expr[1], frame)` — returns directly, not TCO-looped.
+
+**`resolveQuasiquote(node, frame)`** (module-level helper) walks the template datum and rebuilds it as a **new** array — the input datum is never mutated:
+
+```
+resolveQuasiquote(node, frame):
+  if Array.isArray(node):
+    if node[0] instanceof Sym and node[0].name === 'unquote' and node.length >= 2:
+      return evalOperand(node[1], frame)        ; (unquote e) is replaced by e's VALUE; extra elements ignored
+    if node[0] instanceof Sym and node[0].name === 'quasiquote' and node.length >= 2:
+      return [new Sym('quasiquote'), resolveQuasiquote(node[1], frame)]   ; nested template rebuilt with ITS unquotes resolved
+    return node.map((el) => resolveQuasiquote(el, frame))                 ; NEW array, element-wise
+  return node    ; number | string | boolean | Sym | Closure | Macro self-evaluate into the template
+```
+
+- **Atoms self-evaluate**: symbols are *not* looked up — `` `x `` with `x` defined as 7 yields the symbol `x` itself; `` `(a ,x) `` yields `(a 7)` (the unquote is what forces evaluation).
+- **Unquote binds to the nearest enclosing quasiquote**: `` `(a `(b ,c)) `` with c=7 → `[a, [quasiquote, [b, 7]]]` — `,c` belongs to the inner quasiquote, which is rebuilt with it resolved; `` `(a ,`b) `` → `[a, b]` — the `,` belongs to the outer quasiquote and its expression `` `b `` is evaluated (the inner quasiquote special form resolves to `b`).
+- A length-1 `(unquote)` written inside a template is not an unquote node (no expression to evaluate) — it is copied as a plain datum.
+
+**`case 'unquote'`** — `throw new SxprError('eval', 'unquote outside of quasiquote')` for any arity. This case is reached only when an unquote list is evaluated **outside** any quasiquote walk (e.g. top-level `(unquote 5)`); the walker consumes nested unquote nodes itself and never dispatches to this case.
+
+**Macro flagship (v0.3 × v0.4)** — `(macro twice (x) `(* 2 ,x))` then `(twice 21)` → `42`: `expandMacroCall` binds `x` to the unevaluated arg datum `21` in the param scope; `evaluate(bodyForm, scope)` hits the `quasiquote` case, which resolves `(unquote x)` against that scope → template `[Sym('*'), 2, 21]`; the macro machinery then `evaluate`s the template in the caller's frame → `(* 2 21)` → `42`. The macro form itself echoes `#<macro twice>` per the §5 silent rule (unchanged).
+
+### v0.4.4 Eval — `for` / `while`
+
+Both join `SPECIAL_FORMS` (see §v0.4.3 list) and both **return directly** (no TCO loop; every body form is evaluated through `evalOperand`). Loop variables are invisible after the loop.
+
+**`case 'for'`** — `(for (i start end) body…)`:
+
+1. `expr.length < 2` → `SxprError('eval', 'for expects at least 2 arguments, got ' + (expr.length - 1))`.
+2. `spec = expr[1]`; `!(Array.isArray(spec) && spec.length === 3 && spec[0] instanceof Sym)` → `SxprError('eval', 'for expects a (symbol start end) binding list, got ' + format(spec))` (one message covers non-list, wrong length, and non-symbol name).
+3. `start = evalOperand(spec[1], frame)`; `end = evalOperand(spec[2], frame)`; `!(Number.isInteger(start) && Number.isInteger(end))` → `SxprError('eval', 'for expects integer bounds')` (no value formatting in this message).
+4. `scope = new Environment(root)` where `root` is the bottom of the current frame's parent chain (`let root = frame; while (root.parent) root = root.parent`) — the **global env**; at top level `root === frame`. `i` lives only in `scope`, so it is invisible after the loop.
+5. `result = false`; for `v = start; v < end; v++` (half-open range `start..end-1`): `scope.define(iName, v)` rebinds `i` each pass (`define` overwrites in `scope` only), then each body form is evaluated via `evalOperand(body[k], scope)` and `result` takes the last body value (empty body → `result` stays `false`).
+6. `return result` — zero iterations (`start >= end`) → `false`.
+
+**`case 'while'`** — `(while cond body…)`: module constant `const MAX_WHILE_ITERATIONS = 1_000_000`.
+
+1. `expr.length < 2` → `SxprError('eval', 'while expects at least 1 argument, got ' + (expr.length - 1))` (mirrors `when`/`unless`).
+2. `result = false; iterations = 0;` loop: `cond = evalOperand(expr[1], frame)`; if `cond === false` → break. `iterations++`; if `iterations > MAX_WHILE_ITERATIONS` → `throw new SxprError('eval', 'while exceeded 1000000 iterations')` (the literal `1000000`, not `1_000_000`, in the message). The body `expr.slice(2)` is evaluated in `frame` (no fresh scope — `while` binds nothing); each body form via `evalOperand`; `result` takes the last body value (empty body → pass value `false`).
+3. `return result` — zero passes → `false`. `(while #t)` terminates with `eval: while exceeded 1000000 iterations` (the 1,000,001st pass throws) instead of hanging.
+
+### v0.4.5 `parse-int` (src/builtins.js)
+
+Appended to the single `installGlobals` table (36 → 37 entries; the 36 existing entries byte-identical incl. v0.1's pinned quirks). **Name-collision check:** `parse-int` collides with none of the 36 names. Phase `'builtin'`.
+
+```js
+'parse-int': (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `parse-int expects 1 argument, got ${args.length}`);
+  const [s] = args;
+  if (typeof s !== 'string') throw new SxprError('builtin', `parse-int expects a string, got ${format(s)}`);
+  if (!/^[+-]?\d+$/.test(s)) throw new SxprError('builtin', `parse-int: invalid integer: ${s}`);
+  return Number(s);
+},
+```
+
+- Non-string arg → `format(s)` rendering (`5`, `#t`, `(1 2)`, bare symbol name) — matches the v0.2 `checkString` wording pattern.
+- The string must match `/^[+-]?\d+$/`: `"42"` → `42`, `"-7"` → `-7`, `"+3"` → `3`, `"0"` → `0`, `"007"` → `7`, `"-0"` → `0`. Anything else (`"1.5"`, `"abc"`, `""`, `" 12"`, `"0x10"`, `"+"`, `"-"`, `"1 2"`) → `builtin: parse-int: invalid integer: <raw string content>` (for a string, `format(s)` is the raw content — no quotes).
+- Returns a JS `number`.
+
+### v0.4.6 `examples/v04.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing for them; the single top-level `(macro …)` form echoes `#<macro twice>` (the silent rule exempts only `define`/`display`) — that echo line is part of the pinned stdout. File content (pinned):
+
+```
+; v04.sxpr — v0.4 feature tour (SPEC.md §v0.4)
+; Run: node bin/sxpr.js examples/v04.sxpr
+; Pinned expected stdout — exactly the 17 lines after this comment block:
+; (1 2 3)
+; x
+; (+ 1 7)
+; (a (b 7) c)
+; (a (quasiquote (b 7)))
+; #<macro twice>
+; 42
+; 4
+; 10
+; 10
+; 3
+; 3
+; #f
+; 42
+; -7
+; 3
+; 42
+
+; --- syntax quote / unquote --------------------------------------------------
+(display `(1 2 3))
+(define x 7)
+(display `x)
+(display `(+ 1 ,x))
+(display `(a (b ,x) c))
+(display `(a `(b ,x)))
+
+; --- macro + quasiquote flagship ---------------------------------------------
+(macro twice (x) `(* 2 ,x))
+(display (twice 21))
+
+; --- for -----------------------------------------------------------------------
+(display (for (i 0 5) i))
+(define total 0)
+(display (for (i 1 5) (set! total (+ total i))))
+(display total)
+
+; --- while ---------------------------------------------------------------------
+(define n 0)
+(display (while (< n 3) (set! n (+ n 1))))
+(display n)
+(display (while #f 1))
+
+; --- parse-int -------------------------------------------------------------------
+(display (parse-int "42"))
+(display (parse-int "-7"))
+(display (parse-int "+3"))
+(display (parse-int (str 42)))
+```
+
+`node bin/sxpr.js examples/v04.sxpr` must print exactly the 17 lines pinned above. Derivation notes: `` `(1 2 3) `` → datum `(1 2 3)`; `` `x `` → the symbol `x` itself (self-evaluating); `` `(+ 1 ,x) `` with x=7 → `(+ 1 7)`; `` `(a (b ,x) c) `` → `(a (b 7) c)`; `` `(a `(b ,x)) `` → `(a (quasiquote (b 7)))` (nested quasiquote rebuilt with its unquote resolved); `(twice 21)` → template `(* 2 21)` → `42`; `(for (i 0 5) i)` → i = 0..4 → last body value `4`; `(for (i 1 5) (set! total (+ total i)))` → total 1→3→6→10, `set!` returns the new value → `10`; `(while (< n 3) (set! n (+ n 1)))` → 3 passes → last body value `3`; `(parse-int (str 42))` → `"42"` → `42`.
+
+### v0.4.7 Exact-errors table (every v0.4 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| parse | `` ` `` at end of input | `parse: unexpected end of input` |
+| parse | `,` at end of input | `parse: unexpected end of input` |
+| eval | `(unquote 5)` outside any quasiquote | `eval: unquote outside of quasiquote` |
+| eval | `(quasiquote)` | `eval: quasiquote expects exactly one datum, got 0` |
+| eval | `(for)` | `eval: for expects at least 2 arguments, got 0` |
+| eval | `(for 5 1)` | `eval: for expects a (symbol start end) binding list, got 5` |
+| eval | `(for (i 0) 1)` | `eval: for expects a (symbol start end) binding list, got (i 0)` |
+| eval | `(for (i 0.5 2) 1)` | `eval: for expects integer bounds` |
+| eval | `(for (i 0 2.5) 1)` | `eval: for expects integer bounds` |
+| eval | `(while)` | `eval: while expects at least 1 argument, got 0` |
+| eval | `(while #t)` | `eval: while exceeded 1000000 iterations` |
+| builtin | `(parse-int)` | `builtin: parse-int expects 1 argument, got 0` |
+| builtin | `(parse-int "1" "2")` | `builtin: parse-int expects 1 argument, got 2` |
+| builtin | `(parse-int 5)` | `builtin: parse-int expects a string, got 5` |
+| builtin | `(parse-int "1.5")` | `builtin: parse-int: invalid integer: 1.5` |
+| builtin | `(parse-int "abc")` | `builtin: parse-int: invalid integer: abc` |
+| builtin | `(parse-int "")` | `builtin: parse-int: invalid integer: ` |
+| builtin | `(parse-int " 12")` | `builtin: parse-int: invalid integer:  12` |
+| builtin | `(parse-int "0x10")` | `builtin: parse-int: invalid integer: 0x10` |
+
+### v0.4.8 v0.1/v0.2/v0.3 compatibility matrix
+
+- `test/lexer.test.js` / `test/parser.test.js`: the five existing token rules and every v0.1–v0.3 parse rule/error string are byte-identical; the new token types and form rules trigger only on characters absent from every existing test source → pass unchanged.
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js`: `evaluate`'s tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply`, `expandMacroCall`/`MAX_MACRO_EXPANSIONS` and the eleven existing special-form cases are byte-identical; the four new `SPECIAL_FORMS` names are not used as ordinary symbols by any existing test (the macro test's recursive macro is named `loop`, not `for`/`while`) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02/v03 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js`: the 36 existing entries are reproduced verbatim (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `builtin`-phase strings); `parse-int` is appended → all pass unchanged.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected. `chunkIsComplete` counts only parens (outside strings), so backtick/comma input needs no bin change.
+
+---
+
+## v0.5 — apply, sort, error/try
+
+**Scope.** v0.5 adds exactly three features — the `apply` special form, the `sort` builtin, and the `error` builtin + `try` special form — and nothing else. §1–§7, §v0.2, §v0.3 and §v0.4 remain in force verbatim; this section extends §3.9 (special forms: fifteen → seventeen — `apply` and `try` join `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`/`quasiquote`/`unquote`/`for`/`while`), extends §3.10 (builtin table: 37 → 39 entries — `sort` and `error`), and widens §3.11's `phase` union with `'user'` (the §v0.2.8/§v0.3.4 union-widening precedent — `errors.js` needs no edit; the constructor interpolates any phase string). No new guard constant: `apply` reuses `MAX_DEPTH` through the existing `apply` export, and `try` adds no loop.
+
+**Files touched by v0.5** (every other path in the tree stays byte-identical to v0.4):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — `apply` and `try` special forms (§v0.5.1, §v0.5.3), the `apply` export gains an optional `label` parameter (§v0.5.1), `SPECIAL_FORMS` 15 → 17, import gains `BUILTIN_TABLE` from `./builtins.js`; ALL v0.1–v0.4 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `for`/`while`/`MAX_WHILE_ITERATIONS`) byte-identical |
+| `src/builtins.js` | modify — `sort` and `error` appended (37 → 39 entries); the table object is hoisted from inside `installGlobals` to a module-level `export const BUILTIN_TABLE` (the 37 existing entries' contents byte-identical incl. v0.1's pinned quirks); `installGlobals(opts)` keeps its exact signature and sink behavior; `./ast.js` import gains `Closure` |
+| `test/apply.test.js` | create — apply via builtin symbol / lambda literal / defined closure, empty args on a zero-param closure, arity error byte-identical to the normal call, non-function and non-list-args errors, form-arity errors, args-not-re-evaluated, shadowed-builtin symbol |
+| `test/sort.test.js` | create — numbers with `<`/`>`, custom lambda comparator, stability, empty list, single element, input-not-mutated, non-list / non-comparator / arity errors, macro comparator rejection, comparator error propagation |
+| `test/error.test.js` | create — `(error "boom")` raises phase `user`; error arity/type errors; try success passthrough; try catches the error builtin, a builtin error (parse-int), eval-phase errors, a macro-expansion error, an error raised inside a function body, an apply error; try arity error; native-JS-error normalization; nested try |
+| `examples/v05.sxpr` | create — exercises every v0.5 feature; header comment pins exact expected stdout (§v0.5.6) |
+| `src/ast.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.4 test and example | **unchanged** — `apply`/`try` need no new AST class; the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `Environment`, `Sym`); `BUILTIN_TABLE` is consumed module-internally by `eval.js`, mirroring how §v0.2.7 consumed `apply` module-internally instead of widening the barrel |
+
+### v0.5.1 `apply` — special form + `apply` export extension (src/eval.js)
+
+`SPECIAL_FORMS` gains `'apply'` (the full seventeen, §v0.4.3 list + `apply` + `try`). `(apply fn args-list)` — **exactly two operands**, mirroring `set!`'s wording: `expr.length !== 3` → `SxprError('eval', 'apply expects 2 arguments, got ' + (expr.length - 1))` — `(apply)` → `got 0`, `(apply +)` → `got 1`, `(apply + (list 1) (list 2))` → `got 3`. The form **returns directly** (not TCO-looped), like `quote`/`macro`/`for`/`while`. A bare `apply` symbol outside call position still evaluates through `env` (`eval: unbound symbol: apply`, same as v0.4 — the export is not env-bound).
+
+**fn-operand resolution** (`expr[1]`, in this exact order):
+
+1. `expr[1] instanceof Sym` **and** `Object.prototype.hasOwnProperty.call(BUILTIN_TABLE, expr[1].name)` → the builtin function value read straight from the table — **no env walk** (mirrors §3.9's no-shadowing rule: `(define + 5)` + `(apply + (list 1 2))` → `3`, not `got 5`).
+2. else `expr[1] instanceof Sym` → `frame.get(expr[1].name)` — a `define`-created closure or any other binding; unbound → `eval: unbound symbol: <name>` (from `env.js`).
+3. else `expr[1] instanceof Closure` or `typeof expr[1] === 'function'` → the operand itself (a Closure value used directly).
+4. else → `evalOperand(expr[1], frame)` (depth-guarded; a lambda literal → `Closure`; `(quote (1 2))` → `[1 2]`; a nested call returning a function).
+
+**Validation:** the resolved value must be a `Closure` or a JS `function`, else `SxprError('eval', 'apply expects a function, got ' + format(value))` — a `Macro` renders `#<macro sq>` (v0.3's "macros are not apply-able" rule, now with the apply-specific message), a number renders `5`, a string renders raw (`"x"` → `x`), a list renders `(1 2)`.
+
+**args operand:** `evalOperand(expr[2], frame)`; the result must be an `Array`, else `SxprError('eval', 'apply expects a list of arguments, got ' + format(value))`. The array elements are the **already-evaluated arguments** — they are NOT re-evaluated (the existing `apply` export passes them straight to the builtin / binds them to params; `(apply car (list (quote (1 2))))` → `1` proves it — re-evaluating the element `[1 2]` would throw `not a function`). Check order: form arity → fn resolution → fn validation → args evaluation → args validation → dispatch (so `(apply 5 (bogus))` reports the fn error, not the args error).
+
+**Dispatch** reuses the existing `apply` export, extended with one optional parameter:
+
+```js
+export function apply(fn, args, label = 'closure') { … }   // still a function declaration (ESM cycle §v0.2.7)
+```
+
+- `typeof fn === 'function'` → `return fn(args)` — the builtin checks its own arity, so `(apply + (list))` produces EXACTLY the builtin's normal-call message `eval: + expects at least 1 argument, got 0`.
+- `fn instanceof Closure` → arity check `SxprError('eval', \`${label} expects ${fn.params.length} argument(s), got ${args.length}\`)` thrown **before** the depth bump (same order as the application path); then `depth++` / `finally depth--` under `MAX_DEPTH`, `new Environment(fn.env)` with each param bound to its arg element, body evaluated, last value returned (empty body → `false`).
+- The apply special form passes `label = expr[1] instanceof Sym ? expr[1].name : 'closure'` — so `(define (f x) x)` + `(apply f (list 1 2))` throws `eval: f expects 1 argument(s), got 2`, byte-identical to `(f 1 2)`; `(apply (lambda (x) x) (list 1 2))` throws `eval: closure expects 1 argument(s), got 2`, byte-identical to `((lambda (x) x) 1 2)`.
+- The default `label = 'closure'` keeps every existing call site's message byte-identical: `map`/`filter`/`fold` call `apply(args[0], [x])` and still surface `eval: closure expects 2 argument(s), got 1` for a wrong-arity closure (pinned by `test/stdlib.test.js`).
+
+**Acceptance set (pinned):** `(apply + (list 1 2))` → `3`; `(apply * (list 2 3 4))` → `24`; `(apply (lambda (a b) (cons a b)) (list 1 (quote (2 3))))` → `(1 2 3)`; `(define (square x) (* x x))` + `(apply square (list 9))` → `81`; `(apply (lambda () 42) (list))` → `42` (empty args on a zero-param closure); `(apply + (list 1 2 3))` → `6`.
+
+### v0.5.2 `sort` — builtin (src/builtins.js)
+
+`(sort lst cmp)` — exactly 2 args else `builtin: sort expects 2 arguments, got <n>` (the v0.2 `listArity` wording). All `sort`-own errors phase `'builtin'`.
+
+- `lst` must be an `Array`, else `builtin: sort expects a list, got <format(v)>` (the v0.2 `checkListArg(name, '', v)` shape — `5` → `got 5`, `true` → `got #t`, `"ab"` → `got ab`).
+- `cmp` must be callable — `typeof cmp === 'function' || cmp instanceof Closure` — else `builtin: sort expects a comparator function, got <format(v)>`. This check is **dedicated**, not the loose `checkFunction` helper (which also accepts `Macro`s via `Array.isArray(v.params)`): a `Macro` comparator is rejected (`got #<macro sq>`), matching v0.3's "macros are not apply-able". `builtins.js`'s ast import becomes `import { format, Closure } from './ast.js'`.
+- The comparator is called as `apply(cmp, [a, b])` with exactly two elements; **truthy** (`!== false`, the codebase's Sxpr truthiness) means `a` sorts before `b`. Comparator errors propagate normally (the `apply` call is not wrapped): `(sort (list 1 2) (lambda (a b) (error "cmp")))` throws `user: cmp`; `(sort (list 1 2) (lambda (a) #f))` throws `eval: closure expects 1 argument(s), got 2` (from `apply`).
+- **Algorithm (pinned): stable merge sort**, module-level helper in `builtins.js`:
+
+```js
+function stableMergeSort(arr, less) {
+  if (arr.length <= 1) return arr.slice();               // always a NEW array; input never mutated
+  const mid = Math.floor(arr.length / 2);
+  const left = stableMergeSort(arr.slice(0, mid), less);
+  const right = stableMergeSort(arr.slice(mid), less);
+  const out = new Array(arr.length);
+  let i = 0, j = 0, k = 0;
+  while (i < left.length && j < right.length) {
+    out[k++] = less(right[j], left[i]) ? right[j++] : left[i++];   // equal → keep left (stability)
+  }
+  while (i < left.length) out[k++] = left[i++];
+  while (j < right.length) out[k++] = right[j++];
+  return out;
+}
+```
+
+  with `less(a, b) = apply(cmp, [a, b]) !== false`. The comparator is called **exactly once per comparison** (~n log n calls), the input list is never mutated (`slice`-based), and the result is always a new array — `(sort (list) <)` → `()` and `(sort (list 1) <)` → `(1)` (single element: comparator never called). Ties (neither `less(a,b)` nor `less(b,a)`) preserve input order; a comparator that always returns `#f` returns the input order unchanged. Plain JS recursion — no `evaluate` involvement, no `MAX_DEPTH` cost.
+
+- **Pinned:** `(sort (list 3 1 2) <)` → `(1 2 3)`; `(sort (list 3 1 2) >)` → `(3 2 1)`; `(sort (list (list 2 "b") (list 1 "a")) (lambda (a b) (< (car a) (car b))))` → `((1 a) (2 b))`; `(sort (list (list 1 "a") (list 1 "b") (list 0 "z")) (lambda (a b) (< (car a) (car b))))` → `((0 z) (1 a) (1 b))` (stability).
+
+### v0.5.3 `error` builtin + `try` special form
+
+**`error` (src/builtins.js):** `(error msg)` — exactly 1 arg else `builtin: error expects 1 argument, got <n>`; `msg` must be a `string` else `builtin: error expects a string, got <format(v)>` (v0.2 `checkString` wording — `5` → `got 5`, `true` → `got #t`, `(1)` → `got (1)`). Raises `new SxprError('user', msg)` — composed message `user: <msg>`, so the CLI prints `error: user: boom` for `(error "boom")` and `runSource`/`evaluate` callers catch an `SxprError` with `phase === 'user'`. `error` always throws (no success value); `try` is the form that consumes it.
+
+**`try` (src/eval.js):** `SPECIAL_FORMS` gains `'try'`. `(try expr)` — **exactly one** operand else `SxprError('eval', 'try expects exactly 1 argument, got ' + (expr.length - 1))` (`(try)` → `got 0`; `(try 1 2)` → `got 2` — this arity error is thrown by `try` itself and is never self-caught). The form **returns directly** (not TCO-looped):
+
+```js
+case 'try': {
+  if (expr.length !== 2) {
+    throw new SxprError('eval', `try expects exactly 1 argument, got ${expr.length - 1}`);
+  }
+  try {
+    return evalOperand(expr[1], frame);            // depth-guarded; the operand's own value
+  } catch (err) {
+    if (err instanceof SxprError) {
+      return err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+    }
+    return typeof err?.message === 'string' ? err.message : String(err);
+  }
+}
+```
+
+- **Success:** returns the operand's value unchanged (`(try (+ 1 2))` → `3`; `(try "hi")` → `"hi"`; `(try (define z 9))` → `9` and binds `z`).
+- **SxprError of phase `'user'`** → returns the message with the `user: ` phase prefix stripped — the `error` builtin's argument verbatim: `(try (error "boom"))` → `"boom"`.
+- **SxprError of any other phase** (`eval`/`builtin`/`macro`/`lex`/`parse`) → returns the **full composed** `err.message`: `(try (parse-int "1.5"))` → `"builtin: parse-int: invalid integer: 1.5"`; `(try (bogus 1))` → `"eval: unbound symbol: bogus"`; `(try (unquote 5))` → `"eval: unquote outside of quasiquote"`; `(try (set! nope 1))` → `"eval: set!: unbound symbol: nope"`; with `(macro loop (x) (loop x))`, `(try (loop 1))` → `"macro: macro expansion limit exceeded"`.
+- **Native JS error** → normalized to `String(err.message)` (fallback `String(err)`).
+- Catches errors raised **anywhere** during the operand's evaluation — inside function bodies (`(define (guarded x) (try (if (> x 0) (str x) (error "negative"))))` + `(guarded -1)` → `"negative"`), during macro expansion, and from nested `apply` dispatch (`(try (apply 5 (list)))` → `"eval: apply expects a function, got 5"`). Nested: `(try (try (error "x")))` → `"x"` (the inner try returns a string; nothing left to catch).
+
+### v0.5.4 Error phases — `'user'` joins the union
+
+§3.11's union becomes `phase: 'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'`. `src/errors.js` needs **no edit** (the §v0.2.8/§v0.3.4 precedent): the constructor interpolates whatever phase string it is given (`${phase}: ${message}`), so `new SxprError('user', 'boom')` composes `user: boom`. Phase per error source: `error` builtin's arity/type errors → `'builtin'`; the error the `error` builtin raises → `'user'`; `apply`/`try` special-form errors → `'eval'`; `sort` errors → `'builtin'`. The CLI already prints `error: <message>` for any `SxprError`, so no bin change is needed.
+
+### v0.5.5 Exact-errors table (every v0.5 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| eval | `(apply)` | `eval: apply expects 2 arguments, got 0` |
+| eval | `(apply +)` | `eval: apply expects 2 arguments, got 1` |
+| eval | `(apply + (list 1) (list 2))` | `eval: apply expects 2 arguments, got 3` |
+| eval | `(apply 5 (list 1))` | `eval: apply expects a function, got 5` |
+| eval | `(apply "x" (list))` | `eval: apply expects a function, got x` |
+| eval | `(apply (quote (1 2)) (list))` | `eval: apply expects a function, got (1 2)` |
+| eval | `(apply sq (list 1))` after `(macro sq (x) (quote x))` | `eval: apply expects a function, got #<macro sq>` |
+| eval | `(apply bogus (list))` | `eval: unbound symbol: bogus` |
+| eval | `(apply + 5)` | `eval: apply expects a list of arguments, got 5` |
+| eval | `(apply + "ab")` | `eval: apply expects a list of arguments, got ab` |
+| eval | `(apply + (quote 1))` | `eval: apply expects a list of arguments, got 1` |
+| eval | `(apply (lambda (x) x) (list 1 2))` | `eval: closure expects 1 argument(s), got 2` |
+| eval | `(apply f (list 1 2))` after `(define (f x) x)` — identical to `(f 1 2)` | `eval: f expects 1 argument(s), got 2` |
+| eval | `(apply (lambda (x y) x) (list 1))` | `eval: closure expects 2 argument(s), got 1` |
+| eval | `(apply + (list))` — the builtin's own arity error via dispatch | `eval: + expects at least 1 argument, got 0` |
+| eval | `(sort (list 1 2) (lambda (a) #f))` — comparator arity error via `apply` | `eval: closure expects 1 argument(s), got 2` |
+| eval | `(try)` | `eval: try expects exactly 1 argument, got 0` |
+| eval | `(try 1 2)` | `eval: try expects exactly 1 argument, got 2` |
+| builtin | `(sort)` | `builtin: sort expects 2 arguments, got 0` |
+| builtin | `(sort (list 1))` | `builtin: sort expects 2 arguments, got 1` |
+| builtin | `(sort (list 1) < 2)` | `builtin: sort expects 2 arguments, got 3` |
+| builtin | `(sort 5 <)` | `builtin: sort expects a list, got 5` |
+| builtin | `(sort true <)` | `builtin: sort expects a list, got #t` |
+| builtin | `(sort "ab" <)` | `builtin: sort expects a list, got ab` |
+| builtin | `(sort (list) 5)` | `builtin: sort expects a comparator function, got 5` |
+| builtin | `(sort (list) (quote (1)))` | `builtin: sort expects a comparator function, got (1)` |
+| builtin | `(sort (list) sq)` after `(macro sq (x) (quote x))` | `builtin: sort expects a comparator function, got #<macro sq>` |
+| builtin | `(error)` | `builtin: error expects 1 argument, got 0` |
+| builtin | `(error "a" "b")` | `builtin: error expects 1 argument, got 2` |
+| builtin | `(error 5)` | `builtin: error expects a string, got 5` |
+| builtin | `(error true)` | `builtin: error expects a string, got #t` |
+| builtin | `(error (list 1))` | `builtin: error expects a string, got (1)` |
+| user | `(error "boom")` — the raised error (CLI prints `error: user: boom`) | `user: boom` |
+
+### v0.5.6 `examples/v05.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing (the two `(define …)` forms are silent; there are no `macro` forms, so no echo lines). File content (pinned):
+
+```
+; v05.sxpr — v0.5 feature tour (SPEC.md §v0.5)
+; Run: node bin/sxpr.js examples/v05.sxpr
+; Pinned expected stdout — exactly the 14 lines after this comment block:
+; 3
+; 24
+; (1 2 3)
+; 81
+; 42
+; (1 2 3)
+; ((0 z) (1 a) (1 b))
+; ()
+; 3
+; boom
+; builtin: parse-int: invalid integer: 1.5
+; eval: unbound symbol: bogus
+; 5
+; negative
+
+; --- apply -------------------------------------------------------------------
+(display (apply + (list 1 2)))
+(display (apply * (list 2 3 4)))
+(display (apply (lambda (a b) (cons a b)) (list 1 (quote (2 3)))))
+(define (square x) (* x x))
+(display (apply square (list 9)))
+(display (apply (lambda () 42) (list)))
+
+; --- sort ----------------------------------------------------------------------
+(display (sort (list 3 1 2) <))
+(display (sort (list (list 1 "a") (list 1 "b") (list 0 "z")) (lambda (a b) (< (car a) (car b)))))
+(display (sort (list) <))
+
+; --- error / try -----------------------------------------------------------------
+(display (try (+ 1 2)))
+(display (try (error "boom")))
+(display (try (parse-int "1.5")))
+(display (try (bogus 1)))
+(define (guarded x) (try (if (> x 0) (str x) (error "negative"))))
+(display (guarded 5))
+(display (guarded -1))
+```
+
+`node bin/sxpr.js examples/v05.sxpr` must print exactly the 14 lines pinned above. Derivation notes: `(apply + (list 1 2))` → builtin `+` via table → `+([1,2])` → `3`; `(apply * (list 2 3 4))` → `24`; `(apply (lambda (a b) (cons a b)) (list 1 (quote (2 3))))` → args `[1, [2 3]]` → `cons(1,[2,3])` → `(1 2 3)` (the v0.1 cons quirk `a === b.length` does not fire: `1 !== 2`); `(apply square (list 9))` → closure dispatch labeled `square` → `81`; `(apply (lambda () 42) (list))` → zero-param closure, empty args → `42`; `(sort (list 3 1 2) <)` → `(1 2 3)`; the stability line → `((0 z) (1 a) (1 b))` (the two `(1 …)` entries keep input order); `(sort (list) <)` → `()`; `(try (+ 1 2))` → `3`; `(try (error "boom"))` → `"boom"` (user-phase prefix stripped); `(try (parse-int "1.5"))` → `"builtin: parse-int: invalid integer: 1.5"` (full composed message); `(try (bogus 1))` → `"eval: unbound symbol: bogus"`; `(guarded 5)` → `(str 5)` → `"5"`; `(guarded -1)` → `(error "negative")` raised inside the function body → caught → `"negative"`.
+
+### v0.5.7 v0.1–v0.4 compatibility matrix
+
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js`: `evaluate`'s tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `for`/`while`/`MAX_WHILE_ITERATIONS` and the fifteen existing special-form cases are byte-identical; the two new `SPECIAL_FORMS` names are not used as ordinary symbols by any existing test source (verified: no existing test contains `apply` or `try` in Sxpr position — the `apply` export is imported module-internally, never via the barrel) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02/v03/v04 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js`: the 37 existing entries are reproduced **verbatim** inside the hoisted `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `builtin`-phase strings; `parse-int`'s `-0` → `0` normalization); `sort` and `error` are appended → all pass unchanged. The `apply` export's new optional `label` parameter defaults to `'closure'`, so `map`/`filter`/`fold`'s pinned `eval: closure expects 2 argument(s), got 1` is byte-identical.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: `BUILTIN_TABLE` is consumed module-internally by `eval.js` (the §v0.2.7 `apply` precedent), so the barrel's export list is untouched; the new tests import only names the barrel already exports. **TDZ rule:** `eval.js` must read `BUILTIN_TABLE` only inside function bodies — in the `index.js` import order, `builtins.js`'s dependency `eval.js` runs its body before `builtins.js`'s `const BUILTIN_TABLE` initializer completes (the §v0.2.7 cycle), so a module-top-level read in `eval.js` would throw `ReferenceError`. `evaluate` and `apply` must stay `function` declarations.
+
+---
+
+## v0.6 — eval, assoc, string comparisons
+
+**Scope.** v0.6 adds exactly three features — the `eval` special form, the `assoc` builtin, and the five string-comparison builtins (`string=?`, `string<?`, `string>?`, `string<=?`, `string>=?`) — and nothing else. §1–§7, §v0.2, §v0.3, §v0.4 and §v0.5 remain in force verbatim; this section extends §3.9 (special forms: seventeen → eighteen — `eval` joins `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`/`quasiquote`/`unquote`/`for`/`while`/`apply`/`try`) and §3.10 (builtin table: 39 → 45 entries — `assoc` plus the five string comparisons). No new error phase — every v0.6 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'` union (the §v0.2.8/§v0.3.4/§v0.5.4 widening precedent is not needed; `errors.js` already interpolates any phase string). No new guard constant — `eval`'s inner evaluation is depth-guarded through the existing `evalOperand`/`MAX_DEPTH` machinery (§3.7).
+
+**Files touched by v0.6** (every other path in the tree stays byte-identical to v0.5):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — `eval` special form (§v0.6.1): `SPECIAL_FORMS` 17 → 18, new `case 'eval'`, imports gain `tokenize` from `./lexer.js` and `parseAll` from `./parser.js`; ALL v0.1–v0.5 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply` export + `apply`/`try` special forms, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `for`/`while`/`MAX_WHILE_ITERATIONS`) byte-identical |
+| `src/builtins.js` | modify — `assoc` + the five string comparisons appended to `BUILTIN_TABLE` (39 → 45 entries); the 39 existing entries byte-identical incl. v0.1's pinned quirks; module helpers gain `deepEqual` and the `strCompare` factory; the `./ast.js` import gains `Sym` (`import { format, Closure, Sym } from './ast.js'`); `installGlobals(opts)` signature and sink behavior unchanged |
+| `test/evalfn.test.js` | create — eval over string (single form, multi-form last-value), eval over quoted datum, eval over number, empty-program error, inner error propagation (unbound symbol), eval seeing env bindings defined before it, form-arity errors |
+| `test/assoc.test.js` | create — hit by number key, hit by string key, hit by list key (deep equal), miss → `#f`, non-list elements skipped, non-list alist error, arity error |
+| `test/strings.test.js` | create — table-driven `string=?`/`string<?`/`string>?`/`string<=?`/`string>=?` incl. case sensitivity (`"Z"` vs `"a"`), empty strings, arity errors, non-string argument errors |
+| `examples/v06.sxpr` | create — exercises every v0.6 feature; header comment pins exact expected stdout (§v0.6.5) |
+| `src/ast.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.5 test and example | **unchanged** — `eval` needs no new AST class and no lexer/parser change (the string operand is re-fed through the existing `tokenize`/`parseAll` exports); the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `Sym`, `format`) |
+
+**Import-cycle note.** `src/eval.js` gains `import { tokenize } from './lexer.js'` and `import { parseAll } from './parser.js'`. Neither module imports `eval.js` (`lexer.js` imports only `errors.js`; `parser.js` imports `errors.js` + `ast.js`), so this adds no cycle — the only cycle in the graph stays the hoisted-function `eval.js` ↔ `builtins.js` pair (§v0.2.7), whose TDZ rule is unchanged: `evaluate` and `apply` stay `function` declarations and `BUILTIN_TABLE` is read only inside function bodies.
+
+### v0.6.1 `eval` — special form (src/eval.js)
+
+`SPECIAL_FORMS` gains `'eval'` (the full eighteen — the §v0.5 seventeen plus `eval`). `(eval operand)` — **exactly one** operand, mirroring `try`'s single-operand shape: `expr.length !== 2` → `SxprError('eval', 'eval expects 1 argument, got ' + (expr.length - 1))` — `(eval)` → `got 0`, `(eval 1 2)` → `got 2`. The form **returns directly** (not TCO-looped), like `quote`/`macro`/`apply`/`try`/`for`/`while`. A bare `eval` symbol outside call position still evaluates through `env` (`eval: unbound symbol: eval` — the JS export is named `evaluate`, finalization note 1; no JS binding named `eval` is created, and the string `'eval'` inside the `SPECIAL_FORMS` array is not a binding).
+
+**Semantics — the operand is evaluated FIRST** (via the depth-guarded `evalOperand`), then the result is dispatched on its type:
+
+```js
+case 'eval': {
+  if (expr.length !== 2) {
+    throw new SxprError('eval', `eval expects 1 argument, got ${expr.length - 1}`);
+  }
+  const value = evalOperand(expr[1], frame);
+  if (typeof value === 'string') {
+    const forms = parseAll(tokenize(value));   // lex/parse errors propagate with their own phase
+    if (forms.length === 0) {
+      throw new SxprError('eval', 'eval: empty program');
+    }
+    let result = false;
+    for (const form of forms) {
+      result = evalOperand(form, frame);       // every form runs in the CURRENT frame, in order
+    }
+    return result;                             // the LAST form's value is the result of eval
+  }
+  return evalOperand(value, frame);            // number | boolean | Sym | array datum → re-evaluated
+}
+```
+
+- **String result** → the string is re-fed through the existing `tokenize` + `parseAll` exports and **every** parsed form is evaluated in the **current environment** in order; the **last** form's value is the result of `eval`. A string that yields **zero forms** (`""`, `"   "`, `"; just a comment"`) → `SxprError('eval', 'eval: empty program')` — composed `eval: eval: empty program`.
+- **Non-string result** (`number`, `boolean`, `Sym`, or list datum) → the value is **re-evaluated as a datum** in the current environment: `(eval 5)` → `5`; `(eval '(+ 1 2))` → the operand evaluates to the datum `[Sym('+'), 1, 2]` → re-evaluated → `3`; `(eval (quote (1 2)))` → datum `[1, 2]` → application path → `eval: not a function: 1`.
+- **Error propagation:** errors raised by the inner evaluation — or by the inner `tokenize`/`parseAll` — propagate with their **original phase and message**: `(eval "(bogus 1)")` → `eval: unbound symbol: bogus`; `(eval "(1 2")` → `parse: unbalanced parentheses (line 1, col 1)`; `(eval "\"abc")` (unterminated inner string) → `lex: unterminated string (line 1, col 1)`. `eval` catches nothing itself (that is `try`'s job — `(try (eval "(bogus 1)"))` → `"eval: unbound symbol: bogus"`).
+- **Depth:** every inner evaluation is a normal recursive `evaluate()` call through `evalOperand`, so `MAX_DEPTH` applies to it (a string whose forms recurse forever trips `eval: maximum recursion depth exceeded` exactly like a direct call).
+- **Env visibility:** the parsed forms run in `frame`, so they see every binding defined before the `eval` call — `(define zz 7)` + `(eval "zz")` → `7`; inside a closure, `(define (f y) (eval (str y)))` + `(f 3)` → operand `(str y)` → `"3"` → parsed form `3` → `3`.
+
+### v0.6.2 `assoc` — builtin (src/builtins.js)
+
+`(assoc key alist)` — exactly 2 args else `builtin: assoc expects 2 arguments, got <n>` (the v0.2 `listArity` wording; phase `'builtin'`). **Name-collision check:** `assoc` collides with none of the 39 existing names.
+
+- `alist` must be an `Array`, else `builtin: assoc expects a list, got <format(v)>` (the v0.2 `checkListArg(name, '', v)` / v0.5 `sort` shape — `5` → `got 5`, `true` → `got #t`, `"ab"` → `got ab`).
+- **Deep-equality helper** (module-level in `builtins.js`; the `./ast.js` import gains `Sym`):
+
+```js
+function deepEqual(a, b) {
+  if (a === b) return true;                                  // numbers, strings, booleans (===-strict)
+  if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  return false;
+}
+```
+
+- **Scan:** elements are scanned in order; **non-list elements are SKIPPED** (numbers, strings, booleans, Closures and Macros never match); the **first list element whose CAR is deep-equal to `key` is RETURNED — the whole element** (e.g. `(assoc 2 (list (list 1 'a) (list 2 'b)))` → the element `[2, Sym('b')]`, which `format`s as `(2 b)`). An empty-list element `[]` has no CAR (`el[0]` is `undefined`, never deep-equal to a Value) and so never matches. No match → `false` (`#f`).
+
+```js
+assoc: (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `assoc expects 2 arguments, got ${args.length}`);
+  const [key, alist] = args;
+  if (!Array.isArray(alist)) throw new SxprError('builtin', `assoc expects a list, got ${format(alist)}`);
+  for (const el of alist) {
+    if (!Array.isArray(el)) continue;                        // non-list elements are skipped
+    if (deepEqual(key, el[0])) return el;                    // the whole element is returned
+  }
+  return false;
+},
+```
+
+- **Pinned:** `(assoc 2 (list (list 1 'a) (list 2 'b)))` → `(2 b)`; `(assoc "b" (list (list "x" 1) (list "y" 2)))` → `(y 2)`; `(assoc (quote (1 2)) (list (list (quote (1 2)) "v")))` → `((1 2) v)` (list key — element-wise deep compare); `(assoc 9 (list (list 1 "a")))` → `#f`; `(assoc 1 (list 5 (list 1 "a")))` → `(1 a)` (the number element `5` is skipped); `(assoc k (list (list k 1)))` after `(define k 5)` → key `5` vs element `[5, 1]`'s car `5` → `(5 1)`.
+
+### v0.6.3 String comparisons — five builtins (src/builtins.js)
+
+`string=?`, `string<?`, `string>?`, `string<=?`, `string>=?` — appended to the same `BUILTIN_TABLE` (39 → 45 with `assoc`; the 39 existing entries byte-identical). **Name-collision check:** none of the five collides with the 39 existing names (`=`/`<`/`>`/`<=`/`>=` are the numeric comparators; the `string`-prefixed names are distinct). All errors phase `'builtin'`. Each takes **exactly two strings**; JS comparison semantics (UTF-16 code-unit order, case-sensitive — `"Z"` sorts before `"a"`). One shared factory (module-level), then five one-line entries:
+
+```js
+function strCompare(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [a, b] = args;
+    if (typeof a !== 'string' || typeof b !== 'string') {
+      throw new SxprError('builtin', `${name} expects two strings, got ${format(typeof a === 'string' ? b : a)}`);
+    }
+    return fn(a, b);
+  };
+}
+
+'string=?':  strCompare('string=?',  (a, b) => a === b),
+'string<?':  strCompare('string<?',  (a, b) => a < b),
+'string>?':  strCompare('string>?',  (a, b) => a > b),
+'string<=?': strCompare('string<=?', (a, b) => a <= b),
+'string>=?': strCompare('string>=?', (a, b) => a >= b),
+```
+
+- The non-string error formats the **first offending argument** (`(string=? 5 "a")` → `got 5`; `(string=? "a" 5)` → `got 5`; `(string=? 5 6)` → `got 5`). The offending value is by definition not a string, so `format(v)` and `renderArg(v)` coincide — `format` is used (the v0.1/v0.2 renderer).
+- Returns a JS `boolean` (`format` → `#t`/`#f`).
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `string=?` | exactly 2 | `a === b` | `builtin: string=? expects 2 arguments, got <n>`; `builtin: string=? expects two strings, got <format(v)>` |
+| `string<?` | exactly 2 | `a < b` | `builtin: string<? expects 2 arguments, got <n>`; `builtin: string<? expects two strings, got <format(v)>` |
+| `string>?` | exactly 2 | `a > b` | `builtin: string>? expects 2 arguments, got <n>`; `builtin: string>? expects two strings, got <format(v)>` |
+| `string<=?` | exactly 2 | `a <= b` | `builtin: string<=? expects 2 arguments, got <n>`; `builtin: string<=? expects two strings, got <format(v)>` |
+| `string>=?` | exactly 2 | `a >= b` | `builtin: string>=? expects 2 arguments, got <n>`; `builtin: string>=? expects two strings, got <format(v)>` |
+
+### v0.6.4 Exact-errors table (every v0.6 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| eval | `(eval)` | `eval: eval expects 1 argument, got 0` |
+| eval | `(eval 1 2)` | `eval: eval expects 1 argument, got 2` |
+| eval | `(eval "")` | `eval: eval: empty program` |
+| eval | `(eval "   ")` | `eval: eval: empty program` |
+| eval | `(eval "; only a comment")` | `eval: eval: empty program` |
+| eval | `(eval "(bogus 1)")` — inner error propagates | `eval: unbound symbol: bogus` |
+| eval | `(eval "(1 2")` — inner parse error propagates | `parse: unbalanced parentheses (line 1, col 1)` |
+| eval | `(eval "\"abc")` — inner lex error propagates | `lex: unterminated string (line 1, col 1)` |
+| eval | `(eval (quote (1 2)))` — datum re-evaluated | `eval: not a function: 1` |
+| builtin | `(assoc)` | `builtin: assoc expects 2 arguments, got 0` |
+| builtin | `(assoc 1)` | `builtin: assoc expects 2 arguments, got 1` |
+| builtin | `(assoc 1 (list) 2)` | `builtin: assoc expects 2 arguments, got 3` |
+| builtin | `(assoc 1 5)` | `builtin: assoc expects a list, got 5` |
+| builtin | `(assoc 1 "ab")` | `builtin: assoc expects a list, got ab` |
+| builtin | `(assoc 1 true)` | `builtin: assoc expects a list, got #t` |
+| builtin | `(string=?)` | `builtin: string=? expects 2 arguments, got 0` |
+| builtin | `(string=? "a")` | `builtin: string=? expects 2 arguments, got 1` |
+| builtin | `(string=? "a" "b" "c")` | `builtin: string=? expects 2 arguments, got 3` |
+| builtin | `(string=? 5 "a")` | `builtin: string=? expects two strings, got 5` |
+| builtin | `(string=? "a" 5)` | `builtin: string=? expects two strings, got 5` |
+| builtin | `(string<?)` | `builtin: string<? expects 2 arguments, got 0` |
+| builtin | `(string<? "a")` | `builtin: string<? expects 2 arguments, got 1` |
+| builtin | `(string<? "a" "b" "c")` | `builtin: string<? expects 2 arguments, got 3` |
+| builtin | `(string<? "a" #t)` | `builtin: string<? expects two strings, got #t` |
+| builtin | `(string<? 5 "a")` | `builtin: string<? expects two strings, got 5` |
+| builtin | `(string>?)` | `builtin: string>? expects 2 arguments, got 0` |
+| builtin | `(string>? "a")` | `builtin: string>? expects 2 arguments, got 1` |
+| builtin | `(string>? "a" "b" "c")` | `builtin: string>? expects 2 arguments, got 3` |
+| builtin | `(string>? (quote (1)) "a")` | `builtin: string>? expects two strings, got (1)` |
+| builtin | `(string>? "a" 5)` | `builtin: string>? expects two strings, got 5` |
+| builtin | `(string<=?)` | `builtin: string<=? expects 2 arguments, got 0` |
+| builtin | `(string<=? "a")` | `builtin: string<=? expects 2 arguments, got 1` |
+| builtin | `(string<=? "a" "b" "c")` | `builtin: string<=? expects 2 arguments, got 3` |
+| builtin | `(string<=? 5 6)` | `builtin: string<=? expects two strings, got 5` |
+| builtin | `(string<=? "a" true)` | `builtin: string<=? expects two strings, got #t` |
+| builtin | `(string>=?)` | `builtin: string>=? expects 2 arguments, got 0` |
+| builtin | `(string>=? "a")` | `builtin: string>=? expects 2 arguments, got 1` |
+| builtin | `(string>=? "a" "b" "c")` | `builtin: string>=? expects 2 arguments, got 3` |
+| builtin | `(string>=? true "a")` | `builtin: string>=? expects two strings, got #t` |
+| builtin | `(string>=? "a" (quote (1)))` | `builtin: string>=? expects two strings, got (1)` |
+
+### v0.6.5 `examples/v06.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing (the two `(define …)` forms are silent; there are no `macro` forms, so no echo lines). File content (pinned):
+
+```
+; v06.sxpr — v0.6 feature tour (SPEC.md §v0.6)
+; Run: node bin/sxpr.js examples/v06.sxpr
+; Pinned expected stdout — exactly the 13 lines after this comment block:
+; 3
+; 12
+; 42
+; 7
+; 5
+; (2 b)
+; #f
+; (y 2)
+; #t
+; #t
+; #t
+; #t
+; #f
+
+; --- eval -------------------------------------------------------------------
+(define zz 7)
+(display (eval "(+ 1 2)"))
+(display (eval "(+ 1 2) (* 3 4)"))
+(display (eval (quote (* 6 7))))
+(display (eval "zz"))
+(display (eval 5))
+
+; --- assoc --------------------------------------------------------------------
+(define nums (list (list 1 "a") (list 2 "b")))
+(display (assoc 2 nums))
+(display (assoc 9 nums))
+(display (assoc "y" (list (list "x" 1) (list "y" 2))))
+
+; --- string comparisons ---------------------------------------------------------
+(display (string=? "abc" "abc"))
+(display (string<? "Z" "a"))
+(display (string>? "a" "Z"))
+(display (string<=? "" "a"))
+(display (string>=? "a" "ab"))
+```
+
+`node bin/sxpr.js examples/v06.sxpr` must print exactly the 13 lines pinned above. Derivation notes: `(eval "(+ 1 2)")` → one parsed form → `3`; `(eval "(+ 1 2) (* 3 4)")` → two parsed forms → **last** value `12`; `(eval (quote (* 6 7)))` → datum `[Sym('*'), 6, 7]` re-evaluated → `42`; `(eval "zz")` → parses to the form `zz` → current-env lookup → `7` (proves bindings defined before the call are visible); `(eval 5)` → non-string → re-evaluated → `5`; `(assoc 2 nums)` → element `[2, "b"]` → `(2 b)`; `(assoc 9 nums)` → `#f`; `(assoc "y" (list (list "x" 1) (list "y" 2)))` → element `["y", 2]` → `(y 2)`; `(string=? "abc" "abc")` → `#t`; `(string<? "Z" "a")` → `#t` (JS code-unit order — `"Z"` sorts before `"a"`); `(string>? "a" "Z")` → `#t`; `(string<=? "" "a")` → `#t`; `(string>=? "a" "ab")` → `#f` (`"a" < "ab"`).
+
+### v0.6.6 v0.1–v0.5 compatibility matrix
+
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/error.test.js`: `evaluate`'s tail loop and the seventeen existing special-form cases are byte-identical; the only changes are one `SPECIAL_FORMS` entry, one new `case`, and two new imports (`./lexer.js`, `./parser.js` — no cycle, §v0.6 preamble). No existing test source uses `eval` as a bare Sxpr symbol (the JS export is `evaluate`; tests import `evaluate` from the barrel) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02/v03/v04/v05 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js`: the 39 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12, v0.3's 7 with `renderArg`, v0.4's `parse-int` `-0` → `0` normalization, v0.5's `sort`/`error` with `builtin`-phase strings); `assoc` and the five string comparisons are appended → all pass unchanged.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `Sym`, `format`); `BUILTIN_TABLE` stays module-internal (the §v0.2.7/§v0.5.7 precedent).
+
+---
+
+## v0.7 — import, case, gensym
+
+**Scope.** v0.7 adds exactly three features — the `import` special form, the `case` special form, and the `gensym` builtin — and nothing else. §1–§7 and §v0.2–§v0.6 remain in force verbatim; this section extends §3.9 (special forms: eighteen → twenty — `import` and `case` join `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`/`quasiquote`/`unquote`/`for`/`while`/`apply`/`try`/`eval`) and §3.10 (builtin table: 45 → 46 entries — `gensym`). No new error phase — every v0.7 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'` union (the §v0.2.8/§v0.3.4/§v0.5.4 widening precedent is not needed; `errors.js` already interpolates any phase string). No new guard constant — `import`'s module forms are evaluated through the existing `evalOperand`/`MAX_DEPTH` machinery (§3.7), and `case` adds no loop.
+
+**Files touched by v0.7** (every other path in the tree stays byte-identical to v0.6):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — `import` and `case` special forms (§v0.7.1, §v0.7.2): `SPECIAL_FORMS` 18 → 20, new `case 'import'` and `case 'case'` blocks, module-level `activeImports` stack, imports gain `readFileSync` from `node:fs` and `deepEqual` from `./builtins.js`; ALL v0.1–v0.6 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply` export + `apply`/`try`/`eval` special forms, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `for`/`while`/`MAX_WHILE_ITERATIONS`) byte-identical |
+| `src/builtins.js` | modify — `gensym` appended to `BUILTIN_TABLE` (45 → 46 entries); the 45 existing entries byte-identical incl. v0.1's pinned quirks; `deepEqual` gains the `export` keyword (body byte-identical) so `eval.js` can reuse it for `case`; module gains `let gensymCounter = 0`; `installGlobals(opts)` signature and sink behavior unchanged |
+| `test/import.test.js` | create — temp module import + call (value is the path string), missing-file error, non-string error, direct self-import circular error, two-level import (a imports b, both functions visible), re-import re-evaluates |
+| `test/case.test.js` | create — number/string/list-label hits, multi-label clause, else fallback, no-match → `#f`, else-not-last error, non-list clause error, zero-clause error, body last-value semantics |
+| `test/gensym.test.js` | create — uniqueness across calls, prefix form, shared counter across prefixes, arity error, non-string prefix error, format renders the name |
+| `examples/v07-lib.sxpr` | create — library module: `(define (double x) (* 2 x))` + `(define (square x) (* x x))` (§v0.7.5) |
+| `examples/v07.sxpr` | create — exercises every v0.7 feature; header comment pins exact expected stdout (§v0.7.5) |
+| `src/ast.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.6 test and example | **unchanged** — `import`/`case` need no new AST class and no lexer/parser change (the string operand is read via `node:fs` and re-fed through the existing `tokenize`/`parseAll` exports, the §v0.6.1 mechanism); `gensym` returns an existing `Sym` instance; the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `deepEqual` is consumed module-internally by `eval.js` (the §v0.2.7 `apply` / §v0.5.7 `BUILTIN_TABLE` precedent), so the barrel's export list is untouched |
+
+**Import-cycle note.** `src/eval.js` gains `import { readFileSync } from 'node:fs'` and widens its existing `./builtins.js` import from `{ installGlobals, BUILTIN_TABLE }` to `{ installGlobals, BUILTIN_TABLE, deepEqual }`. `node:fs` adds no cycle; the only cycle in the graph stays the hoisted-function `eval.js` ↔ `builtins.js` pair (§v0.2.7), and `deepEqual` is a hoisted `function` declaration, so the TDZ rule is unchanged: `evaluate` and `apply` stay `function` declarations and `BUILTIN_TABLE`/`deepEqual` are read only inside function bodies.
+
+### v0.7.1 `import` — special form (src/eval.js)
+
+`SPECIAL_FORMS` gains `'import'` (the full twenty — the §v0.6 eighteen plus `import` and `case`). `(import path)` — **exactly one** operand, mirroring `eval`/`try`'s single-operand shape: `expr.length !== 2` → `SxprError('eval', 'import expects 1 argument, got ' + (expr.length - 1))` — `(import)` → `got 0`, `(import "a" "b")` → `got 2`. The form **returns directly** (not TCO-looped), like `quote`/`macro`/`apply`/`try`/`eval`/`for`/`while`. A bare `import` symbol outside call position still evaluates through `env` (`eval: unbound symbol: import`).
+
+**Semantics — the operand is evaluated FIRST** (via the depth-guarded `evalOperand`), then:
+
+```js
+case 'import': {
+  if (expr.length !== 2) {
+    throw new SxprError('eval', `import expects 1 argument, got ${expr.length - 1}`);
+  }
+  const value = evalOperand(expr[1], frame);
+  if (typeof value !== 'string') {
+    throw new SxprError('eval', `import: expects a string path, got ${format(value)}`);
+  }
+  if (activeImports.includes(value)) {
+    throw new SxprError('eval', `import: circular import: ${value}`);
+  }
+  activeImports.push(value);
+  try {
+    let source;
+    try {
+      source = readFileSync(value, 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') throw new SxprError('eval', `import: no such file: ${value}`);
+      throw new SxprError('eval', `import: ${err.message}`);
+    }
+    for (const form of parseAll(tokenize(source))) {
+      evalOperand(form, frame); // every module form runs in the CURRENT frame, in order
+    }
+  } finally {
+    activeImports.pop();
+  }
+  return value; // the import form's own value is the path string
+}
+```
+
+- **Path resolution:** the path string is passed straight to `readFileSync` — relative paths resolve against `process.cwd()` exactly like `read-file` (§v0.3.2); absolute paths (e.g. `join(tmpdir(), …)`) are equally valid. The `<path>` in the error messages is the raw path string (for a string, `format` is the raw content — no quotes).
+- **Module evaluation:** the file is tokenized + parsed via the existing `tokenize`/`parseAll` exports; **every** parsed form is evaluated in the **current environment** (`frame`) in order, so `(define …)` forms made by the module become visible for the rest of the program (the same mechanism as `eval`'s string branch, §v0.6.1). The module forms' values are discarded; the import form's own value is the path string. Lex/parse errors inside the module propagate with their **original phase** (`lex: …` / `parse: …`). A module with **zero forms** is legal (defines nothing; the import still returns the path).
+- **Circular detection:** `const activeImports = []` (module-level in `eval.js`) is the **active-import stack** of path strings. The check is exact string equality against the stack (the path as written, not realpath'd or normalized). The push happens before the module is read/evaluated and the pop happens in `finally`, so a module whose body re-imports its own path — directly (`(import "<own path>")`) or transitively (a imports b, b imports a) — throws `eval: import: circular import: <path>` at the inner import; the error propagates out of the outer import (whose `finally` pops its own entry).
+- **No memoization:** re-importing an already-completed file simply re-evaluates it (its defines re-run, overwriting the bindings in `frame`); only the active stack gates circularity.
+
+### v0.7.2 `case` — special form (src/eval.js)
+
+`SPECIAL_FORMS` gains `'case'` (see §v0.7.1 list). `(case key clause…)` — the form **returns directly** (not TCO-looped): the key and every body form are evaluated through `evalOperand`; the matched clause's last body value is returned.
+
+```js
+case 'case': {
+  if (expr.length < 2) {
+    throw new SxprError('eval', 'case requires at least 1 clause');
+  }
+  const key = evalOperand(expr[1], frame);
+  const clauses = expr.slice(2);
+  for (let i = 0; i < clauses.length; i++) {            // upfront validation, mirrors cond §v0.2.4
+    const c = clauses[i];
+    if (!(Array.isArray(c) && c.length > 0)) {
+      throw new SxprError('eval', `case clause must be a list, got ${format(c)}`);
+    }
+    if (c[0] instanceof Sym && c[0].name === 'else' && i !== clauses.length - 1) {
+      throw new SxprError('eval', 'case: else clause must be last');
+    }
+  }
+  let matched = null;
+  for (const c of clauses) {
+    const isElse = c[0] instanceof Sym && c[0].name === 'else';
+    if (isElse || clauseLabels(c).some((label) => deepEqual(key, label))) {
+      matched = c;
+      break;
+    }
+  }
+  if (matched === null) return false;                   // no match and no else → #f
+  if (matched.length === 1) return false;               // matched clause with empty body → #f
+  let result = false;
+  for (let i = 1; i < matched.length; i++) {
+    result = evalOperand(matched[i], frame);            // body forms run in order
+  }
+  return result;                                        // LAST body value is the case result
+}
+
+// label-set helper (module-level in eval.js): the clause's first element is
+// data, never evaluated. A list label contributes BOTH the list itself AND
+// each of its elements — this is what makes `((1 2) body)` match key
+// `(quote (1 2))` (whole-list deepEqual) and key `1` (element deepEqual, the
+// multi-label form).
+function clauseLabels(c) {
+  return Array.isArray(c[0]) ? [c[0], ...c[0]] : [c[0]];
+}
+```
+
+- **Key:** evaluated once via `evalOperand` (errors propagate — `(case (bogus 1) ((5) 1))` → `eval: unbound symbol: bogus`).
+- **Clauses:** each clause must be a non-empty list (`(label body…)` or `(else body…)`); a non-list clause → `eval: case clause must be a list, got <format(c)>`. `else` (the bare `Sym` named `else`) is legal **only** as the final clause — an `else` in any other position → `eval: case: else clause must be last` (validated upfront, clause by clause, in `cond`'s §v0.2.4 order: list-ness first, then else-position, per clause).
+- **Labels are data, NOT evaluated.** A non-else clause's **label set** is: the clause's first element `c[0]` itself, plus — when `c[0]` is itself a list — every element of `c[0]`. The clause matches when **any** label in its set is `deepEqual` to the key, using the **exact v0.6 `assoc` deep-equality semantics** (`===` for numbers/strings/booleans, same-name for `Sym` instances, element-wise for arrays) — the helper is `builtins.js`'s `deepEqual`, now exported and imported by `eval.js` (§v0.7.3).
+- **Matching order:** clauses are checked in source order; the **first** matching label clause wins. An `(else …)` clause matches only when no label clause matched — guaranteed structurally, since `else` can only be last. No match and no else → `false` (`#f`).
+- **Body:** the matched clause's body is `matched.slice(1)`; every body form is evaluated in order in `frame` and the **last** body value is the case result (earlier forms run for effect — `(case 5 ((5 (set! a 1) (set! a 2))))` → `2`); an empty body (`(5)` / `(else)`) → `false`.
+
+### v0.7.3 `gensym` — builtin (src/builtins.js)
+
+`(gensym)` / `(gensym prefix)` — appended to `BUILTIN_TABLE` (45 → 46 entries; the 45 existing entries byte-identical). **Name-collision check:** `gensym` collides with none of the 45 existing names. Phase `'builtin'`.
+
+```js
+let gensymCounter = 0;   // module-level, declared before BUILTIN_TABLE
+
+gensym: (args) => {
+  if (args.length > 1) throw new SxprError('builtin', `gensym expects at most 1 argument, got ${args.length}`);
+  const prefix = args.length === 1 ? args[0] : 'g';
+  if (typeof prefix !== 'string') throw new SxprError('builtin', `gensym expects a string prefix, got ${format(prefix)}`);
+  gensymCounter++;
+  return new Sym(`${prefix}${gensymCounter}`);
+},
+```
+
+- **Arity:** zero or one argument; two or more → `builtin: gensym expects at most 1 argument, got <n>`. The arity check runs **before** the type check, so `(gensym 5 6)` reports the arity error. `(gensym)` is legal.
+- **Prefix:** defaults to `'g'`; an explicit argument must be a `string` (`""` legal → name `"1"`), else `builtin: gensym expects a string prefix, got <format(v)>` (the v0.2 `checkString` renderer — `5` → `got 5`, `true` → `got #t`, `(1)` → `got (1)`).
+- **Counter:** a single module-level `let gensymCounter = 0` in `builtins.js`, **shared across ALL calls regardless of prefix** — `(gensym)` → `g1`, `(gensym "x")` → `x2`, `(gensym)` → `g3`. The counter increments only on success (error calls consume no number), so two gensym results are **never** equal (`Sym` equality in this codebase is identity via `===` / name comparison via `deepEqual` — distinct names ⇒ distinct values).
+- **Value:** a fresh `Sym` instance (`new Sym(name)`); `format` renders the bare name (`g7`), so `(display (gensym))` prints e.g. `g7`.
+- **`deepEqual` export:** `function deepEqual(a, b)` in `builtins.js` gains the `export` keyword — body byte-identical — so `eval.js` imports it for `case` (§v0.7.2). `assoc` keeps calling the same function; `test/assoc.test.js` passes unchanged.
+
+### v0.7.4 Exact-errors table (every v0.7 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| eval | `(import)` | `eval: import expects 1 argument, got 0` |
+| eval | `(import "a" "b")` | `eval: import expects 1 argument, got 2` |
+| eval | `(import 5)` | `eval: import: expects a string path, got 5` |
+| eval | `(import true)` | `eval: import: expects a string path, got #t` |
+| eval | `(import (quote (1)))` | `eval: import: expects a string path, got (1)` |
+| eval | `(import "no-such-file.sxpr")` (no such file) | `eval: import: no such file: no-such-file.sxpr` |
+| eval | other fs error (e.g. a directory path) | `eval: import: <err.message>` |
+| eval | module whose body re-imports its own path (direct self-import) | `eval: import: circular import: <path>` |
+| eval | a imports b, b imports a (transitive) | `eval: import: circular import: <b-path>` (inner) propagating out of the `(import <a-path>)` form |
+| lex | module body fails to lex | `lex: …` propagates with its own phase (e.g. `lex: unterminated string (line 1, col 1)`) |
+| parse | module body fails to parse | `parse: …` propagates with its own phase (e.g. `parse: unbalanced parentheses (line 1, col 1)`) |
+| eval | `(case)` | `eval: case requires at least 1 clause` |
+| eval | `(case 5)` | `eval: case requires at least 1 clause` |
+| eval | `(case 5 5)` | `eval: case clause must be a list, got 5` |
+| eval | `(case 5 "x")` | `eval: case clause must be a list, got x` |
+| eval | `(case 5 (else 1) (6 2))` | `eval: case: else clause must be last` |
+| eval | `(case (bogus 1) ((5) 1))` — key operand error propagates | `eval: unbound symbol: bogus` |
+| builtin | `(gensym "a" "b")` | `builtin: gensym expects at most 1 argument, got 2` |
+| builtin | `(gensym "a" "b" "c")` | `builtin: gensym expects at most 1 argument, got 3` |
+| builtin | `(gensym 5)` | `builtin: gensym expects a string prefix, got 5` |
+| builtin | `(gensym true)` | `builtin: gensym expects a string prefix, got #t` |
+| builtin | `(gensym (quote (1)))` | `builtin: gensym expects a string prefix, got (1)` |
+
+(`(gensym)` and `(import "<existing file>")` are not error cases; `(case 5)` has zero clauses → the zero-clause error.)
+
+### v0.7.5 `examples/v07-lib.sxpr` + `examples/v07.sxpr` — pinned stdout
+
+`examples/v07-lib.sxpr` is a pure-definition library (no `display` forms, so importing it prints nothing). File content (pinned):
+
+```
+; v07-lib.sxpr — library module imported by examples/v07.sxpr (SPEC.md §v0.7.5)
+(define (double x) (* 2 x))
+(define (square x) (* x x))
+```
+
+`examples/v07.sxpr` imports the lib via the **relative path** `examples/v07-lib.sxpr` (resolved against the process cwd, which is the project root when run as `node bin/sxpr.js examples/v07.sxpr`) and exercises every v0.7 feature. Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing (the `(import …)` form is wrapped too — its value, the path string, is printed by `display`, not echoed). File content (pinned):
+
+```
+; v07.sxpr — v0.7 feature tour (SPEC.md §v0.7)
+; Run: node bin/sxpr.js examples/v07.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block:
+; examples/v07-lib.sxpr
+; 42
+; 81
+; answer
+; b
+; #f
+; fallback
+; g1
+; x2
+
+; --- import -------------------------------------------------------------------
+(display (import "examples/v07-lib.sxpr"))
+(display (double 21))
+(display (square 9))
+
+; --- case -----------------------------------------------------------------------
+(display (case 42 ((1 "one") (42 "answer") (else "other"))))
+(display (case "hi" (("yo" "a") ("hi" "b") (else "c"))))
+(display (case 99 ((1 "one") (2 "two"))))
+(display (case 7 ((5 "five") (else "fallback"))))
+
+; --- gensym -----------------------------------------------------------------------
+(display (gensym))
+(display (gensym "x"))
+```
+
+`node bin/sxpr.js examples/v07.sxpr` must print exactly the 9 lines pinned above. Derivation notes: `(display (import "examples/v07-lib.sxpr"))` → the import form's value is the path string → `display` prints `examples/v07-lib.sxpr` (the lib's two defines run silently in the global frame); `(double 21)` → `42`; `(square 9)` → `81` (proves module definitions are visible after the import); `(case 42 ((1 "one") (42 "answer") (else "other")))` → label clause `(42 "answer")` matches by number → `answer`; `(case "hi" (("yo" "a") ("hi" "b") (else "c")))` → label `"hi"` matches by string → `b`; `(case 99 ((1 "one") (2 "two")))` → no label matches and no `else` → `#f`; `(case 7 ((5 "five") (else "fallback")))` → no label match, trailing `else` → `fallback`; `(gensym)` → fresh process, counter 1 → `g1`; `(gensym "x")` → shared counter 2 → `x2` (distinct from `g1`).
+
+### v0.7.6 v0.1–v0.6 compatibility matrix
+
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/error.test.js` / `test/evalfn.test.js`: `evaluate`'s tail loop and the eighteen existing special-form cases are byte-identical; the only changes are two `SPECIAL_FORMS` entries, two new `case` blocks, the `activeImports` stack, and two import additions (`node:fs`, `deepEqual`). No existing test source uses `case` or `import` as a bare Sxpr symbol or in call position (the pinned v02–v06 example sources and every test source were checked) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02/v03/v04/v05/v06 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js`: the 45 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons); `gensym` is appended and `deepEqual` gains only the `export` keyword → all pass unchanged.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `deepEqual` stays module-internal to `eval.js` (the §v0.2.7/§v0.5.7 precedent).

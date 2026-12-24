@@ -1,0 +1,74 @@
+; v02.sxpr — v0.2 feature tour (SPEC.md §v0.2)
+; Run: node bin/sxpr.js examples/v02.sxpr
+; Pinned expected stdout — exactly the 26 lines after this comment block:
+; 0
+; 1
+; 1
+; 5
+; 5
+; 3
+; 10
+; big
+; fallback
+; yes
+; #f
+; 5
+; foobar
+;
+; e
+; ell
+; lo
+; MIXED
+; mixed
+; 3
+; b
+; (3 2 1)
+; (1 4 9)
+; (3 4)
+; 10
+; 3
+
+; --- TCO ------------------------------------------------------------------
+(define (down n) (if (= n 0) 0 (down (- n 1))))
+(display (down 20000))
+
+; --- set! -----------------------------------------------------------------
+(define counter 0)
+(display (set! counter (+ counter 1)))
+(display counter)
+(define acc 0)
+(define (add n) (set! acc (+ acc n)))
+(display (add 5))
+(display acc)
+
+; --- let (parallel semantics) ---------------------------------------------
+(define outer 10)
+(display (let ((x 1) (y 2)) (+ x y)))
+(display (let ((outer 20) (y outer)) y))
+
+; --- cond / when / unless ---------------------------------------------------
+(display (cond ((> 3 2) "big") (else "small")))
+(display (cond (#f 1) (else "fallback")))
+(display (when (> 3 2) "yes"))
+(display (unless (> 3 2) "no"))
+
+; --- string stdlib ----------------------------------------------------------
+(display (strlen "hello"))
+(display (str-append "foo" "bar"))
+(display (str-append))
+(display (str-ref "hello" 1))
+(display (str-substr "hello" 1 4))
+(display (str-substr "hello" 3 99))
+(display (str-upcase "MiXeD"))
+(display (str-downcase "MiXeD"))
+
+; --- list stdlib ------------------------------------------------------------
+(display (length (quote (a b c))))
+(display (list-ref (quote (a b c)) 1))
+(display (reverse (quote (1 2 3))))
+(display (map (lambda (x) (* x x)) (quote (1 2 3))))
+(display (filter (lambda (x) (> x 2)) (quote (1 2 3 4))))
+(display (fold + 0 (quote (1 2 3 4))))
+
+; --- begin ------------------------------------------------------------------
+(display (begin 1 2 3))

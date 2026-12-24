@@ -1,0 +1,11 @@
+node_modules/
+*-out.tmp
+
+# dual-agent workflow scratch (handoff briefs, raw Gemma replies)
+.brief*.txt
+.gemma-*
+.handoff*.mjs
+.reply*.txt
+bad-syntax.sxpr
+content.txt
+reasoning.txt

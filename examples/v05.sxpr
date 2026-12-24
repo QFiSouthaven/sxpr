@@ -1,0 +1,39 @@
+; v05.sxpr — v0.5 feature tour (SPEC.md §v0.5)
+; Run: node bin/sxpr.js examples/v05.sxpr
+; Pinned expected stdout — exactly the 14 lines after this comment block:
+; 3
+; 24
+; (1 2 3)
+; 81
+; 42
+; (1 2 3)
+; ((0 z) (1 a) (1 b))
+; ()
+; 3
+; boom
+; builtin: parse-int: invalid integer: 1.5
+; eval: unbound symbol: bogus
+; 5
+; negative
+
+; --- apply -------------------------------------------------------------------
+(display (apply + (list 1 2)))
+(display (apply * (list 2 3 4)))
+(display (apply (lambda (a b) (cons a b)) (list 1 (quote (2 3)))))
+(define (square x) (* x x))
+(display (apply square (list 9)))
+(display (apply (lambda () 42) (list)))
+
+; --- sort ----------------------------------------------------------------------
+(display (sort (list 3 1 2) <))
+(display (sort (list (list 1 "a") (list 1 "b") (list 0 "z")) (lambda (a b) (< (car a) (car b)))))
+(display (sort (list) <))
+
+; --- error / try -----------------------------------------------------------------
+(display (try (+ 1 2)))
+(display (try (error "boom")))
+(display (try (parse-int "1.5")))
+(display (try (bogus 1)))
+(define (guarded x) (try (if (> x 0) (str x) (error "negative"))))
+(display (guarded 5))
+(display (guarded -1))

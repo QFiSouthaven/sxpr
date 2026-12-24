@@ -1,0 +1,27 @@
+; v07.sxpr — v0.7 feature tour (SPEC.md §v0.7)
+; Run: node bin/sxpr.js examples/v07.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block:
+; examples/v07-lib.sxpr
+; 42
+; 81
+; answer
+; b
+; #f
+; fallback
+; g1
+; x2
+
+; --- import -------------------------------------------------------------------
+(display (import "examples/v07-lib.sxpr"))
+(display (double 21))
+(display (square 9))
+
+; --- case -----------------------------------------------------------------------
+(display (case 42 ((1 "one") (42 "answer") (else "other"))))
+(display (case "hi" (("yo" "a") ("hi" "b") (else "c"))))
+(display (case 99 ((1 "one") (2 "two"))))
+(display (case 7 ((5 "five") (else "fallback"))))
+
+; --- gensym -----------------------------------------------------------------------
+(display (gensym))
+(display (gensym "x"))

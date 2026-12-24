@@ -1,0 +1,24 @@
+; numbers.sxpr — variadic/unary arithmetic, comparison, truthiness (SPEC §3.2, §3.4)
+; Exercises: variadic +, fractional division, unary - and /, = and <,
+; the "only #f is falsy" rule, and the CLI echo rule for bare non-define/display forms (§5).
+;
+; expected stdout — note: file mode runs evalProgram to completion before the
+; echo loop (SPEC §5), so the four display lines print first and the four
+; echoed bare-form results follow, regardless of source order:
+; #t
+; #f
+; yes
+; #f
+; 6
+; 2.5
+; -10
+; 0.125
+
+(+ 1 2 3)                      ; 6   — variadic fold, echoed (bare form, not define/display)
+(/ 10 4)                       ; 2.5 — IEEE-754 double via JS Number
+(- 10)                         ; -10 — unary negate
+(/ 8)                          ; 0.125 — reciprocal
+(display (= 3 3))              ; #t  — = is strict equality on numbers
+(display (< 2 1))              ; #f
+(display (if 0 "yes" "no"))    ; yes — 0 is truthy; only #f is falsy (§3.4)
+(display (not 0))              ; #f  — not returns args[0] !== false
