@@ -2479,3 +2479,411 @@ Every value-producing non-`define` form is wrapped in `(display …)` so the §5
 - `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/heap.test.js` / `test/watch.test.js`: the 62 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven); the eleven v0.11 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it). `deepEqual`'s three existing rules are byte-identical and no existing test passes two Vectors to it → `test/assoc.test.js` / `test/case.test.js` unaffected.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `Vector` is consumed by `test/vector.test.js` / `test/equal.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` / §v0.10 `HashMap` precedent); `HANDLERS` is consumed by `src/eval.js` module-internally (the §v0.2.7 `apply` precedent) and by `test/handler.test.js` via `../src/builtins.js` directly.
+
+---
+
+## v0.12 — numeric stdlib, list stdlib, type-of
+
+**Scope.** v0.12 adds exactly three feature groups — a **numeric stdlib extension** (ten builtins `floor` / `ceil` / `round` / `sqrt` / `expt` / `even?` / `odd?` / `zero?` / `positive?` / `negative?` beside the existing `abs` / `max` / `min` / `mod`), a **list stdlib extension** (seven builtins `append` / `take` / `drop` / `range` / `zip` / `member?` / `last` beside the existing `car` / `cdr` / `cons` / `length` / `reverse` / `sort`), and **`type-of`** (one builtin returning a string that names a value's class) — and nothing else. §1–§7 and §v0.2–§v0.11 remain in force verbatim; this section extends §3.10 (builtin table: 73 → 91 entries) and nothing else: no new value class, no new `format` case, no new error phase (every v0.12 error uses the existing `'builtin'` phase — the §v0.2.8 widening precedent is not needed), no new guard constant (every v0.12 builtin is a pure JS operation), and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.11.
+
+**Files touched by v0.12** (every other path in the tree stays byte-identical to v0.11):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — eighteen entries appended to `BUILTIN_TABLE` (73 → 91: `floor`, `ceil`, `round`, `sqrt`, `expt`, `even?`, `odd?`, `zero?`, `positive?`, `negative?`, `append`, `take`, `drop`, `range`, `zip`, `member?`, `last`, `type-of`); the 73 existing entries and every existing module helper (`checkNumber`, `checkArity`, `fold`, `compare`, `listOp`, `carFn`, `cdrFn`, `consFn`, `strArity`, `listArity`, `checkString`, `checkListArg`, `checkFunction`, `renderArg`, `checkNumbers`, `typeName`, `stableMergeSort`, the module-level `write`/`installedEnv` pair and `getWriteSink`/`setWriteSink` exports, `HANDLERS`, `deepEqual`, `strCompare`, `normalizeKey`, the vector check helpers and named consts, the hash named consts, the handler named consts) byte-identical incl. v0.1's pinned quirks; **no import changes** — every class `type-of` needs (`Sym`, `Closure`, `Macro`, `Fiber`, `Watcher`, `HashMap`, `Vector`) is already imported from `./ast.js`, and `deepEqual` (consumed by `member?`) is already exported by this module |
+| `test/numext.test.js` | create — table-driven floor/ceil/round/sqrt/expt/even?/odd?/zero?/positive?/negative? incl. every exact error string (§v0.12.1) |
+| `test/listext.test.js` | create — table-driven append/take/drop/range/zip/member?/last incl. every exact error string (§v0.12.2) |
+| `test/typeof.test.js` | create — all twelve classes via direct construction and via `runSource`; arity error; unknown-value fallback (§v0.12.3) |
+| `examples/v12.sxpr` | create — feature tour; header comment pins the 32-line expected stdout (§v0.12.5) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every v0.1–v0.11 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the eighteen new names are auto-defined with no barrel or bin change (the §v0.11 precedent: `test/builtins.test.js` uses a fixed table and cannot break) |
+
+**Name-collision check.** None of the eighteen names exists in `BUILTIN_TABLE`. The table's 73 keys are `+ - * / = < > <= >= not cons car cdr list null? display str strlen str-append str-ref str-substr str-upcase str-downcase length list-ref reverse map filter fold min max mod abs read-file write-file file-exists? parse-int sort error assoc string=? string<? string>? string<=? string>=? gensym number->string string->symbol set-car! set-cdr! watch-dir watch-events watch-close heap-dump mem-usage hash hash-set! hash-ref hash-has? hash-size hash->list for-each equal? vector vector-ref vector-set! vector-length vector->list list->vector vector? handler-push! handler-pop! handler-count`; `floor`/`ceil`/`round`/`sqrt`/`expt`/`even?`/`odd?`/`zero?`/`positive?`/`negative?`/`append`/`take`/`drop`/`range`/`zip`/`member?`/`last`/`type-of` are all distinct (note `append` ≠ `str-append`, `member?` ≠ `member`, `last` ≠ `list`). No rename is needed.
+
+**Value rendering in v0.12 builtin errors.** Offending values render via `format(v)` — strings raw (`"x"` renders as `x`), the §v0.11 vector/hash precedent, NOT `renderArg` (the §v0.3.1 `render` helper is scoped by its own text to "only the seven new v0.3 builtins"). So `(floor "x")` → `builtin: floor expects a number, got x` and `(append (quote (1)) "x")` → `builtin: append expects lists, got x`.
+
+**Arity template.** Every fixed-arity v0.12 builtin uses the §v0.2 `strArity`/`listArity` builtin-phase template — `` `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` `` with phase `'builtin'` — inlined in the entry (the §v0.11 vector-entry precedent; the v0.1 `checkArity` is phase `'eval'` and stays untouched). Two entries pin their own shapes: `range` uses `range expects 1 to 3 arguments, got <n>` (§v0.12.2), and `append` has no arity error at all (variadic, the `list`/`str-append` precedent).
+
+### v0.12.1 Numeric stdlib extension — ten builtins (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `floor` | exactly 1 | `Math.floor(args[0])` as a number | `builtin: floor expects 1 argument, got <n>`; `builtin: floor expects a number, got <format(v)>` |
+| `ceil` | exactly 1 | `Math.ceil(args[0])` | `builtin: ceil expects 1 argument, got <n>`; `builtin: ceil expects a number, got <format(v)>` |
+| `round` | exactly 1 | `Math.round(args[0])` — JS semantics: half rounds toward +∞, so `(round -3.5)` → `-3` | `builtin: round expects 1 argument, got <n>`; `builtin: round expects a number, got <format(v)>` |
+| `sqrt` | exactly 1 | `args[0] < 0` → domain error; else `Math.sqrt(args[0])` | `builtin: sqrt expects 1 argument, got <n>`; `builtin: sqrt expects a number, got <format(v)>`; `builtin: sqrt: domain error: <format(v)>` |
+| `expt` | exactly 2 | `Math.pow(args[0], args[1])`; `a` is type-checked before `b` | `builtin: expt expects 2 arguments, got <n>`; `builtin: expt expects a number, got <format(v)>` (either position, same shape) |
+| `even?` | exactly 1 | `args[0]` must be an integer (`Number.isInteger`); returns `args[0] % 2 === 0` — negatives allowed (`(even? -4)` → `#t`) | `builtin: even? expects 1 argument, got <n>`; `builtin: even? expects an integer, got <format(v)>` |
+| `odd?` | exactly 1 | integer; returns `args[0] % 2 !== 0` (`(odd? -3)` → `#t`) | `builtin: odd? expects 1 argument, got <n>`; `builtin: odd? expects an integer, got <format(v)>` |
+| `zero?` | exactly 1 | number; returns `args[0] === 0` | `builtin: zero? expects 1 argument, got <n>`; `builtin: zero? expects a number, got <format(v)>` |
+| `positive?` | exactly 1 | number; returns `args[0] > 0` (`(positive? 0)` → `#f`) | `builtin: positive? expects 1 argument, got <n>`; `builtin: positive? expects a number, got <format(v)>` |
+| `negative?` | exactly 1 | number; returns `args[0] < 0` (`(negative? 0)` → `#f`) | `builtin: negative? expects 1 argument, got <n>`; `builtin: negative? expects a number, got <format(v)>` |
+
+**Check order (pinned, every entry):** arity → type → domain (where the builtin has one) → operation. So `(sqrt "x")` reports the type error (not a domain error), `(expt "a" "b")` reports `got a` (a first), and `(floor)` reports the arity error before any type check.
+
+**Reference implementation (appended to `BUILTIN_TABLE`; named consts follow the `carFn`/`vectorRefFn` precedent — existing entries byte-identical):**
+
+```js
+function checkNumberB(name, v) { // builtin-phase number check (v0.12; the v0.1 checkNumber is eval-phase and stays untouched)
+  if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects a number, got ${format(v)}`);
+}
+function checkIntegerB(name, v) { // builtin-phase integer check (v0.12; the v0.11 checkVectorIndex is vector-scoped and stays untouched)
+  if (!Number.isInteger(v)) throw new SxprError('builtin', `${name} expects an integer, got ${format(v)}`);
+}
+
+const floorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `floor expects 1 argument, got ${args.length}`);
+  checkNumberB('floor', args[0]);
+  return Math.floor(args[0]);
+};
+const ceilFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `ceil expects 1 argument, got ${args.length}`);
+  checkNumberB('ceil', args[0]);
+  return Math.ceil(args[0]);
+};
+const roundFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `round expects 1 argument, got ${args.length}`);
+  checkNumberB('round', args[0]);
+  return Math.round(args[0]);
+};
+const sqrtFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sqrt expects 1 argument, got ${args.length}`);
+  checkNumberB('sqrt', args[0]);
+  if (args[0] < 0) throw new SxprError('builtin', `sqrt: domain error: ${format(args[0])}`);
+  return Math.sqrt(args[0]);
+};
+const exptFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `expt expects 2 arguments, got ${args.length}`);
+  checkNumberB('expt', args[0]); // a before b — pinned
+  checkNumberB('expt', args[1]);
+  return Math.pow(args[0], args[1]);
+};
+const evenFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `even? expects 1 argument, got ${args.length}`);
+  checkIntegerB('even?', args[0]);
+  return args[0] % 2 === 0;
+};
+const oddFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `odd? expects 1 argument, got ${args.length}`);
+  checkIntegerB('odd?', args[0]);
+  return args[0] % 2 !== 0;
+};
+const zeroFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `zero? expects 1 argument, got ${args.length}`);
+  checkNumberB('zero?', args[0]);
+  return args[0] === 0;
+};
+const positiveFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `positive? expects 1 argument, got ${args.length}`);
+  checkNumberB('positive?', args[0]);
+  return args[0] > 0;
+};
+const negativeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `negative? expects 1 argument, got ${args.length}`);
+  checkNumberB('negative?', args[0]);
+  return args[0] < 0;
+};
+```
+
+**Pinned value rows (non-errors):** `(floor 3.7)` → `3`; `(floor -3.2)` → `-4`; `(floor 5)` → `5`; `(ceil 3.2)` → `4`; `(ceil -3.7)` → `-3`; `(round 3.5)` → `4`; `(round -3.5)` → `-3` (JS half-up-toward-+∞ — NOT `-4`); `(round 3.4)` → `3`; `(sqrt 9)` → `3`; `(sqrt 0)` → `0`; `(sqrt 2)` → `Math.sqrt(2)` (irrational — assert equality against `Math.sqrt(2)`, not a literal); `(expt 2 10)` → `1024`; `(expt 2 -1)` → `0.5`; `(expt 0 0)` → `1` (JS `Math.pow(0, 0)`); `(even? -4)` → `#t`; `(even? 0)` → `#t`; `(odd? -3)` → `#t`; `(odd? 0)` → `#f`; `(zero? 0)` → `#t`; `(positive? 0)` → `#f`; `(negative? 0)` → `#f`; `(positive? 3)` → `#t`; `(negative? -3)` → `#t`.
+
+### v0.12.2 List stdlib extension — seven builtins (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `append` | ≥0, variadic | every argument must be a list; returns the concatenated array; `(append)` → `()` | `builtin: append expects lists, got <format(v)>` (first offending argument; no arity error — the `list`/`str-append` precedent) |
+| `take` | exactly 2 | `lst` must be a list; `n` must be a non-negative integer; returns the first `min(n, lst.length)` elements (`n > length` → whole list) | `builtin: take expects 2 arguments, got <n>`; `builtin: take expects a list, got <format(v)>`; `builtin: take expects an integer, got <format(v)>`; `builtin: take: count must be non-negative, got <format(n)>` |
+| `drop` | exactly 2 | same checks; returns the elements after position `min(n, lst.length)` (`n > length` → `()`) | `builtin: drop expects 2 arguments, got <n>`; `builtin: drop expects a list, got <format(v)>`; `builtin: drop expects an integer, got <format(v)>`; `builtin: drop: count must be non-negative, got <format(n)>` |
+| `range` | 1–3 | `(range stop)` / `(range start stop)` / `(range start stop step)`; all arguments integers; `step` 0 → error; start inclusive, stop exclusive, step may be negative | `builtin: range expects 1 to 3 arguments, got <n>`; `builtin: range expects integers, got <format(v)>` (first offender); `builtin: range: step must be non-zero` |
+| `zip` | exactly 2 | both must be lists (`a` checked before `b`); returns a list of two-element lists, length = the shorter input | `builtin: zip expects 2 arguments, got <n>`; `builtin: zip expects lists, got <format(v)>` (first offender) |
+| `member?` | exactly 2 | `lst` must be a list; `v` is any value; true iff some element is `deepEqual` to `v` | `builtin: member? expects 2 arguments, got <n>`; `builtin: member? expects a list, got <format(v)>` |
+| `last` | exactly 1 | `lst` must be a list; empty → error; else the final element | `builtin: last expects 1 argument, got <n>`; `builtin: last expects a list, got <format(v)>`; `builtin: last: empty list` |
+
+**Reference implementation (appended to `BUILTIN_TABLE`):**
+
+```js
+const appendFn = (args) => {
+  for (const v of args) {
+    if (!Array.isArray(v)) throw new SxprError('builtin', `append expects lists, got ${format(v)}`);
+  }
+  const out = [];
+  for (const l of args) out.push(...l);
+  return out;
+};
+
+function takeDrop(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [lst, n] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    if (!Number.isInteger(n)) throw new SxprError('builtin', `${name} expects an integer, got ${format(n)}`);
+    if (n < 0) throw new SxprError('builtin', `${name}: count must be non-negative, got ${format(n)}`);
+    return fn(lst, n);
+  };
+}
+const takeFn = takeDrop('take', (lst, n) => lst.slice(0, n)); // JS slice clamps: n > length → whole list
+const dropFn = takeDrop('drop', (lst, n) => lst.slice(n));    // n > length → []
+
+const rangeFn = (args) => {
+  if (args.length < 1 || args.length > 3) throw new SxprError('builtin', `range expects 1 to 3 arguments, got ${args.length}`);
+  for (const v of args) {
+    if (!Number.isInteger(v)) throw new SxprError('builtin', `range expects integers, got ${format(v)}`);
+  }
+  const start = args.length === 1 ? 0 : args[0];
+  const stop = args.length === 1 ? args[0] : args[1];
+  const step = args.length === 3 ? args[2] : 1;
+  if (step === 0) throw new SxprError('builtin', 'range: step must be non-zero');
+  const out = [];
+  if (step > 0) { for (let i = start; i < stop; i += step) out.push(i); }
+  else { for (let i = start; i > stop; i += step) out.push(i); }
+  return out;
+};
+
+const zipFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `zip expects 2 arguments, got ${args.length}`);
+  const [a, b] = args;
+  if (!Array.isArray(a)) throw new SxprError('builtin', `zip expects lists, got ${format(a)}`);
+  if (!Array.isArray(b)) throw new SxprError('builtin', `zip expects lists, got ${format(b)}`);
+  const out = [];
+  for (let i = 0, n = Math.min(a.length, b.length); i < n; i++) out.push([a[i], b[i]]);
+  return out;
+};
+
+const memberQFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `member? expects 2 arguments, got ${args.length}`);
+  const [lst, v] = args;
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `member? expects a list, got ${format(lst)}`);
+  return lst.some((el) => deepEqual(el, v)); // the existing exported deepEqual (v0.6/v0.11) — untouched
+};
+
+const lastFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `last expects 1 argument, got ${args.length}`);
+  const [lst] = args;
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `last expects a list, got ${format(lst)}`);
+  if (lst.length === 0) throw new SxprError('builtin', 'last: empty list');
+  return lst[lst.length - 1];
+};
+```
+
+**Check order (pinned):** `append` validates every argument before any concatenation happens (the first offender is reported even when a later argument is also bad). `take`/`drop`: arity → receiver → integer → non-negative → slice (so `(take 5 "x")` reports the receiver error, not the count error). `range`: arity → all-integer (first offender) → step-zero → loop (so `(range 1.5 0 0)` reports `range expects integers, got 1.5`, not the step error). `zip`: arity → `a` → `b` (so `(zip 5 "x")` reports `got 5`). `member?`: arity → receiver (`v` is never type-checked). `last`: arity → receiver → empty — unlike `car`/`cdr`, `last` has **no zero-arg quirk** (`(last)` is a plain arity error), and `(last (vector 1))` → `builtin: last expects a list, got #(1)` (a Vector is not an Array).
+
+**Pinned value rows (non-errors):** `(append)` → `()`; `(append (quote (1 2)) (quote (3 4)))` → `(1 2 3 4)`; `(append (quote (1)))` → `(1)`; `(append (quote (1)) (quote (2)) (quote (3)))` → `(1 2 3)`; `(take (quote (1 2)) 2)` → `(1 2)`; `(take (quote (1 2)) 0)` → `()`; `(take (quote (1 2)) 5)` → `(1 2)`; `(drop (quote (1 2 3)) 1)` → `(2 3)`; `(drop (quote (1 2)) 0)` → `(1 2)`; `(drop (quote (1 2)) 2)` → `()`; `(drop (quote (1 2)) 5)` → `()`; `(range 4)` → `(0 1 2 3)`; `(range 1 4)` → `(1 2 3)`; `(range 0 5 2)` → `(0 2 4)`; `(range 5 0 -1)` → `(5 4 3 2 1)`; `(range 3 3)` → `()`; `(zip (quote (a b)) (quote (1 2 3)))` → `((a 1) (b 2))`; `(zip (quote (1 2)) (quote (3 4)))` → `((1 3) (2 4))`; `(zip (quote ()) (quote (1)))` → `()`; `(zip (quote (1)) (quote ()))` → `()`; `(member? (quote (1 2)) 2)` → `#t`; `(member? (quote (1 2)) 5)` → `#f`; `(member? (quote ((1 2))) (quote (1 2)))` → `#t` (nested deepEqual); `(member? (quote ()) 1)` → `#f`; `(last (quote (1 2 3)))` → `3`; `(last (quote (7)))` → `7`.
+
+### v0.12.3 `type-of` (src/builtins.js)
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `type-of` | exactly 1 | returns a string naming the value's class (table below) | `builtin: type-of expects 1 argument, got <n>`; `builtin: type-of: unknown value: <format(v)>` |
+
+| class string | matched by |
+|---|---|
+| `"symbol"` | `v instanceof Sym` |
+| `"closure"` | `v instanceof Closure` |
+| `"macro"` | `v instanceof Macro` |
+| `"fiber"` | `v instanceof Fiber` |
+| `"watcher"` | `v instanceof Watcher` |
+| `"hashmap"` | `v instanceof HashMap` |
+| `"vector"` | `v instanceof Vector` |
+| `"number"` | `typeof v === 'number'` |
+| `"string"` | `typeof v === 'string'` |
+| `"boolean"` | `typeof v === 'boolean'` |
+| `"list"` | `Array.isArray(v)` |
+| `"builtin"` | `typeof v === 'function'` (the builtin table's own functions) |
+
+**Check order (pinned):** the seven class-instance checks run **before** the JS `typeof` checks; then `number` → `string` → `boolean` → `list` → `builtin`; a value matching none throws `builtin: type-of: unknown value: <format(v)>`. All twelve checks are mutually exclusive (a primitive is never a class instance; an Array is never a number), so the order is immaterial to results but pinned for the reference code.
+
+```js
+const typeOfFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `type-of expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  if (v instanceof Sym) return 'symbol';
+  if (v instanceof Closure) return 'closure';
+  if (v instanceof Macro) return 'macro';
+  if (v instanceof Fiber) return 'fiber';
+  if (v instanceof Watcher) return 'watcher';
+  if (v instanceof HashMap) return 'hashmap';
+  if (v instanceof Vector) return 'vector';
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'string') return 'string';
+  if (typeof v === 'boolean') return 'boolean';
+  if (Array.isArray(v)) return 'list';
+  if (typeof v === 'function') return 'builtin';
+  throw new SxprError('builtin', `type-of: unknown value: ${format(v)}`);
+};
+```
+
+**`type-of` is NOT the existing `typeName` helper.** `typeName` (used by `heap-dump`) stays byte-identical: it checks `typeof` first, knows neither `HashMap` nor `Vector`, and returns the string `'unknown'` instead of throwing. `type-of` is a new standalone const; widening `typeName` would change `heap-dump`'s output and break `test/heap.test.js`. The return value is a plain JS string — `(display (type-of 1))` prints `number` (strings render raw via `format`).
+
+**Unknown-value rows (direct calls only — no source syntax produces these):** `env.get('type-of')([undefined])` → `builtin: type-of: unknown value: undefined`; `env.get('type-of')([null])` → `builtin: type-of: unknown value: null`; `env.get('type-of')([{}])` → `builtin: type-of: unknown value: [object Object]` (all three via `format`'s `String(v)` fallback).
+
+### v0.12.4 Exact-errors table (every v0.12 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(floor)` | `builtin: floor expects 1 argument, got 0` |
+| builtin | `(floor 1 2)` | `builtin: floor expects 1 argument, got 2` |
+| builtin | `(floor "x")` | `builtin: floor expects a number, got x` |
+| builtin | `(ceil)` | `builtin: ceil expects 1 argument, got 0` |
+| builtin | `(ceil 1 2)` | `builtin: ceil expects 1 argument, got 2` |
+| builtin | `(ceil "x")` | `builtin: ceil expects a number, got x` |
+| builtin | `(round)` | `builtin: round expects 1 argument, got 0` |
+| builtin | `(round 1 2)` | `builtin: round expects 1 argument, got 2` |
+| builtin | `(round "x")` | `builtin: round expects a number, got x` |
+| builtin | `(sqrt)` | `builtin: sqrt expects 1 argument, got 0` |
+| builtin | `(sqrt 1 2)` | `builtin: sqrt expects 1 argument, got 2` |
+| builtin | `(sqrt "x")` | `builtin: sqrt expects a number, got x` |
+| builtin | `(sqrt -9)` | `builtin: sqrt: domain error: -9` |
+| builtin | `(sqrt -0.5)` | `builtin: sqrt: domain error: -0.5` |
+| builtin | `(expt 2)` | `builtin: expt expects 2 arguments, got 1` |
+| builtin | `(expt 2 3 4)` | `builtin: expt expects 2 arguments, got 3` |
+| builtin | `(expt "a" 2)` | `builtin: expt expects a number, got a` (a checked before b) |
+| builtin | `(expt 2 "b")` | `builtin: expt expects a number, got b` |
+| builtin | `(even?)` | `builtin: even? expects 1 argument, got 0` |
+| builtin | `(even? 1 2)` | `builtin: even? expects 1 argument, got 2` |
+| builtin | `(even? 1.5)` | `builtin: even? expects an integer, got 1.5` |
+| builtin | `(even? "x")` | `builtin: even? expects an integer, got x` |
+| builtin | `(odd?)` | `builtin: odd? expects 1 argument, got 0` |
+| builtin | `(odd? 1 2)` | `builtin: odd? expects 1 argument, got 2` |
+| builtin | `(odd? 1.5)` | `builtin: odd? expects an integer, got 1.5` |
+| builtin | `(odd? "x")` | `builtin: odd? expects an integer, got x` |
+| builtin | `(zero?)` | `builtin: zero? expects 1 argument, got 0` |
+| builtin | `(zero? 1 2)` | `builtin: zero? expects 1 argument, got 2` |
+| builtin | `(zero? "x")` | `builtin: zero? expects a number, got x` |
+| builtin | `(positive?)` | `builtin: positive? expects 1 argument, got 0` |
+| builtin | `(positive? 1 2)` | `builtin: positive? expects 1 argument, got 2` |
+| builtin | `(positive? "x")` | `builtin: positive? expects a number, got x` |
+| builtin | `(negative?)` | `builtin: negative? expects 1 argument, got 0` |
+| builtin | `(negative? 1 2)` | `builtin: negative? expects 1 argument, got 2` |
+| builtin | `(negative? "x")` | `builtin: negative? expects a number, got x` |
+| builtin | `(append 1)` | `builtin: append expects lists, got 1` |
+| builtin | `(append (quote (1)) 2)` | `builtin: append expects lists, got 2` (first offender = the second argument) |
+| builtin | `(append (quote (1)) (quote (2)) "x")` | `builtin: append expects lists, got x` |
+| builtin | `(take)` | `builtin: take expects 2 arguments, got 0` |
+| builtin | `(take (quote (1)))` | `builtin: take expects 2 arguments, got 1` |
+| builtin | `(take (quote (1)) 1 2)` | `builtin: take expects 2 arguments, got 3` |
+| builtin | `(take 5 1)` | `builtin: take expects a list, got 5` |
+| builtin | `(take (vector 1) 1)` | `builtin: take expects a list, got #(1)` |
+| builtin | `(take (quote (1)) "x")` | `builtin: take expects an integer, got x` |
+| builtin | `(take (quote (1)) 1.5)` | `builtin: take expects an integer, got 1.5` |
+| builtin | `(take (quote (1)) -1)` | `builtin: take: count must be non-negative, got -1` |
+| builtin | `(drop)` | `builtin: drop expects 2 arguments, got 0` |
+| builtin | `(drop (quote (1)))` | `builtin: drop expects 2 arguments, got 1` |
+| builtin | `(drop (quote (1)) 1 2)` | `builtin: drop expects 2 arguments, got 3` |
+| builtin | `(drop 5 1)` | `builtin: drop expects a list, got 5` |
+| builtin | `(drop (vector 1) 1)` | `builtin: drop expects a list, got #(1)` |
+| builtin | `(drop (quote (1)) "x")` | `builtin: drop expects an integer, got x` |
+| builtin | `(drop (quote (1)) 1.5)` | `builtin: drop expects an integer, got 1.5` |
+| builtin | `(drop (quote (1)) -1)` | `builtin: drop: count must be non-negative, got -1` |
+| builtin | `(range)` | `builtin: range expects 1 to 3 arguments, got 0` |
+| builtin | `(range 1 2 3 4)` | `builtin: range expects 1 to 3 arguments, got 4` |
+| builtin | `(range 1.5)` | `builtin: range expects integers, got 1.5` |
+| builtin | `(range 1 "x")` | `builtin: range expects integers, got x` |
+| builtin | `(range 1 2 "x")` | `builtin: range expects integers, got x` |
+| builtin | `(range 1 4 0)` | `builtin: range: step must be non-zero` |
+| builtin | `(range 1.5 0 0)` | `builtin: range expects integers, got 1.5` (the integer check precedes the step check) |
+| builtin | `(zip)` | `builtin: zip expects 2 arguments, got 0` |
+| builtin | `(zip (quote (1)))` | `builtin: zip expects 2 arguments, got 1` |
+| builtin | `(zip (quote (1)) (quote (2)) 3)` | `builtin: zip expects 2 arguments, got 3` |
+| builtin | `(zip 5 (quote (1)))` | `builtin: zip expects lists, got 5` |
+| builtin | `(zip (quote (1)) 5)` | `builtin: zip expects lists, got 5` (a checked before b) |
+| builtin | `(member?)` | `builtin: member? expects 2 arguments, got 0` |
+| builtin | `(member? (quote (1)))` | `builtin: member? expects 2 arguments, got 1` |
+| builtin | `(member? (quote (1)) 2 3)` | `builtin: member? expects 2 arguments, got 3` |
+| builtin | `(member? 5 1)` | `builtin: member? expects a list, got 5` |
+| builtin | `(last)` | `builtin: last expects 1 argument, got 0` (no car/cdr-style zero-arg quirk) |
+| builtin | `(last (quote (1)) 2)` | `builtin: last expects 1 argument, got 2` |
+| builtin | `(last 5)` | `builtin: last expects a list, got 5` |
+| builtin | `(last (quote ()))` | `builtin: last: empty list` |
+| builtin | `(last (vector 1))` | `builtin: last expects a list, got #(1)` |
+| builtin | `(type-of)` | `builtin: type-of expects 1 argument, got 0` |
+| builtin | `(type-of 1 2)` | `builtin: type-of expects 1 argument, got 2` |
+| builtin | `env.get('type-of')([undefined])` | `builtin: type-of: unknown value: undefined` |
+| builtin | `env.get('type-of')([null])` | `builtin: type-of: unknown value: null` |
+| builtin | `env.get('type-of')([{}])` | `builtin: type-of: unknown value: [object Object]` |
+
+(Non-errors: `(append)` → `()`; `(range 3 3)` → `()`; `(zip (quote ()) (quote (1)))` → `()`; `(round -3.5)` → `-3`; `(expt 0 0)` → `1`; `(expt 2 -1)` → `0.5`; `(even? -4)` → `#t`; `(odd? -3)` → `#t`; `(positive? 0)` → `#f`; `(negative? 0)` → `#f`; `(member? (quote ((1 2))) (quote (1 2)))` → `#t`; `(last (quote (7)))` → `7`; `(type-of car)` → `"builtin"`. `(append)` never errors — zero arguments is legal.)
+
+### v0.12.5 `examples/v12.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the single `(define f (lambda (x) x))` form is silent, so the 33-line program yields exactly 32 stdout lines (one per `display`). File content (pinned):
+
+```
+; v12.sxpr — v0.12 feature tour (SPEC.md §v0.12)
+; Run: node bin/sxpr.js examples/v12.sxpr
+; Pinned expected stdout — exactly the 32 lines after this comment block:
+; 3
+; 4
+; 4
+; 3
+; 1024
+; #t
+; #t
+; #t
+; #f
+; #t
+; (1 2 3 4)
+; ()
+; (1 2)
+; (2 3)
+; (0 1 2 3)
+; (1 2 3)
+; (5 4 3 2 1)
+; ((a 1) (b 2))
+; #t
+; #f
+; 3
+; number
+; string
+; boolean
+; boolean
+; symbol
+; list
+; list
+; vector
+; builtin
+; closure
+; hashmap
+
+(display (floor 3.7))
+(display (ceil 3.2))
+(display (round 3.5))
+(display (sqrt 9))
+(display (expt 2 10))
+(display (even? 4))
+(display (odd? 7))
+(display (zero? 0))
+(display (positive? -3))
+(display (negative? -3))
+(display (append (quote (1 2)) (quote (3 4))))
+(display (append))
+(display (take (quote (1 2)) 2))
+(display (drop (quote (1 2 3)) 1))
+(display (range 4))
+(display (range 1 4))
+(display (range 5 0 -1))
+(display (zip (quote (a b)) (quote (1 2 3))))
+(display (member? (quote (1 2)) 2))
+(display (member? (quote (1 2)) 5))
+(display (last (quote (1 2 3))))
+(display (type-of 1))
+(display (type-of "a"))
+(display (type-of #t))
+(display (type-of #f))
+(display (type-of (quote a)))
+(display (type-of (quote (1))))
+(display (type-of (quote ())))
+(display (type-of (vector 1)))
+(display (type-of car))
+(define f (lambda (x) x))
+(display (type-of f))
+(display (type-of (hash)))
+```
+
+`node bin/sxpr.js examples/v12.sxpr` must print exactly the 32 lines pinned above. Derivation notes: `(floor 3.7)` → `3`; `(ceil 3.2)` → `4`; `(round 3.5)` → `4` (JS `Math.round`); `(sqrt 9)` → `3`; `(expt 2 10)` → `1024`; `(even? 4)` → `#t`; `(odd? 7)` → `#t`; `(zero? 0)` → `#t`; `(positive? -3)` → `#f`; `(negative? -3)` → `#t`; `(append (quote (1 2)) (quote (3 4)))` → `(1 2 3 4)`; `(append)` → `()`; `(take (quote (1 2)) 2)` → `(1 2)`; `(drop (quote (1 2 3)) 1)` → `(2 3)`; `(range 4)` → `(0 1 2 3)`; `(range 1 4)` → `(1 2 3)`; `(range 5 0 -1)` → `(5 4 3 2 1)` (negative step); `(zip (quote (a b)) (quote (1 2 3)))` → `((a 1) (b 2))` (length = shorter input); `(member? (quote (1 2)) 2)` → `#t`; `(member? (quote (1 2)) 5)` → `#f`; `(last (quote (1 2 3)))` → `3`; the eleven `type-of` lines → `number`, `string`, `boolean`, `boolean`, `symbol`, `list`, `list`, `vector`, `builtin`, `closure`, `hashmap` (the `(define f …)` line is silent per §5, which is why 33 program lines produce 32 stdout lines).
+
+### v0.12.6 v0.1–v0.11 compatibility matrix
+
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js` / `test/watch.test.js` / `test/hash.test.js` / `test/vector.test.js` / `test/equal.test.js` / `test/handler.test.js`: the 73 existing entries and every existing helper are reproduced **verbatim** inside `src/builtins.js` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12; v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0`; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four; v0.9's five; v0.10's seven; v0.11's eleven); the eighteen v0.12 entries are appended → all pass unchanged (`test/builtins.test.js` uses a fixed table, so appending cannot break it; `deepEqual` is consumed by `member?` but not modified).
+- `test/heap.test.js`: `typeName` untouched (the new `type-of` is a separate const) → `heap-dump` output byte-identical.
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js` / `test/fiber.test.js` / `test/output.test.js` / `test/foreach.test.js` / `test/error.test.js`: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v11 example captures.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`); `test/typeof.test.js` additionally imports the seven ast classes via `../src/ast.js` directly (the §v0.3 `Macro` / §v0.10 `HashMap` / §v0.11 `Vector` direct-import precedent) — no barrel change.

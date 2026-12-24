@@ -1,0 +1,69 @@
+; v12.sxpr — v0.12 feature tour (SPEC.md §v0.12)
+; Run: node bin/sxpr.js examples/v12.sxpr
+; Pinned expected stdout — exactly the 32 lines after this comment block:
+; 3
+; 4
+; 4
+; 3
+; 1024
+; #t
+; #t
+; #t
+; #f
+; #t
+; (1 2 3 4)
+; ()
+; (1 2)
+; (2 3)
+; (0 1 2 3)
+; (1 2 3)
+; (5 4 3 2 1)
+; ((a 1) (b 2))
+; #t
+; #f
+; 3
+; number
+; string
+; boolean
+; boolean
+; symbol
+; list
+; list
+; vector
+; builtin
+; closure
+; hashmap
+
+(display (floor 3.7))
+(display (ceil 3.2))
+(display (round 3.5))
+(display (sqrt 9))
+(display (expt 2 10))
+(display (even? 4))
+(display (odd? 7))
+(display (zero? 0))
+(display (positive? -3))
+(display (negative? -3))
+(display (append (quote (1 2)) (quote (3 4))))
+(display (append))
+(display (take (quote (1 2)) 2))
+(display (drop (quote (1 2 3)) 1))
+(display (range 4))
+(display (range 1 4))
+(display (range 5 0 -1))
+(display (zip (quote (a b)) (quote (1 2 3))))
+(display (member? (quote (1 2)) 2))
+(display (member? (quote (1 2)) 5))
+(display (last (quote (1 2 3))))
+(display (type-of 1))
+(display (type-of "a"))
+(display (type-of #t))
+(display (type-of #f))
+(display (type-of (quote a)))
+(display (type-of (quote (1))))
+(display (type-of (quote ())))
+(display (type-of (vector 1)))
+(display (type-of car))
+(define f (lambda (x) x))
+(display (type-of f))
+(display (type-of (hash)))

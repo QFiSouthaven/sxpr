@@ -297,6 +297,146 @@ const handlerCountFn = (args) => {
   return HANDLERS.length;
 };
 
+function checkNumberB(name, v) { // builtin-phase number check (v0.12; the v0.1 checkNumber is eval-phase and stays untouched)
+  if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects a number, got ${format(v)}`);
+}
+function checkIntegerB(name, v) { // builtin-phase integer check (v0.12; the v0.11 checkVectorIndex is vector-scoped and stays untouched)
+  if (!Number.isInteger(v)) throw new SxprError('builtin', `${name} expects an integer, got ${format(v)}`);
+}
+
+const floorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `floor expects 1 argument, got ${args.length}`);
+  checkNumberB('floor', args[0]);
+  return Math.floor(args[0]);
+};
+const ceilFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `ceil expects 1 argument, got ${args.length}`);
+  checkNumberB('ceil', args[0]);
+  return Math.ceil(args[0]);
+};
+const roundFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `round expects 1 argument, got ${args.length}`);
+  checkNumberB('round', args[0]);
+  return Math.round(args[0]);
+};
+const sqrtFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sqrt expects 1 argument, got ${args.length}`);
+  checkNumberB('sqrt', args[0]);
+  if (args[0] < 0) throw new SxprError('builtin', `sqrt: domain error: ${format(args[0])}`);
+  return Math.sqrt(args[0]);
+};
+const exptFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `expt expects 2 arguments, got ${args.length}`);
+  checkNumberB('expt', args[0]); // a before b — pinned
+  checkNumberB('expt', args[1]);
+  return Math.pow(args[0], args[1]);
+};
+const evenFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `even? expects 1 argument, got ${args.length}`);
+  checkIntegerB('even?', args[0]);
+  return args[0] % 2 === 0;
+};
+const oddFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `odd? expects 1 argument, got ${args.length}`);
+  checkIntegerB('odd?', args[0]);
+  return args[0] % 2 !== 0;
+};
+const zeroFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `zero? expects 1 argument, got ${args.length}`);
+  checkNumberB('zero?', args[0]);
+  return args[0] === 0;
+};
+const positiveFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `positive? expects 1 argument, got ${args.length}`);
+  checkNumberB('positive?', args[0]);
+  return args[0] > 0;
+};
+const negativeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `negative? expects 1 argument, got ${args.length}`);
+  checkNumberB('negative?', args[0]);
+  return args[0] < 0;
+};
+
+const appendFn = (args) => {
+  for (const v of args) {
+    if (!Array.isArray(v)) throw new SxprError('builtin', `append expects lists, got ${format(v)}`);
+  }
+  const out = [];
+  for (const l of args) out.push(...l);
+  return out;
+};
+
+function takeDrop(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [lst, n] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    if (!Number.isInteger(n)) throw new SxprError('builtin', `${name} expects an integer, got ${format(n)}`);
+    if (n < 0) throw new SxprError('builtin', `${name}: count must be non-negative, got ${format(n)}`);
+    return fn(lst, n);
+  };
+}
+const takeFn = takeDrop('take', (lst, n) => lst.slice(0, n)); // JS slice clamps: n > length → whole list
+const dropFn = takeDrop('drop', (lst, n) => lst.slice(n));    // n > length → []
+
+const rangeFn = (args) => {
+  if (args.length < 1 || args.length > 3) throw new SxprError('builtin', `range expects 1 to 3 arguments, got ${args.length}`);
+  for (const v of args) {
+    if (!Number.isInteger(v)) throw new SxprError('builtin', `range expects integers, got ${format(v)}`);
+  }
+  const start = args.length === 1 ? 0 : args[0];
+  const stop = args.length === 1 ? args[0] : args[1];
+  const step = args.length === 3 ? args[2] : 1;
+  if (step === 0) throw new SxprError('builtin', 'range: step must be non-zero');
+  const out = [];
+  if (step > 0) { for (let i = start; i < stop; i += step) out.push(i); }
+  else { for (let i = start; i > stop; i += step) out.push(i); }
+  return out;
+};
+
+const zipFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `zip expects 2 arguments, got ${args.length}`);
+  const [a, b] = args;
+  if (!Array.isArray(a)) throw new SxprError('builtin', `zip expects lists, got ${format(a)}`);
+  if (!Array.isArray(b)) throw new SxprError('builtin', `zip expects lists, got ${format(b)}`);
+  const out = [];
+  for (let i = 0, n = Math.min(a.length, b.length); i < n; i++) out.push([a[i], b[i]]);
+  return out;
+};
+
+const memberQFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `member? expects 2 arguments, got ${args.length}`);
+  const [lst, v] = args;
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `member? expects a list, got ${format(lst)}`);
+  return lst.some((el) => deepEqual(el, v)); // the existing exported deepEqual (v0.6/v0.11) — untouched
+};
+
+const lastFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `last expects 1 argument, got ${args.length}`);
+  const [lst] = args;
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `last expects a list, got ${format(lst)}`);
+  if (lst.length === 0) throw new SxprError('builtin', 'last: empty list');
+  return lst[lst.length - 1];
+};
+
+const typeOfFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `type-of expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  if (v instanceof Sym) return 'symbol';
+  if (v instanceof Closure) return 'closure';
+  if (v instanceof Macro) return 'macro';
+  if (v instanceof Fiber) return 'fiber';
+  if (v instanceof Watcher) return 'watcher';
+  if (v instanceof HashMap) return 'hashmap';
+  if (v instanceof Vector) return 'vector';
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'string') return 'string';
+  if (typeof v === 'boolean') return 'boolean';
+  if (Array.isArray(v)) return 'list';
+  if (typeof v === 'function') return 'builtin';
+  throw new SxprError('builtin', `type-of: unknown value: ${format(v)}`);
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -516,6 +656,24 @@ export const BUILTIN_TABLE = {
   'handler-push!': handlerPushFn,
   'handler-pop!': handlerPopFn,
   'handler-count': handlerCountFn,
+  floor: floorFn,
+  ceil: ceilFn,
+  round: roundFn,
+  sqrt: sqrtFn,
+  expt: exptFn,
+  'even?': evenFn,
+  'odd?': oddFn,
+  'zero?': zeroFn,
+  'positive?': positiveFn,
+  'negative?': negativeFn,
+  append: appendFn,
+  take: takeFn,
+  drop: dropFn,
+  range: rangeFn,
+  zip: zipFn,
+  'member?': memberQFn,
+  last: lastFn,
+  'type-of': typeOfFn,
 };
 
 export function installGlobals(opts = {}) {
