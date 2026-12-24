@@ -1735,3 +1735,154 @@ Every value-producing non-`define` form is wrapped in `(display …)` so the §5
 - `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js`: the 46 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`); the four v0.8 entries are appended → all pass unchanged. `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`), so appending entries cannot break it.
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `Sym`); the four new builtins are consumed through `installGlobals`/`runSource` exactly like every other table entry.
+
+---
+
+## v0.9 — Fibers, filesystem watcher, heap utilities
+
+**Scope.** v0.9 adds exactly three feature groups — **fibers** (generator-based coroutines: the `fiber`/`resume`/`yield` special forms plus the `evalGen` generator mirror), a poll-model **filesystem watcher** (`watch-dir`/`watch-events`/`watch-close`), and **heap utilities** (`heap-dump`/`mem-usage`) — and nothing else. §1–§7 and §v0.2–§v0.8 remain in force verbatim; this section extends §3.9 (special forms: twenty-one → twenty-four — `fiber`, `resume`, `yield` join `define`/`lambda`/`quote`/`if`/`set!`/`let`/`cond`/`when`/`unless`/`begin`/`macro`/`quasiquote`/`unquote`/`for`/`while`/`apply`/`try`/`eval`/`import`/`case`/`do`), extends §3.10 (builtin table: 50 → 55 entries — `watch-dir`, `watch-events`, `watch-close`, `heap-dump`, `mem-usage`), and extends §3.1's `Value` union to `number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher`. No new error phase — every v0.9 error uses the existing `'lex' | 'parse' | 'eval' | 'builtin' | 'macro' | 'user'` union (the §v0.2.8/§v0.3.4/§v0.5.4 widening precedent is not needed; `errors.js` already interpolates any phase string). No new guard constant — fibers are driven explicitly by `resume` (no implicit loop to cap; the existing `MAX_DEPTH`/`MAX_TAIL_ITERATIONS` guards apply through the mirrored `evalOperandGen`/application path).
+
+**Architecture notes (settled).** (1) `worker_threads` cannot share the Sxpr heap — structured clone drops `Closure`/`Fiber` prototypes — so the **fiber** option (generator coroutines) was chosen over `spawn`/`join`. (2) The CLI is synchronous (no event-loop phase for callbacks at eval time), so the watcher is **poll-model**: `fs.watch({ persistent: false })` buffers event-type strings into the Watcher and `watch-events` drains the buffer synchronously (callback-based watching would require an async `runSource`, which the §5 CLI contract does not have). (3) Sxpr has no manual memory management (JS owns the heap), so the honest GC artifact is **introspection**: `heap-dump` (global-env inventory) + `mem-usage` (`process.memoryUsage().heapUsed`).
+
+**Files touched by v0.9** (every other path in the tree stays byte-identical to v0.8):
+
+| path | change |
+|---|---|
+| `src/eval.js` | modify — `evalGen` generator mirror + `evalOperandGen`/`evalDoGen`/`resolveQuasiquoteGen`/`fiberBodyGen` helpers + `fiber`/`resume`/`yield` special forms in BOTH `runLoop` and `evalGen` + module-level `activeFiber` slot + `SPECIAL_FORMS` 21 → 24; ALL v0.1–v0.8 behavior (TCO tail loop, `MAX_DEPTH`/`evalOperand`, `MAX_TAIL_ITERATIONS`, `apply` export + `apply`/`try`/`eval`/`import`/`case`/`do` special forms, `expandMacroCall`/`MAX_MACRO_EXPANSIONS`, `resolveQuasiquote`, `for`/`while`/`MAX_WHILE_ITERATIONS`, `evalDo`/`MAX_DO_ITERATIONS`) byte-identical |
+| `src/ast.js` | modify — `Fiber` + `Watcher` classes + two `format` cases (Sym/Closure/Macro classes and every existing `format` case byte-identical; `Value` typedef extended) |
+| `src/builtins.js` | modify — five entries appended to `BUILTIN_TABLE` (50 → 55); the 50 existing entries byte-identical incl. v0.1's pinned quirks; `./ast.js` import gains `Macro`, `Fiber`, `Watcher`; `node:fs` import gains `watch`; module gains `let installedEnv = null` (the Environment capture alongside the existing `write` capture); `installGlobals(opts)` signature and sink behavior unchanged |
+| `test/fiber.test.js` | create — `#<fiber new>` format; resume walks yields (1 then 2 then 42); done state + resume-after-done error; yield-outside-fiber error; resume non-fiber error; empty-body fiber → `#f`; nested fiber; yield inside for body; define inside fiber body visible after resume |
+| `test/watch.test.js` | create — watch-dir on a fresh temp dir; write a file; poll watch-events (async test, `await setTimeout` between polls, up to ~2 s) until `'rename'` appears; buffer clears after drain; watch-close then watch-events error; double watch-close error; watch-dir missing-path error; non-string/non-watcher errors |
+| `test/heap.test.js` | create — heap-dump contains `(x number)` after `(define x 5)`; entries sorted; builtin entries typed `"builtin"`; `(define f (fiber 1))` then `(assoc 'f (heap-dump))` → `(f fiber)`; mem-usage positive integer; arity errors for both |
+| `examples/v09.sxpr` | create — exercises every v0.9 feature; header comment pins exact expected stdout (§v0.9.5) |
+| `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `src/lexer.js`, `src/parser.js`, every v0.1–v0.8 test and example | **unchanged** — `fiber`/`resume`/`yield` need no lexer/parser change (the operand is a plain datum); `Fiber`/`Watcher` are consumed by the new tests via `../src/ast.js` directly (the §v0.3 `Macro` precedent — the barrel's export list is untouched); `installedEnv` is module-internal to `builtins.js` (the §v0.2.7 `apply` / §v0.5.7 `BUILTIN_TABLE` precedent) |
+
+**Import-cycle note.** `src/eval.js`'s `./ast.js` import widens from `{ Sym, Closure, format, Macro }` to `{ Sym, Closure, format, Macro, Fiber }` (the fiber/resume cases need `Fiber`; `Watcher` is not referenced by `eval.js` — Watcher values are only ever fetched via `frame.get`/passed as builtin args, never dispatched as expressions, mirroring the v0.3 `Macro` precedent). `src/builtins.js`'s `./ast.js` import widens from `{ format, Closure, Sym }` to `{ format, Closure, Sym, Macro, Fiber, Watcher }` (the `heap-dump` type table + the three watcher builtins) and its `node:fs` import from `{ readFileSync, writeFileSync, existsSync }` to `{ readFileSync, writeFileSync, existsSync, watch }`. No new cycle: the only cycle stays the hoisted-function `eval.js` ↔ `builtins.js` pair (§v0.2.7); its TDZ rule is unchanged (`evaluate` and `apply` stay `function` declarations; `BUILTIN_TABLE`/`deepEqual`/`installedEnv` are read only inside function bodies — `installedEnv` is a `let` read inside the `heap-dump` entry's body, never at module top level).
+
+### v0.9.1 Fibers — `fiber` / `resume` / `yield` (src/eval.js + src/ast.js)
+
+**Value (`src/ast.js`):** `export class Fiber { constructor(forms, env, gen) }` — `forms: Value[]` (the unevaluated body datums), `env: Environment` (the global env the body runs in), `gen` (the `fiberBodyGen` generator object), and `state` initialized to `'new'` in the constructor (mutated by `resume` to `'suspended'`/`'done'`). `format` gains exactly one new case, placed after the `Macro` case: `v instanceof Fiber` → `` `#<fiber ${v.state}>` `` → `#<fiber new>`, `#<fiber suspended>`, `#<fiber done>`. The `Sym`, `Closure`, `Macro` classes and every other `format` case stay byte-identical. The `Value` typedef becomes `number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher`.
+
+**The `evalGen` mirror (`src/eval.js`):** `function* evalGen(exp, env)` is a generator-based mirror of `runLoop(exp, env)` — same structure, same order, same messages. The plain `evaluate`/`runLoop` path is untouched (byte-identical); `evalGen` is additive. Mirror rules:
+
+- **Dispatch section** mirrors `runLoop` exactly: `number | string | boolean` → return; `Sym` → `frame.get`; `Closure` → return; `!Array.isArray` → `throw SxprError('eval', 'cannot evaluate: ' + format(expr))`. No `Fiber`/`Watcher` self-eval cases (mirroring the v0.3 precedent that a `Macro` value in expression position is `cannot evaluate` — Fiber/Watcher values are reached via `frame.get`/args, never as `expr`).
+- **Non-tail sub-evaluations** use `yield* evalOperandGen(sub, env)` where `function* evalOperandGen(exp, env)` is the generator mirror of `evalOperand`: `if (depth >= MAX_DEPTH) throw SxprError('eval', 'maximum recursion depth exceeded'); depth++; try { return yield* evalGen(exp, env); } finally { depth--; }`. Every `evalOperand(...)` call site in `runLoop` becomes `yield* evalOperandGen(...)` in `evalGen`; every direct `evaluate(head, frame)` call site (atomic application heads) becomes `yield* evalGen(head, frame)`.
+- **Tail positions** reassign `(expr, frame)` and `continue` the `for (;;)` loop exactly as `runLoop` does (the TCO step — a generator's own frame is reused, so a tail chain costs one JS frame, same as `runLoop`).
+- **Special forms:** all twenty-four cases are present in `evalGen` with identical validation and messages. `define`/`lambda`/`quote`/`set!`/`if`/`begin`/`let`/`cond`/`when`/`unless`/`macro`/`apply`/`try`/`eval`/`import`/`case` mirror their `runLoop` bodies with `evalOperand` → `yield* evalOperandGen`; `for`/`while` mirror theirs (bounds/cond/body via `yield* evalOperandGen`); `quasiquote` uses `resolveQuasiquoteGen(node, env)` (the generator mirror of `resolveQuasiquote` — `(unquote e)` nodes evaluate via `yield* evalOperandGen(e, env)`, nested quasiquote rebuilt, arrays rebuilt element-wise via recursion); `do` uses `evalDoGen(expr, env)` (the generator mirror of `evalDo` — same validation messages, same `MAX_DO_ITERATIONS`, every `evalOperand` → `yield* evalOperandGen`).
+- **Application path** mirrors `runLoop`: operator resolution (`Array.isArray(head) ? yield* evalOperandGen(head, frame) : yield* evalGen(head, frame)`), then `operator instanceof Macro` → `return expandMacroCall(operator, expr.slice(1), frame)` (the existing plain expander — macro templates evaluate via the plain path, so a `(yield)` inside a macro template called from a fiber throws `eval: yield outside of fiber`; documented boundary, same class as builtins), then args collected left-to-right via a `for…of` loop with `args.push(yield* evalOperandGen(arg, frame))` (`.map` cannot host `yield*`), then `Closure` → arity check / `tailCalls++` / `MAX_TAIL_ITERATIONS` / frame swap / non-tail body forms via `yield* evalOperandGen` / `expr = last body form; continue` (the TCO step — "closure bodies apply via a generator path"), then `typeof operator === 'function'` → `return operator(args)` ("builtins are invoked normally once their args are fully evaluated" — the builtin runs on the plain path; a closure applied *through* a builtin's `apply` likewise runs plain), then `args.length === 0` → return operator, else `not a function: ...`.
+- **The only semantic difference from `evaluate`:** the `yield` case. In `runLoop`, `case 'yield'` is `if (expr.length !== 2) throw SxprError('eval', 'yield expects 1 argument, got ' + (expr.length - 1)); throw new SxprError('eval', 'yield outside of fiber');` — arity first, then the error (the plain path never suspends). In `evalGen`, `case 'yield'` is `if (expr.length !== 2) throw SxprError('eval', 'yield expects 1 argument, got ' + (expr.length - 1)); const v = yield* evalOperandGen(expr[1], frame); yield v; return v;` — the operand is evaluated (it may itself contain nested yields), then the generator **suspends** yielding `v`; when the fiber is next resumed, the `(yield v)` expression evaluates to `v` (the value passed to `next()` is ignored — `resume` takes no value argument).
+
+**`(fiber body…)` special form** (both `runLoop` and `evalGen`; `SPECIAL_FORMS` gains `'fiber'`): body is zero or more unevaluated datums (`expr.slice(1)`); no arity error (`(fiber)` is legal). Resolves `root` = bottom of `frame`'s parent chain (the global env — the `for`/`do` root rule; at top level `root === frame`), creates `gen = fiberBodyGen(forms, root)`, returns `new Fiber(forms, root, gen)` in state `'new'`. `function* fiberBodyGen(forms, env) { let result = false; for (const form of forms) { result = yield* evalGen(form, env); } return result; }` — creating the generator evaluates nothing (generators are lazy), so the fiber starts in state `new` with nothing evaluated; an empty body's generator returns `false` immediately. The form **returns directly** (not TCO-looped). A bare `fiber` symbol outside call position evaluates through `env` (`eval: unbound symbol: fiber`).
+
+**`(resume f)` special form** (both paths; `SPECIAL_FORMS` gains `'resume'`): `expr.length !== 2` → `SxprError('eval', 'resume expects 1 argument, got ' + (expr.length - 1))`. The operand is evaluated (via `evalOperand` in `runLoop`, `yield* evalOperandGen` in `evalGen`) and must be a `Fiber`, else `SxprError('eval', 'resume expects a fiber, got ' + format(value))`. Reentrancy: `src/eval.js` gains a module-level `let activeFiber = null` (the `expansionChain`/`activeImports` slot precedent); resuming the fiber whose body is currently executing (`value === activeFiber`) → `SxprError('eval', 'resume: fiber is already running')` — this is the only way a fiber can be "currently running" (a fiber's gen runs only while a `resume` is advancing it). Check order (pinned): arity → operand eval → Fiber type → already-running → exhausted → advance. `state === 'done'` → `SxprError('eval', 'resume: fiber is exhausted')`. Otherwise (`new` or `suspended`): set `activeFiber = value` (saving the previous value), call `const it = value.gen.next()` — state `new` starts the generator, `suspended` advances it (the same `next()` call serves both) — then in `finally` restore `activeFiber`. If `it.done` → `value.state = 'done'`, return `it.value` (the LAST body value; `false` for an empty body); else → `value.state = 'suspended'`, return `it.value` (the yielded value). The form **returns directly** (not TCO-looped).
+
+**`(yield v)` arity:** exactly one operand in both paths (`eval: yield expects 1 argument, got <n>`). `(resume)` arity: exactly one (`eval: resume expects 1 argument, got <n>`).
+
+**Acceptance set (pinned):** `(define f (fiber (yield 1) (yield 2) 42))` → `#<fiber new>`; `(resume f)` → `1` (suspended); `(resume f)` → `2` (suspended); `(resume f)` → `42` (done); `(resume f)` again → `eval: resume: fiber is exhausted`. `(define e (fiber))` + `(resume e)` → `#f` (done). Nested: `(resume (fiber (resume (fiber 7)) (yield 8) 9))` → `8` (the inner fiber is created and resumed to `7` inside the outer body, then the outer suspends at `(yield 8)`). Yield-inside-for: `(resume (fiber (for (i 1 4) (yield (* i i))) 99))` → `1` (the for body's first `(yield (* 1 1))` suspends the fiber). Define visibility: `(resume (fiber (define q 7) (yield 1)))` → `1`, and `q` is then visible in the global env (`(str q)` → `"7"`). Reentrant: `(define g (fiber (resume g) 1))` + `(resume g)` → `eval: resume: fiber is already running` (the body's `(resume g)` resumes the fiber whose body is executing).
+
+### v0.9.2 Filesystem watcher — `watch-dir` / `watch-events` / `watch-close` (src/builtins.js + src/ast.js)
+
+**Value (`src/ast.js`):** `export class Watcher { constructor(path, handle) }` — `path: string`, `handle` (the `fs.FSWatcher`), `closed: boolean` (initialized `false`), `events: string[]` (initialized `[]`). `format` gains one new case after the `Fiber` case: `v instanceof Watcher` → `` `#<watcher ${v.path}>` ``.
+
+**Builtins (three entries appended to `BUILTIN_TABLE`, 50 → 53; all errors phase `'builtin'`; `node:fs` import gains `watch`):**
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `watch-dir` | exactly 1 | `path` must be a string; the path must exist (`existsSync` — the `file-exists?` precedent, true for files and directories); creates `watch(path, { persistent: false }, cb)` where `cb(eventType)` pushes the event-type string (`'rename'`/`'change'`) onto `watcher.events` while `!watcher.closed`; the Watcher is constructed first (`new Watcher(path, null)`), then `watcher.handle = watch(...)` so the callback closes over the instance; returns the Watcher | `builtin: watch-dir expects 1 argument, got <n>`; `builtin: watch-dir expects a string, got <format(v)>`; `builtin: watch-dir: no such directory: <path>` |
+| `watch-events` | exactly 1 | `w` must be a Watcher; a closed watcher throws; otherwise returns the buffered events as a list (a copy) AND clears the buffer | `builtin: watch-events expects 1 argument, got <n>`; `builtin: watch-events expects a watcher, got <format(v)>`; `builtin: watch-events: watcher is closed` |
+| `watch-close` | exactly 1 | `w` must be a Watcher; closing an already-closed watcher throws; otherwise `w.handle.close()`, sets `w.closed = true`, returns the Watcher | `builtin: watch-close expects 1 argument, got <n>`; `builtin: watch-close expects a watcher, got <format(v)>`; `builtin: watch-close: watcher is already closed` |
+
+**Name-collision check:** none of the three names collides with the 50 existing entries. **Poll model:** `fs.watch` with `{ persistent: false }` never keeps the process alive and never runs a callback during synchronous evaluation — events queue in `events` and are observed only when `watch-events` drains them (the test awaits between polls to let the event loop fire the callback). `watch-events` returns a copy (`events.slice()`) then empties the live buffer (`events.length = 0`) — draining twice in a row yields the events then `()`. The callback guards on `!watcher.closed` so a late event after `watch-close` cannot mutate a closed watcher's buffer.
+
+### v0.9.3 Heap utilities — `heap-dump` / `mem-usage` (src/builtins.js)
+
+Sxpr has no manual memory management (JS owns the heap), so the honest v0.9 GC artifact is introspection. Two entries appended (53 → 55; all errors phase `'builtin'`). **Name-collision check:** neither collides with the 53 existing names.
+
+**The Environment capture:** `builtins.js` already captures the write sink in a module-level `let write` (reassigned by `installGlobals`). v0.9 adds a parallel module-level `let installedEnv = null`, assigned inside `installGlobals` at the same timing (right after `const env = new Environment(null)`, before the table loop — the instance is mutated in place, so the dump sees every later `define`). The `heap-dump` entry reads `installedEnv` from inside its function body (the §v0.5.7 TDZ rule: `let` module bindings are read only inside function bodies).
+
+| name | arity | behavior | exact error strings |
+|---|---|---|---|
+| `heap-dump` | exactly 0 | returns a list of `(name type)` pairs — one per binding in the captured global env (builtins and user defines alike), sorted alphabetically by name (`[...env.bindings.keys()].sort()`); each pair is `[new Sym(name), typeString]` (the `Sym` is what makes `(assoc 'f (heap-dump))` match — `deepEqual(Sym('f), el[0])`); `typeString` via the type table below | `builtin: heap-dump expects 0 arguments, got <n>` |
+| `mem-usage` | exactly 0 | returns `process.memoryUsage().heapUsed` as a JS number | `builtin: mem-usage expects 0 arguments, got <n>` |
+
+**Type table (`typeName(v)`, module-level helper in `builtins.js`; checks in this exact order):** `typeof 'number'` → `"number"`; `typeof 'string'` → `"string"`; `typeof 'boolean'` → `"boolean"`; `instanceof Sym` → `"symbol"`; `Array.isArray` → `"list"`; `instanceof Closure` → `"closure"`; `instanceof Macro` → `"macro"`; `instanceof Fiber` → `"fiber"`; `instanceof Watcher` → `"watcher"`; `typeof 'function'` → `"builtin"`; else `"unknown"` (unreachable for env values). The `./ast.js` import widens to `{ format, Closure, Sym, Macro, Fiber, Watcher }`.
+
+**Pinned:** `(define x 5)` + `(assoc 'x (heap-dump))` → `(x number)`; `(assoc '+ (heap-dump))` → `(+ builtin)`; `(define f (fiber 1))` + `(assoc 'f (heap-dump))` → `(f fiber)`; entries sorted alphabetically; `(mem-usage)` → positive integer.
+
+### v0.9.4 Exact-errors table (every v0.9 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| eval | `(yield)` | `eval: yield expects 1 argument, got 0` |
+| eval | `(yield 1 2)` | `eval: yield expects 1 argument, got 2` |
+| eval | `(yield 1)` outside any fiber (plain evaluate path) | `eval: yield outside of fiber` |
+| eval | `(resume)` | `eval: resume expects 1 argument, got 0` |
+| eval | `(resume f 1)` | `eval: resume expects 1 argument, got 2` |
+| eval | `(resume 5)` | `eval: resume expects a fiber, got 5` |
+| eval | `(resume "ab")` | `eval: resume expects a fiber, got ab` |
+| eval | `(resume (quote (1)))` | `eval: resume expects a fiber, got (1)` |
+| eval | `(resume f)` after f is exhausted | `eval: resume: fiber is exhausted` |
+| eval | `(resume f)` from inside f's own body (reentrant) | `eval: resume: fiber is already running` |
+| builtin | `(watch-dir)` | `builtin: watch-dir expects 1 argument, got 0` |
+| builtin | `(watch-dir 5)` | `builtin: watch-dir expects a string, got 5` |
+| builtin | `(watch-dir "no-such-dir")` (missing path) | `builtin: watch-dir: no such directory: no-such-dir` |
+| builtin | `(watch-events)` | `builtin: watch-events expects 1 argument, got 0` |
+| builtin | `(watch-events 5)` | `builtin: watch-events expects a watcher, got 5` |
+| builtin | `(watch-events (quote (1)))` | `builtin: watch-events expects a watcher, got (1)` |
+| builtin | `(watch-events w)` on a closed watcher | `builtin: watch-events: watcher is closed` |
+| builtin | `(watch-close)` | `builtin: watch-close expects 1 argument, got 0` |
+| builtin | `(watch-close 5)` | `builtin: watch-close expects a watcher, got 5` |
+| builtin | `(watch-close w)` twice | `builtin: watch-close: watcher is already closed` |
+| builtin | `(heap-dump 1)` | `builtin: heap-dump expects 0 arguments, got 1` |
+| builtin | `(heap-dump 1 2)` | `builtin: heap-dump expects 0 arguments, got 2` |
+| builtin | `(mem-usage 1)` | `builtin: mem-usage expects 0 arguments, got 1` |
+| builtin | `(mem-usage 1 2)` | `builtin: mem-usage expects 0 arguments, got 2` |
+
+(`(fiber)` and `(fiber …)` have no arity error — zero or more datums; `(heap-dump)` and `(mem-usage)` with zero args are legal, not errors.)
+
+### v0.9.5 `examples/v09.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` except the single `(watch-close w)` form, which the §5 echo rule prints (its value is the Watcher — the second `#<watcher examples>` line is part of the pinned stdout). File content (pinned):
+
+```
+; v09.sxpr — v0.9 feature tour (SPEC.md §v0.9)
+; Run: node bin/sxpr.js examples/v09.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block:
+; #<fiber new>
+; 1
+; 2
+; 42
+; (f fiber)
+; yes
+; #<watcher examples>
+; #<watcher examples>
+; 8
+
+; --- fibers -------------------------------------------------------------------
+(define f (fiber (yield 1) (yield 2) 42))
+(display f)
+(display (resume f))
+(display (resume f))
+(display (resume f))
+
+; --- heap utilities -------------------------------------------------------------
+(display (assoc 'f (heap-dump)))
+(display (if (> (mem-usage) 0) "yes" "no"))
+
+; --- filesystem watcher -----------------------------------------------------------
+(define w (watch-dir "examples"))
+(display w)
+(watch-close w)
+
+; --- nested fiber -----------------------------------------------------------------
+(display (resume (fiber (resume (fiber 7)) (yield 8) 9)))
+```
+
+`node bin/sxpr.js examples/v09.sxpr` must print exactly the 9 lines pinned above. Derivation notes: `(define f (fiber (yield 1) (yield 2) 42))` is silent (define); `(display f)` → `#<fiber new>` (state new); the three `(display (resume f))` → `1`, `2`, `42` (the two yields, then the last body value; f ends `done`); `(assoc 'f (heap-dump))` → the captured global env contains `f` → `[Sym('f), 'fiber]` → `(f fiber)`; `(if (> (mem-usage) 0) "yes" "no")` → `yes` (heapUsed is always positive in a live process); `(define w (watch-dir "examples"))` silent, `(display w)` → `#<watcher examples>` (the path as written); `(watch-close w)` echoes its return value (the Watcher) → `#<watcher examples>`; the nested-fiber line → `8` (the outer body resumes the inner `(fiber 7)` to `7`, then suspends at `(yield 8)` — the first resume returns `8`). The watch-dir path is the literal relative path `examples` (resolved against the process cwd = project root, the `examples/v07-lib.sxpr` precedent) so the `#<watcher examples>` line is deterministic.
+
+### v0.9.6 v0.1–v0.8 compatibility matrix
+
+- `test/eval.test.js` / `test/tco.test.js` / `test/macro.test.js` / `test/quasiquote.test.js` / `test/iter.test.js` / `test/apply.test.js` / `test/error.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/do.test.js`: `evaluate`'s tail loop and the twenty-one existing special-form cases are byte-identical; the only changes are three `SPECIAL_FORMS` entries (`fiber`/`resume`/`yield`), three new `case` blocks in `runLoop`, the `evalGen`/`evalOperandGen`/`evalDoGen`/`resolveQuasiquoteGen`/`fiberBodyGen` helpers (additive — no existing code path calls them), and the `activeFiber` slot. No existing test source uses `fiber`, `resume`, or `yield` as a bare Sxpr symbol or in call position (the pinned v02–v08 example sources and every test source were checked) → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v08 example captures.
+- `test/builtins.test.js` / `test/stdlib.test.js` / `test/numlib.test.js` / `test/io.test.js` / `test/parseint.test.js` / `test/sort.test.js` / `test/error.test.js` / `test/strings.test.js` / `test/assoc.test.js` / `test/gensym.test.js` / `test/conversions.test.js` / `test/mutate.test.js`: the 50 existing entries are reproduced **verbatim** inside `BUILTIN_TABLE` (v0.1's 17 with `eval`-phase strings and pinned quirks — `cons(1,[2])` formatting `a`, `car([])`/`cdr([])` zero-arg-check-first; v0.2's 12 and v0.3's 7 with `renderArg`; v0.4's `parse-int` `-0` → `0` normalization; v0.5's `sort`/`error`; v0.6's `assoc` and five string comparisons; v0.7's `gensym`; v0.8's four); the five v0.9 entries are appended → all pass unchanged. `test/builtins.test.js` uses a fixed table (it does not enumerate `Object.keys(BUILTIN_TABLE)`), so appending entries cannot break it.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, usage text, square/fib stdouts unaffected.
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`); `Fiber`/`Watcher` are consumed by `test/fiber.test.js`/`test/watch.test.js`/`test/heap.test.js` via `../src/ast.js` directly (the §v0.3 `Macro` precedent — the one documented exception to graft 5); `installedEnv` stays module-internal to `builtins.js` (the §v0.2.7/§v0.5.7 precedent).

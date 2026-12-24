@@ -1,5 +1,5 @@
 /**
- * @typedef {number | string | boolean | Sym | Value[] | Closure | Macro} Value
+ * @typedef {number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher} Value
  */
 
 export class Sym {
@@ -32,6 +32,26 @@ export class Macro {
   }
 }
 
+export class Fiber {
+  /** @param {Value[]} forms @param {Environment} env @param {Generator} gen */
+  constructor(forms, env, gen) {
+    this.forms = forms;
+    this.env = env;
+    this.gen = gen;
+    this.state = 'new';
+  }
+}
+
+export class Watcher {
+  /** @param {string} path @param {import('node:fs').FSWatcher} handle */
+  constructor(path, handle) {
+    this.path = path;
+    this.handle = handle;
+    this.closed = false;
+    this.events = [];
+  }
+}
+
 export function format(v) {
   if (typeof v === 'number') return String(v);
   if (typeof v === 'string') return v;
@@ -40,6 +60,8 @@ export function format(v) {
   if (Array.isArray(v)) return `(${v.map(format).join(' ')})`;
   if (v instanceof Closure) return `#<closure (${v.params.join(' ')})>`;
   if (v instanceof Macro) return `#<macro ${v.name}>`;
+  if (v instanceof Fiber) return `#<fiber ${v.state}>`;
+  if (v instanceof Watcher) return `#<watcher ${v.path}>`;
   if (typeof v === 'function') return '#<builtin>';
   return String(v);
 }

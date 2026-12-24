@@ -1,0 +1,31 @@
+; v09.sxpr — v0.9 feature tour (SPEC.md §v0.9)
+; Run: node bin/sxpr.js examples/v09.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block:
+; #<fiber new>
+; 1
+; 2
+; 42
+; (f fiber)
+; yes
+; #<watcher examples>
+; #<watcher examples>
+; 8
+
+; --- fibers -------------------------------------------------------------------
+(define f (fiber (yield 1) (yield 2) 42))
+(display f)
+(display (resume f))
+(display (resume f))
+(display (resume f))
+
+; --- heap utilities -------------------------------------------------------------
+(display (assoc (quote f) (heap-dump)))
+(display (if (> (mem-usage) 0) "yes" "no"))
+
+; --- filesystem watcher -----------------------------------------------------------
+(define w (watch-dir "examples"))
+(display w)
+(watch-close w)
+
+; --- nested fiber -----------------------------------------------------------------
+(display (resume (fiber (resume (fiber 7)) (yield 8) 9)))

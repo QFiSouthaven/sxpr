@@ -1,8 +1,8 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, watch } from 'node:fs';
 
 function checkNumber(op, v) {
   if (typeof v !== 'number') {
@@ -125,6 +125,20 @@ function checkFunction(name, v) {
 function renderArg(v) { return typeof v === 'string' ? JSON.stringify(v) : format(v); }
 function checkNumbers(name, args) { for (const v of args) { if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects numbers, got ${renderArg(v)}`); } }
 
+function typeName(v) {
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'string') return 'string';
+  if (typeof v === 'boolean') return 'boolean';
+  if (v instanceof Sym) return 'symbol';
+  if (Array.isArray(v)) return 'list';
+  if (v instanceof Closure) return 'closure';
+  if (v instanceof Macro) return 'macro';
+  if (v instanceof Fiber) return 'fiber';
+  if (v instanceof Watcher) return 'watcher';
+  if (typeof v === 'function') return 'builtin';
+  return 'unknown';
+}
+
 function stableMergeSort(arr, less) {
   if (arr.length <= 1) return arr.slice();
   const mid = Math.floor(arr.length / 2);
@@ -143,6 +157,7 @@ function stableMergeSort(arr, less) {
 // Module-level sink: the hoisted table's `display` entry closes over `write`,
 // so installGlobals rebinds this binding from opts instead of declaring a local.
 let write = (s) => process.stdout.write(s);
+let installedEnv = null;
 
 export function deepEqual(a, b) {
   if (a === b) return true;
@@ -347,11 +362,17 @@ export const BUILTIN_TABLE = {
     for (const el of v) lst.push(el);
     return lst;
   },
+  'watch-dir': (args) => { if (args.length !== 1) throw new SxprError('builtin', `watch-dir expects 1 argument, got ${args.length}`); const [p] = args; if (typeof p !== 'string') throw new SxprError('builtin', `watch-dir expects a string, got ${format(p)}`); if (!existsSync(p)) throw new SxprError('builtin', `watch-dir: no such directory: ${p}`); const watcher = new Watcher(p, null); watcher.handle = watch(p, { persistent: false }, (eventType) => { if (!watcher.closed) watcher.events.push(eventType); }); return watcher; },
+  'watch-events': (args) => { if (args.length !== 1) throw new SxprError('builtin', `watch-events expects 1 argument, got ${args.length}`); const [w] = args; if (!(w instanceof Watcher)) throw new SxprError('builtin', `watch-events expects a watcher, got ${format(w)}`); if (w.closed) throw new SxprError('builtin', 'watch-events: watcher is closed'); const events = w.events.slice(); w.events.length = 0; return events; },
+  'watch-close': (args) => { if (args.length !== 1) throw new SxprError('builtin', `watch-close expects 1 argument, got ${args.length}`); const [w] = args; if (!(w instanceof Watcher)) throw new SxprError('builtin', `watch-close expects a watcher, got ${format(w)}`); if (w.closed) throw new SxprError('builtin', 'watch-close: watcher is already closed'); w.handle.close(); w.closed = true; return w; },
+  'heap-dump': (args) => { if (args.length !== 0) throw new SxprError('builtin', `heap-dump expects 0 arguments, got ${args.length}`); return [...installedEnv.bindings.keys()].sort().map((name) => [new Sym(name), typeName(installedEnv.bindings.get(name))]); },
+  'mem-usage': (args) => { if (args.length !== 0) throw new SxprError('builtin', `mem-usage expects 0 arguments, got ${args.length}`); return process.memoryUsage().heapUsed; },
 };
 
 export function installGlobals(opts = {}) {
   write = opts.write ?? ((s) => process.stdout.write(s));
   const env = new Environment(null);
+  installedEnv = env;
   for (const [name, fn] of Object.entries(BUILTIN_TABLE)) {
     env.define(name, fn);
   }

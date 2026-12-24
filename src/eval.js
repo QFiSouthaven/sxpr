@@ -15,9 +15,10 @@
  * Updated for v0.6: eval special form (SPEC.md §v0.6.1)
  * Updated for v0.7: import/case special forms (SPEC.md §v0.7.1–§v0.7.2)
  * Updated for v0.8: do special form (SPEC.md §v0.8.3)
+ * Updated for v0.9: fibers — fiber/resume/yield + evalGen mirror (SPEC.md §v0.9.1)
  */
 import { SxprError } from './errors.js';
-import { Sym, Closure, format, Macro } from './ast.js';
+import { Sym, Closure, format, Macro, Fiber } from './ast.js';
 import { Environment } from './env.js';
 import { installGlobals, BUILTIN_TABLE, deepEqual } from './builtins.js';
 import { readFileSync } from 'node:fs';
@@ -41,6 +42,7 @@ const MAX_WHILE_ITERATIONS = 1_000_000;
 const MAX_DO_ITERATIONS = 1_000_000;
 
 const activeImports = [];
+let activeFiber = null;
 
 const SPECIAL_FORMS = [
   'define',
@@ -64,6 +66,9 @@ const SPECIAL_FORMS = [
   'import',
   'case',
   'do',
+  'fiber',
+  'resume',
+  'yield',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -125,6 +130,11 @@ function clauseLabels(c) {
  * (SPEC §v0.2.1: "reassigns (expr, frame) and CONTINUES the loop instead of
  * making a JS recursive call"). This is what lets the MAX_MACRO_EXPANSIONS /
  * MAX_DEPTH guards fire before the JS stack overflows.
+ *
+ * v0.9 (§v0.9.1): gains the fiber/resume/yield cases. The plain path never
+ * suspends — `case 'yield'` is arity-checked and then throws
+ * `yield outside of fiber`; only evalGen (the generator mirror below) can
+ * suspend, and it is entered only through a Fiber's body generator.
  */
 function runLoop(exp, env) {
   let expr = exp;
@@ -513,6 +523,33 @@ function runLoop(exp, env) {
           // MAX_DEPTH SxprError (tco.test.js regression). Behavior unchanged.
           return evalDo(expr, frame);
         }
+        case 'yield': {
+          // (yield v) — v0.9 §v0.9.1: arity first, then the error — the plain
+          // path never suspends; only evalGen (fiber bodies) can yield.
+          if (expr.length !== 2) {
+            throw new SxprError('eval', `yield expects 1 argument, got ${expr.length - 1}`);
+          }
+          throw new SxprError('eval', 'yield outside of fiber');
+        }
+        case 'fiber': {
+          // (fiber body…) — v0.9 §v0.9.1: the body lives in makeFiber (below),
+          // following the `case 'do'`/evalDo precedent — inline locals
+          // (forms/root) enlarge runLoop's JS frame at every nesting level and
+          // let a native RangeError win over the MAX_DEPTH SxprError on
+          // 1001-paren non-tail nesting (tco.test.js regression). Behavior
+          // unchanged: zero or more unevaluated datums (no arity error), the
+          // body runs in the global env via fiberBodyGen (lazy — creating the
+          // generator evaluates nothing), the Fiber starts in state 'new', and
+          // the form returns directly (not TCO-looped).
+          return makeFiber(expr, frame);
+        }
+        case 'resume': {
+          // (resume f) — v0.9 §v0.9.1: same lift as 'fiber' — the value/prev/it
+          // locals live in resumeFiber (below) so runLoop's frame stays at its
+          // v0.8 size. Check order pinned: arity → operand eval → Fiber type →
+          // already-running → exhausted → advance. Returns directly.
+          return resumeFiber(expr, frame);
+        }
         default: {
           // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),
           // (unless test body…) ≡ (cond ((not test) body…))
@@ -645,6 +682,55 @@ function evalDo(expr, frame) {
   }
 }
 
+/**
+ * v0.9 `(fiber body…)` (SPEC §v0.9.1) — lifted out of runLoop's switch per the
+ * `case 'do'`/evalDo precedent so its locals (forms/root) don't inflate
+ * runLoop's JS frame on non-tail nesting (tco.test.js regression). Returns
+ * directly (no TCO); the Fiber starts in state 'new'.
+ */
+function makeFiber(expr, frame) {
+  const forms = expr.slice(1);
+  let root = frame;
+  while (root.parent) root = root.parent;
+  return new Fiber(forms, root, fiberBodyGen(forms, root));
+}
+
+/**
+ * v0.9 `(resume f)` (SPEC §v0.9.1) — lifted out of runLoop's switch per the
+ * same precedent (the value/prev/it locals live here, not in runLoop's frame).
+ * Check order pinned: arity → operand eval → Fiber type → already-running →
+ * exhausted → advance. Returns directly (no TCO).
+ */
+function resumeFiber(expr, frame) {
+  if (expr.length !== 2) {
+    throw new SxprError('eval', `resume expects 1 argument, got ${expr.length - 1}`);
+  }
+  const value = evalOperand(expr[1], frame);
+  if (!(value instanceof Fiber)) {
+    throw new SxprError('eval', `resume expects a fiber, got ${format(value)}`);
+  }
+  if (value === activeFiber) {
+    throw new SxprError('eval', 'resume: fiber is already running');
+  }
+  if (value.state === 'done') {
+    throw new SxprError('eval', 'resume: fiber is exhausted');
+  }
+  const prev = activeFiber;
+  activeFiber = value;
+  let it;
+  try {
+    it = value.gen.next();
+  } finally {
+    activeFiber = prev;
+  }
+  if (it.done) {
+    value.state = 'done';
+    return it.value; // LAST body value (false for an empty body)
+  }
+  value.state = 'suspended';
+  return it.value; // the yielded value
+}
+
 function expandMacroCall(macro, argDatums, callFrame) {
   const root = expansionChain === null;
   if (root) expansionChain = { count: 0 };
@@ -709,4 +795,631 @@ export function apply(fn, args, label = 'closure') {
 /** Evaluate top-level forms in order; one result per form (SPEC §3.8). */
 export function evalProgram(forms, env) {
   return forms.map((form) => evaluate(form, env));
+}
+
+/**
+ * v0.9 evalGen (SPEC §v0.9.1): the exact generator mirror of runLoop — same
+ * `for (;;) { expr/frame/tailCalls }` structure, same case order, same
+ * validation and messages. Every non-tail sub-evaluation goes through
+ * evalOperandGen so a fiber's body can suspend at (yield v); every direct
+ * `evaluate(head, frame)` call site (atomic application heads) becomes
+ * `yield* evalGen(head, frame)`. The plain evaluate/runLoop path is untouched
+ * — evalGen is additive and is entered only via fiberBodyGen (i.e. by
+ * resuming a Fiber). Dispatch has no Fiber/Watcher self-eval cases (the v0.3
+ * Macro precedent: those values are reached via frame.get/args, never as
+ * expr). The only semantic difference from runLoop is `case 'yield'`, which
+ * suspends here instead of throwing.
+ */
+function* evalGen(exp, env) {
+  let expr = exp;
+  let frame = env;
+  let tailCalls = 0;
+
+  for (;;) {
+    // -- self-evaluating atoms ----------------------------------------------
+    if (typeof expr === 'number' || typeof expr === 'string' || typeof expr === 'boolean') {
+      return expr;
+    }
+
+    // -- symbol lookup (walks the lexical scope chain) -----------------------
+    if (expr instanceof Sym) {
+      return frame.get(expr.name);
+    }
+
+    // -- a closure evaluates to itself ---------------------------------------
+    if (expr instanceof Closure) {
+      return expr;
+    }
+
+    // -- anything else that isn't a list is not a Value ----------------------
+    if (!Array.isArray(expr)) {
+      throw new SxprError('eval', `cannot evaluate: ${format(expr)}`);
+    }
+
+    const head = expr[0];
+
+    if (head instanceof Sym && SPECIAL_FORMS.includes(head.name)) {
+      const form = head.name;
+      switch (form) {
+        case 'define': {
+          // (define (name p…) body…) sugar → Closure + define, return it
+          if (Array.isArray(expr[1])) {
+            checkParams(expr[1]);
+            const name = expr[1][0].name;
+            const params = expr[1].slice(1).map((p) => p.name);
+            const closure = new Closure(params, expr.slice(2), frame);
+            frame.define(name, closure);
+            return closure;
+          }
+          if (!(expr[1] instanceof Sym)) {
+            throw new SxprError('eval', `define parameter must be a symbol, got ${format(expr[1])}`);
+          }
+          const value = yield* evalOperandGen(expr[2], frame);
+          frame.define(expr[1].name, value);
+          return value;
+        }
+        case 'lambda': {
+          if (!Array.isArray(expr[1])) {
+            throw new SxprError('eval', `define parameter must be a symbol, got ${format(expr[1])}`);
+          }
+          checkParams(expr[1]);
+          return new Closure(expr[1].map((p) => p.name), expr.slice(2), frame);
+        }
+        case 'quote': {
+          // (quote datum …) → first datum unevaluated; extras ignored
+          if (expr.length < 2) {
+            throw new SxprError('eval', `quote expects exactly one datum, got ${expr.length - 1}`);
+          }
+          return expr[1];
+        }
+        case 'set!': {
+          // (set! name expr) — overwrite the EXISTING binding in the frame
+          // that owns it; env.js is not modified, the chain is walked directly.
+          if (expr.length !== 3) {
+            throw new SxprError('eval', `set! expects 2 arguments, got ${expr.length - 1}`);
+          }
+          if (!(expr[1] instanceof Sym)) {
+            throw new SxprError('eval', `set! expects a symbol as its first argument, got ${format(expr[1])}`);
+          }
+          const value = yield* evalOperandGen(expr[2], frame);
+          let owner = frame;
+          while (owner && !owner.bindings.has(expr[1].name)) {
+            owner = owner.parent;
+          }
+          if (!owner) {
+            throw new SxprError('eval', `set!: unbound symbol: ${expr[1].name}`);
+          }
+          owner.bindings.set(expr[1].name, value);
+          return value;
+        }
+        case 'if': {
+          // (if test then [else]) — the taken branch is the tail
+          const argc = expr.length - 1;
+          if (argc !== 2 && argc !== 3) {
+            throw new SxprError('eval', `if expects 2 or 3 arguments, got ${argc}`);
+          }
+          if ((yield* evalOperandGen(expr[1], frame)) !== false) {
+            expr = expr[2];
+          } else if (argc === 3) {
+            expr = expr[3];
+          } else {
+            return false;
+          }
+          break; // switch — fall through to the loop's continue
+        }
+        case 'begin': {
+          // (begin e1 e2 …) — all but the last via evalOperandGen; last is tail
+          if (expr.length === 1) {
+            return false;
+          }
+          for (let i = 1; i <= expr.length - 2; i++) {
+            yield* evalOperandGen(expr[i], frame);
+          }
+          expr = expr[expr.length - 1];
+          continue;
+        }
+        case 'let': {
+          // (let ((x 1) (y 2)) body…) — PARALLEL semantics: every binding
+          // expression is evaluated in the OUTER frame before any binding
+          // exists; the body's last expression is the tail.
+          if (expr.length < 2) {
+            throw new SxprError('eval', `let expects at least 2 arguments, got ${expr.length - 1}`);
+          }
+          if (!Array.isArray(expr[1])) {
+            throw new SxprError('eval', `let expects a list of bindings, got ${format(expr[1])}`);
+          }
+          const pairs = [];
+          for (const b of expr[1]) {
+            if (!(Array.isArray(b) && b.length === 2 && b[0] instanceof Sym)) {
+              throw new SxprError('eval', `let binding must be a (symbol expr) pair, got ${format(b)}`);
+            }
+            pairs.push([b[0].name, yield* evalOperandGen(b[1], frame)]);
+          }
+          if (expr.length === 2) {
+            return false; // empty body
+          }
+          const scope = new Environment(frame);
+          for (const [name, value] of pairs) {
+            scope.define(name, value);
+          }
+          frame = scope;
+          for (let i = 2; i <= expr.length - 2; i++) {
+            yield* evalOperandGen(expr[i], frame);
+          }
+          expr = expr[expr.length - 1];
+          continue;
+        }
+        case 'cond': {
+          // (cond (p e…) (p2 e…) (else e…)) — first truthy clause wins; its
+          // last expression is the tail. `else` is legal only as final clause.
+          if (expr.length < 2) {
+            throw new SxprError('eval', `cond expects at least 1 argument, got ${expr.length - 1}`);
+          }
+          const clauses = expr.slice(1);
+          for (let i = 0; i < clauses.length; i++) {
+            const c = clauses[i];
+            if (!(Array.isArray(c) && c.length > 0)) {
+              throw new SxprError('eval', `cond clause must be a list, got ${format(c)}`);
+            }
+            if (c[0] instanceof Sym && c[0].name === 'else' && i !== clauses.length - 1) {
+              throw new SxprError('eval', 'cond: else clause must be last');
+            }
+          }
+          let matched = null;
+          for (const c of clauses) {
+            const isElse = c[0] instanceof Sym && c[0].name === 'else';
+            if (isElse || (yield* evalOperandGen(c[0], frame)) !== false) {
+              matched = c;
+              break;
+            }
+          }
+          if (matched === null || matched.length === 1) {
+            return false; // no clause matched, or winning clause has empty body
+          }
+          for (let i = 1; i <= matched.length - 2; i++) {
+            yield* evalOperandGen(matched[i], frame);
+          }
+          expr = matched[matched.length - 1];
+          continue;
+        }
+        case 'macro': {
+          if (expr.length < 3) {
+            throw new SxprError('eval', `macro expects at least 2 arguments, got ${expr.length - 1}`);
+          }
+          if (!(expr[1] instanceof Sym)) {
+            throw new SxprError('eval', `macro name must be a symbol, got ${format(expr[1])}`);
+          }
+          if (!Array.isArray(expr[2])) {
+            throw new SxprError('eval', `macro parameter list must be a list, got ${format(expr[2])}`);
+          }
+          for (const p of expr[2]) {
+            if (!(p instanceof Sym)) {
+              throw new SxprError('eval', `macro parameter must be a symbol, got ${format(p)}`);
+            }
+          }
+          const macro = new Macro(expr[1].name, expr[2].map(p => p.name), expr.slice(3), frame);
+          frame.define(expr[1].name, macro);
+          return macro;
+        }
+        case 'quasiquote': {
+          // (quasiquote datum …) — v0.4: resolve the template against the
+          // current frame; returns directly, NOT TCO-looped.
+          if (expr.length < 2) {
+            throw new SxprError('eval', `quasiquote expects exactly one datum, got ${expr.length - 1}`);
+          }
+          return yield* resolveQuasiquoteGen(expr[1], frame);
+        }
+        case 'unquote': {
+          // Reached only when an unquote list is evaluated OUTSIDE a
+          // quasiquote walk — the walker consumes nested unquote nodes itself.
+          throw new SxprError('eval', 'unquote outside of quasiquote');
+        }
+        case 'for': {
+          // (for (i start end) body…) — v0.4: half-open start..end-1; the
+          // loop var lives only in a scope parented to the global env, so it
+          // is invisible after the loop. No TCO; returns directly.
+          if (expr.length < 2) {
+            throw new SxprError('eval', `for expects at least 2 arguments, got ${expr.length - 1}`);
+          }
+          const spec = expr[1];
+          if (!(Array.isArray(spec) && spec.length === 3 && spec[0] instanceof Sym)) {
+            throw new SxprError('eval', `for expects a (symbol start end) binding list, got ${format(spec)}`);
+          }
+          const start = yield* evalOperandGen(spec[1], frame);
+          const end = yield* evalOperandGen(spec[2], frame);
+          if (!(Number.isInteger(start) && Number.isInteger(end))) {
+            throw new SxprError('eval', 'for expects integer bounds');
+          }
+          let root = frame;
+          while (root.parent) root = root.parent;
+          const scope = new Environment(root);
+          let result = false;
+          for (let v = start; v < end; v++) {
+            scope.define(spec[0].name, v); // rebinds i each pass (define overwrites in scope only)
+            for (let k = 2; k < expr.length; k++) {
+              result = yield* evalOperandGen(expr[k], scope);
+            }
+          }
+          return result; // zero iterations (start >= end) → false
+        }
+        case 'while': {
+          // (while cond body…) — v0.4: body runs in the current frame (binds
+          // nothing); (while #t) throws at the 1,000,001st pass. No TCO.
+          if (expr.length < 2) {
+            throw new SxprError('eval', `while expects at least 1 argument, got ${expr.length - 1}`);
+          }
+          let result = false;
+          let iterations = 0;
+          for (;;) {
+            const cond = yield* evalOperandGen(expr[1], frame);
+            if (cond === false) break;
+            iterations++;
+            if (iterations > MAX_WHILE_ITERATIONS) {
+              throw new SxprError('eval', 'while exceeded 1000000 iterations');
+            }
+            result = false; // empty body → pass value false
+            for (let k = 2; k < expr.length; k++) {
+              result = yield* evalOperandGen(expr[k], frame);
+            }
+          }
+          return result; // zero passes → false
+        }
+        case 'apply': {
+          if (expr.length !== 3) throw new SxprError('eval', `apply expects 2 arguments, got ${expr.length - 1}`);
+          let fn;
+          if (expr[1] instanceof Sym && Object.prototype.hasOwnProperty.call(BUILTIN_TABLE, expr[1].name)) {
+            fn = BUILTIN_TABLE[expr[1].name];
+          } else if (expr[1] instanceof Sym) {
+            fn = frame.get(expr[1].name);
+            if (fn === undefined) throw new SxprError('eval', `unbound symbol: ${expr[1].name}`);
+          } else if (expr[1] instanceof Closure || typeof expr[1] === 'function') {
+            fn = expr[1];
+          } else {
+            fn = yield* evalOperandGen(expr[1], frame);
+          }
+          if (!(fn instanceof Closure || typeof fn === 'function')) {
+            throw new SxprError('eval', `apply expects a function, got ${format(fn)}`);
+          }
+          const argsValue = yield* evalOperandGen(expr[2], frame);
+          if (!Array.isArray(argsValue)) throw new SxprError('eval', `apply expects a list of arguments, got ${format(argsValue)}`);
+          return apply(fn, argsValue, expr[1] instanceof Sym ? expr[1].name : 'closure');
+        }
+        case 'try': {
+          if (expr.length !== 2) throw new SxprError('eval', `try expects exactly 1 argument, got ${expr.length - 1}`);
+          try {
+            return yield* evalOperandGen(expr[1], frame);
+          } catch (err) {
+            if (err instanceof SxprError) {
+              return err.phase === 'user' ? err.message.slice(err.phase.length + 2) : err.message;
+            }
+            return typeof err?.message === 'string' ? err.message : String(err);
+          }
+        }
+        case 'eval': {
+          if (expr.length !== 2) {
+            throw new SxprError('eval', `eval expects 1 argument, got ${expr.length - 1}`);
+          }
+          const value = yield* evalOperandGen(expr[1], frame);
+          if (typeof value === 'string') {
+            const forms = parseAll(tokenize(value));
+            if (forms.length === 0) {
+              throw new SxprError('eval', 'eval: empty program');
+            }
+            // Every parsed form runs in the CURRENT frame, in order; the LAST
+            // form's value is the result of eval (SPEC §v0.6.1).
+            let result = false;
+            for (const form of forms) {
+              result = yield* evalOperandGen(form, frame);
+            }
+            return result;
+          }
+          return yield* evalOperandGen(value, frame); // number | boolean | Sym | array datum → re-evaluated
+        }
+        case 'import': {
+          // (import path) — v0.7 §v0.7.1: operand evaluated first; module
+          // forms run in the CURRENT frame; the form's value is the path.
+          if (expr.length !== 2) {
+            throw new SxprError('eval', `import expects 1 argument, got ${expr.length - 1}`);
+          }
+          const value = yield* evalOperandGen(expr[1], frame);
+          if (typeof value !== 'string') {
+            throw new SxprError('eval', `import: expects a string path, got ${format(value)}`);
+          }
+          if (activeImports.includes(value)) {
+            throw new SxprError('eval', `import: circular import: ${value}`);
+          }
+          activeImports.push(value);
+          try {
+            let source;
+            try {
+              source = readFileSync(value, 'utf8');
+            } catch (err) {
+              if (err.code === 'ENOENT') throw new SxprError('eval', `import: no such file: ${value}`);
+              throw new SxprError('eval', `import: ${err.message}`);
+            }
+            for (const form of parseAll(tokenize(source))) {
+              yield* evalOperandGen(form, frame); // module forms run in the CURRENT frame, in order
+            }
+          } finally {
+            activeImports.pop();
+          }
+          return value; // the import form's own value is the path string
+        }
+        case 'case': {
+          // (case key clause…) — v0.7 §v0.7.2: labels are data, never
+          // evaluated; first matching clause wins; last body value returned.
+          if (expr.length < 3) {
+            throw new SxprError('eval', 'case requires at least 1 clause');
+          }
+          const key = yield* evalOperandGen(expr[1], frame);
+          let clauses = expr.slice(2);
+          // A lone list operand whose elements are all lists is a clause
+          // GROUP — `(case 5 ((1 "one") (5 "five") (else "x")))`, the
+          // §v0.7.5 example shape — and its elements are the clauses. Spread
+          // clauses (`(case 2 ((1 2 3) "low") (else "hi"))`) and lone
+          // non-list operands (`(case 5 5)`) are already the clause list.
+          if (clauses.length === 1 && Array.isArray(clauses[0]) && clauses[0].length > 0 && clauses[0].every((el) => Array.isArray(el))) {
+            clauses = clauses[0];
+          }
+          for (let i = 0; i < clauses.length; i++) {
+            const c = clauses[i];
+            if (!(Array.isArray(c) && c.length > 0)) {
+              throw new SxprError('eval', `case clause must be a list, got ${format(c)}`);
+            }
+            if (c[0] instanceof Sym && c[0].name === 'else' && i !== clauses.length - 1) {
+              throw new SxprError('eval', 'case: else clause must be last');
+            }
+          }
+          let matched = null;
+          for (const c of clauses) {
+            const isElse = c[0] instanceof Sym && c[0].name === 'else';
+            if (isElse || clauseLabels(c).some((label) => deepEqual(key, label))) {
+              matched = c;
+              break;
+            }
+          }
+          if (matched === null) return false; // no match and no else → #f
+          if (matched.length === 1) return false; // matched clause with empty body → #f
+          let result = false;
+          for (let i = 1; i < matched.length; i++) {
+            result = yield* evalOperandGen(matched[i], frame); // body forms run in order
+          }
+          return result; // LAST body value is the case result
+        }
+        case 'do': {
+          // (do ((var init step) …) (test result…) body…) — v0.8 §v0.8.3.
+          // The generator mirror of evalDo; same validation and cap.
+          return yield* evalDoGen(expr, frame);
+        }
+        case 'yield': {
+          // (yield v) — v0.9 §v0.9.1: THE one semantic difference from
+          // runLoop. The operand is evaluated (it may itself contain nested
+          // yields), then the generator SUSPENDS yielding v; when the fiber
+          // is next resumed, the (yield v) expression evaluates to v (the
+          // value passed to next() is ignored — resume takes no value arg).
+          if (expr.length !== 2) {
+            throw new SxprError('eval', `yield expects 1 argument, got ${expr.length - 1}`);
+          }
+          const v = yield* evalOperandGen(expr[1], frame);
+          yield v;
+          return v;
+        }
+        case 'fiber': {
+          // (fiber body…) — v0.9 §v0.9.1: mirrors the runLoop case (operand
+          // datums via slice; root = bottom of the frame chain). Returns
+          // directly (not TCO-looped); the Fiber starts in state 'new'.
+          const forms = expr.slice(1);
+          let root = frame;
+          while (root.parent) root = root.parent;
+          return new Fiber(forms, root, fiberBodyGen(forms, root));
+        }
+        case 'resume': {
+          // (resume f) — v0.9 §v0.9.1: mirrors the runLoop case (operand via
+          // yield* evalOperandGen; same activeFiber checks and check order:
+          // arity → operand eval → Fiber type → already-running → exhausted
+          // → advance). Returns directly.
+          if (expr.length !== 2) {
+            throw new SxprError('eval', `resume expects 1 argument, got ${expr.length - 1}`);
+          }
+          const value = yield* evalOperandGen(expr[1], frame);
+          if (!(value instanceof Fiber)) {
+            throw new SxprError('eval', `resume expects a fiber, got ${format(value)}`);
+          }
+          if (value === activeFiber) {
+            throw new SxprError('eval', 'resume: fiber is already running');
+          }
+          if (value.state === 'done') {
+            throw new SxprError('eval', 'resume: fiber is exhausted');
+          }
+          const prev = activeFiber;
+          activeFiber = value;
+          let it;
+          try {
+            it = value.gen.next();
+          } finally {
+            activeFiber = prev;
+          }
+          if (it.done) {
+            value.state = 'done';
+            return it.value; // LAST body value (false for an empty body)
+          }
+          value.state = 'suspended';
+          return it.value; // the yielded value
+        }
+        default: {
+          // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),
+          // (unless test body…) ≡ (cond ((not test) body…))
+          const name = form; // 'when' or 'unless'
+          if (expr.length < 2) {
+            throw new SxprError('eval', `${name} expects at least 1 argument, got ${expr.length - 1}`);
+          }
+          const test = yield* evalOperandGen(expr[1], frame);
+          const taken = name === 'when' ? test !== false : test === false;
+          if (!taken || expr.length === 2) {
+            return false;
+          }
+          for (let i = 2; i <= expr.length - 2; i++) {
+            yield* evalOperandGen(expr[i], frame);
+          }
+          expr = expr[expr.length - 1];
+          continue;
+        }
+      }
+      // the 'if' case broke out of the switch — continue the tail loop
+      continue;
+    }
+
+    // -- application ----------------------------------------------------------
+    // Operator first, then operands left-to-right (SPEC §3.8). A compound
+    // (array) head goes through the depth-guarded evalOperandGen; atomic and
+    // lambda-literal heads are evaluated directly via evalGen (no depth cost).
+    const operator = Array.isArray(head) ? yield* evalOperandGen(head, frame) : yield* evalGen(head, frame);
+
+    // Macro templates evaluate via the PLAIN expander: a (yield) inside a
+    // macro template called from a fiber throws `eval: yield outside of
+    // fiber` — documented boundary, same class as builtins (§v0.9.1).
+    if (operator instanceof Macro) {
+      return expandMacroCall(operator, expr.slice(1), frame);
+    }
+
+    const args = [];
+    for (const arg of expr.slice(1)) {
+      args.push(yield* evalOperandGen(arg, frame)); // .map cannot host yield*
+    }
+
+    if (operator instanceof Closure) {
+      const label = head instanceof Sym ? head.name : 'closure';
+      if (args.length !== operator.params.length) {
+        throw new SxprError('eval', `${label} expects ${operator.params.length} argument(s), got ${args.length}`);
+      }
+      tailCalls++;
+      if (tailCalls > MAX_TAIL_ITERATIONS) {
+        throw new SxprError('eval', 'maximum recursion depth exceeded');
+      }
+      frame = new Environment(operator.env);
+      operator.params.forEach((p, i) => frame.define(p, args[i]));
+      if (operator.body.length === 0) {
+        return false; // empty body → false
+      }
+      for (let i = 0; i <= operator.body.length - 2; i++) {
+        yield* evalOperandGen(operator.body[i], frame);
+      }
+      expr = operator.body[operator.body.length - 1];
+      continue; // TCO step — closure bodies apply via the generator path
+    }
+
+    if (typeof operator === 'function') {
+      return operator(args); // builtin: invoked normally once args are evaluated
+    }
+
+    if (args.length === 0) {
+      return operator; // (x) — a lone value wrapped in parens evaluates to itself
+    }
+
+    throw new SxprError('eval', `not a function: ${format(operator)}`);
+  }
+}
+
+/** Generator mirror of evalOperand (SPEC §v0.9.1): the depth-guarded entry. */
+function* evalOperandGen(exp, env) {
+  if (depth >= MAX_DEPTH) {
+    throw new SxprError('eval', 'maximum recursion depth exceeded');
+  }
+  depth++;
+  try {
+    return yield* evalGen(exp, env);
+  } finally {
+    depth--;
+  }
+}
+
+/**
+ * Generator mirror of resolveQuasiquote (SPEC §v0.9.1): (unquote e) nodes
+ * evaluate via yield* evalOperandGen(e, env); nested quasiquote templates are
+ * rebuilt; arrays are rebuilt element-wise (node.map cannot host yield*, so
+ * the new array is built with a for…of loop). Atoms self-evaluate; the input
+ * datum is never mutated.
+ */
+function* resolveQuasiquoteGen(node, env) {
+  if (Array.isArray(node)) {
+    if (node[0] instanceof Sym && node[0].name === 'unquote' && node.length >= 2) {
+      return yield* evalOperandGen(node[1], env); // (unquote e) → e's VALUE; extra elements ignored
+    }
+    if (node[0] instanceof Sym && node[0].name === 'quasiquote' && node.length >= 2) {
+      return [new Sym('quasiquote'), yield* resolveQuasiquoteGen(node[1], env)];
+    }
+    const out = [];
+    for (const el of node) {
+      out.push(yield* resolveQuasiquoteGen(el, env)); // NEW array, input never mutated
+    }
+    return out;
+  }
+  return node; // self-evaluating atom
+}
+
+/**
+ * Generator mirror of evalDo (SPEC §v0.9.1): same validation messages, same
+ * MAX_DO_ITERATIONS cap; every evalOperand call site becomes
+ * yield* evalOperandGen. Returns directly (no TCO), like evalDo.
+ */
+function* evalDoGen(expr, env) {
+  // (do ((var init step) …) (test result…) body…)
+  const bindings = expr[1];
+  if (!Array.isArray(bindings)) {
+    throw new SxprError('eval', 'do: binding must be (var init) or (var init step)');
+  }
+  for (const b of bindings) {
+    if (!(Array.isArray(b) && (b.length === 2 || b.length === 3) && b[0] instanceof Sym)) {
+      throw new SxprError('eval', 'do: binding must be (var init) or (var init step)');
+    }
+  }
+  const testClause = expr[2];
+  if (!(Array.isArray(testClause) && testClause.length >= 1)) {
+    throw new SxprError('eval', 'do: test clause must be a list');
+  }
+  let root = env;
+  while (root.parent) root = root.parent;
+  let scope = new Environment(root);
+  for (const b of bindings) {
+    scope.define(b[0].name, yield* evalOperandGen(b[1], env)); // inits: enclosing frame, left-to-right
+  }
+  let iterations = 0;
+  for (;;) {
+    iterations++;
+    if (iterations > MAX_DO_ITERATIONS) {
+      throw new SxprError('eval', 'do exceeded 1000000 iterations');
+    }
+    if ((yield* evalOperandGen(testClause[0], scope)) !== false) {
+      let result = false; // (test) with no results → #f
+      for (let i = 1; i < testClause.length; i++) {
+        result = yield* evalOperandGen(testClause[i], scope);
+      }
+      return result; // LAST result value
+    }
+    for (let k = 3; k < expr.length; k++) {
+      yield* evalOperandGen(expr[k], scope); // body runs in the current iteration scope
+    }
+    const next = [];
+    for (const b of bindings) {
+      next.push(b.length === 3
+        ? [b[0].name, yield* evalOperandGen(b[2], scope)] // step evaluated in the current scope
+        : [b[0].name, scope.get(b[0].name)]);              // no step → carry the current value (incl. set!)
+    }
+    scope = new Environment(root);
+    for (const [name, value] of next) scope.define(name, value);
+  }
+}
+
+/**
+ * Fiber body generator (SPEC §v0.9.1): evaluates the fiber's body forms in
+ * order through evalGen and returns the last value (empty body → false).
+ * Creating the generator evaluates nothing (generators are lazy), so a fiber
+ * starts in state 'new' with nothing evaluated.
+ */
+function* fiberBodyGen(forms, env) {
+  let result = false;
+  for (const form of forms) {
+    result = yield* evalGen(form, env);
+  }
+  return result;
 }
