@@ -4950,3 +4950,211 @@ Derivation notes: line 1 `(remove 1 (quote (1 2 1 3)))` → `(2 3)` (both `1`s d
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `remove`, `dedupe`, `vector-copy`, `vector-fill!` in sorted position (the §v0.12–§v0.20 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`); `Vector` is consumed by `test/vext.test.js` via `../src/ast.js` directly (the §v0.20 `test/apply.test.js` `Macro`-from-`ast.js` direct-import precedent) — no barrel change.
+
+## v0.22 — flatten, partition, replicate
+
+**Scope.** v0.22 adds exactly three features — **`flatten`** (a new `BUILTIN_TABLE` entry, 143 → 146: recursive list flattening — the §v0.21 `dedupe` sibling on the §v0.2 `listArity`/`checkListArg` pair), **`partition`** (a new entry: the truthy/falsy split — the §v0.14 `higherOrder` check order expressed with `listArity` + `checkCallableB` + `checkListArg` and the §v0.2.7 `apply` path), and **`replicate`** (a new entry: a list of `n` copies of any value `x` — the §v0.15 `list-set!` inline-check precedent for `n`, the §v0.21 `vector-fill!` value precedent for `x`) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.21 remain in force verbatim; this section extends §3.10 (builtin table: 143 → 146 entries); it adds no new value class, no new `format` case, no new error phase (every v0.22 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.21.
+
+**Files touched by v0.22** (every other path in the tree stays byte-identical to v0.21):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (143 → 146: `flatten`, `partition`, `replicate`); the 143 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20/§v0.21 named-const precedent — `flattenFn` (the §v0.21 `dedupeFn` non-array-`args` guard + `listArity` + `checkListArg`, with a module-level `flattenValue` recursion helper), `partitionFn` (`listArity` + `checkCallableB` + `checkListArg` + the §v0.2.7 `apply` path — the §v0.14 `higherOrder` check order without the factory), `replicateFn` (`listArity` + one inline non-negative-integer check — the §v0.15 `list-set!` custom-wording precedent); **no import changes** — `SxprError`, `format`, `Sym`, `Closure` and `apply` are already imported from `./errors.js`/`./ast.js`/`./eval.js` |
+| `test/flatten.test.js` | create — the §v0.22.1 battery: `flatten` direct-call value + error rows (the §v0.21 `test/remove.test.js` `env.get(name)(args)` pattern) plus `runSource` rows |
+| `test/partition.test.js` | create — the §v0.22.2/§v0.22.3 battery: `partition` + `replicate` direct-call value + error rows incl. the shared-reference proof (`===` on the two slots of `(replicate 2 (quote (1)))`) plus `runSource` rows |
+| `examples/v22.sxpr` | create — the §v0.22.5 program; header comment pins the 7-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.21 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.21 precedent) |
+
+**Name-collision check (re-verified against the current 143-key table).** `flatten`, `partition` and `replicate` are all **NOT** existing `BUILTIN_TABLE` keys — re-verified by enumerating the shipped table and grepping `src/`: the list family is `cons`/`car`/`cdr`/`list`/`append`/`take`/`drop`/`range`/`zip`/`member`/`member?`/`last`/`reverse`/`remove`/`dedupe`/`list-ref`/`list-set!`/`list-copy` with no `flatten`; `partition` occurs nowhere in `src/` (the word appears only as a test *name* string — `group-by`'s "even/odd partition" in `test/wrangle.test.js` — never as a key); `replicate` occurs nowhere in `src/`, `test/` or the table (the §v0.21 `vector-fill!` fills a vector but is a distinct name). The three new keys add no aliasing and change no existing lookup. Table count: 143 → 146.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — arity helper (flatten calls it with n = 1; partition/replicate with n = 2):
+//   listArity('flatten', args, 1)   → `builtin: flatten expects 1 argument, got <n>`
+//   listArity('partition', args, 2) → `builtin: partition expects 2 arguments, got <n>`
+//   listArity('replicate', args, 2) → `builtin: replicate expects 2 arguments, got <n>`
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.2 — list-type helper (flatten/partition call it with pos = '', so the message is
+//   `${name} expects a list, got ${format(v)}` — the ` as its <pos> argument` clause is dropped):
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.11 — the handler-push! callable contract, factored into checkCallableB at v0.14
+//   (partition calls it with its name replaced — the v0.11 inline wording is
+//   `handler-push! expects a function, got ${format(f)}`, same shape; a Macro is NOT
+//   callable — the v0.14 procedure? rule):
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+```
+
+### v0.22.1 `flatten` — recursive list flattening (src/builtins.js)
+
+`(flatten lst)` — exactly one argument (else `builtin: flatten expects 1 argument, got <n>` — the §v0.2 `listArity` wording, the §v0.21 `dedupe` sibling); `lst` must be a list (else `builtin: flatten expects a list, got <formatted value>` — the §v0.2 `checkListArg(name, '', v)` wording). Check order pinned: arity → `lst`. Direct calls with a non-array `args` (the §v0.21.5 `env.get(name)(args)` pattern, e.g. `env.get('flatten')(5)`) carry the §v0.21 `dedupeFn` guard — `if (!Array.isArray(args)) checkListArg('flatten', '', args);` — so the bare value IS the argument and the message composes `builtin: flatten expects a list, got 5` instead of `listArity` reading `(5).length` as `undefined` and reporting `expects 1 argument, got undefined`.
+
+Returns a **new** flat list of every atom reachable through nested lists: each element of `lst` is either (a) a list → recursively flattened and spliced in place, or (b) a non-list value → included as-is. Only `Array` (list structure) is traversed — `Vector`, `HashMap`, `Closure`, `Macro`, `Fiber`, `Watcher`, builtin functions and `Sym`/number/string/boolean are **all atoms**, never traversed (the value model distinguishes them from list structure; `deep-copy` §v0.18 recurses through `Vector`/`HashMap` but `flatten` does not — a `Vector` is one atom here). **No cycle guard** (the §v0.18 `deep-copy` precedent — a self-referencing list built with `set-car!` would recurse forever; documented, not handled). The input is never mutated.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'vector-fill!': vectorFillFn,`; the §v0.20/§v0.21 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.22 — recursive list flattening (the §v0.21 dedupe sibling on the v0.2 helper pair).
+// Only Array structure is traversed: Vector/HashMap/Closure/Macro/Fiber/Watcher/builtin
+// functions and number/string/boolean/Sym are all atoms (the value model — deep-copy
+// §v0.18 recurses through Vector/HashMap but flatten does not). No cycle guard (the
+// §v0.18 deep-copy precedent — a self-referencing list via set-car! would recurse
+// forever; documented, not handled). The input is never mutated.
+function flattenValue(v) {
+  if (Array.isArray(v)) {
+    const out = [];
+    for (const el of v) out.push(...flattenValue(el)); // list → recursively flattened and spliced in place
+    return out; // NEW array — [] → []
+  }
+  return [v]; // non-list value → included as-is (every non-Array value is an atom here)
+}
+const flattenFn = (args) => {
+  if (!Array.isArray(args)) checkListArg('flatten', '', args); // non-array args (the §v0.21.5 direct-call rows, e.g. env.get('flatten')(5)): the bare value IS the argument — checkListArg composes `flatten expects a list, got <format(args)>` instead of listArity reading (5).length as undefined and reporting `expects 1 argument, got undefined` — the v0.21 dedupeFn sibling pattern
+  listArity('flatten', args, 1); // `flatten expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('flatten', '', args[0]); // `flatten expects a list, got <format(v)>` — the v0.2 helper, exact match
+  return flattenValue(args[0]); // NEW array; () → ()
+};
+```
+
+**Pinned value rows.** `(flatten (quote (1 (2 (3 4)) 5)))` → `(1 2 3 4 5)` (multi-level) · `(flatten (quote (1 (2 3) 4)))` → `(1 2 3 4)` (one-level nesting) · `(flatten (quote ()))` → `()` (a new empty array) · `(flatten (quote (a)))` → `(a)` (atom-only list) · `(flatten (quote ((1) ())))` → `(1)` (the `(1)` element splices to `1`; the `()` element contributes nothing — a full flatten never leaves a list element in its output, so the double-wrapped `((1))` reading is impossible under rule (a)) · `(flatten (quote ((vector 1 2) (3))))` → `(#(1 2) 3)` — the Vector is one atom: the datum here is the value `(#(1 2) (3))`, a list holding a `Vector` instance and a list (the test builds it directly as `env.get('flatten')([[new Vector([1, 2]), [3]]])` and via `runSource` as `(display (flatten (list (vector 1 2) (quote (3)))))` — a bare quoted `(vector 1 2)` datum is a list of three atoms and would flatten to `vector 1 2 3`; the §v0.18.5 `renderDatum` precedent names this datum→instance distinction) · `env.get('flatten')([[new HashMap(), [3]]])` → `(#<hashmap 0> 3)` (the HashMap is one atom — `format` renders it `#<hashmap 0>`) · `(display (flatten (quote (1 (2 (3 4)) 5))))` prints `(1 2 3 4 5)`.
+
+### v0.22.2 `partition` — truthy/falsy split (src/builtins.js)
+
+`(partition f lst)` — exactly two arguments (else `builtin: partition expects 2 arguments, got <n>` — the §v0.2 `listArity` wording, the §v0.20 `apply`/§v0.21 `remove` precedent); `f` is checked **FIRST** and must be callable (else `builtin: partition expects a function, got <formatted value>` — the §v0.14 `checkCallableB` wording with the name replaced, the §v0.11 `handler-push!` contract: a `Macro` is NOT callable); `lst` must be a list (else `builtin: partition expects a list, got <formatted value>` — the §v0.2 `checkListArg(name, '', v)` wording). Check order pinned: arity → `f` → `lst` (the §v0.14 `higherOrder` order — `f` before `lst`, so `(partition 5 5)` reports the `f` error, not the list error).
+
+Returns a **two-element list** `(truthy-group falsy-group)`: the first element is the list of every element whose `f`-result is truthy, the second every element whose `f`-result is `#f`, each preserving original order. `f` is applied via the §v0.2.7 `apply` path exactly once per element, in order (the `exists?`/`all?`/`find`/`count` pattern); truthiness is the §v0.2 `if` rule — anything except `#f` is truthy (`0`, `""` and `(quote ())` included); `f`'s errors propagate unchanged (the §v0.20 `apply`/§v0.16 `hash-update!` precedent). `(partition identity (quote ()))` → `(() ())` — a two-element list of empty lists.
+
+**Reference implementation:**
+
+```js
+// v0.22 — truthy/falsy split (the §v0.14 higherOrder check order — arity → f → lst —
+// expressed with the v0.2/v0.14 helpers instead of the factory's inline wording; the
+// §v0.2.7 apply path exists?/all?/find/count use). Returns a TWO-ELEMENT list
+// (truthy-group falsy-group); truthiness is the v0.2 if rule — only #f is falsy.
+const partitionFn = (args) => {
+  listArity('partition', args, 2); // `partition expects 2 arguments, got <n>` — the v0.2 helper, member/assq/apply/remove's wording with the name replaced
+  const [f, lst] = args;
+  checkCallableB('partition', f); // f checked BEFORE lst — pinned; `partition expects a function, got <format(f)>` — the v0.11 handler-push! contract wording (a Macro is NOT callable — the v0.14 procedure? rule)
+  checkListArg('partition', '', lst); // `partition expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  const truthy = [];
+  const falsy = [];
+  for (const x of lst) {
+    if (apply(f, [x]) === false) falsy.push(x); // the v0.2 if rule — only #f is falsy; f's errors propagate unchanged
+    else truthy.push(x);                          // 0, "", (quote ()) and every other value are truthy
+  }
+  return [truthy, falsy]; // NEW two-element list; each group preserves original order; () → (() ())
+};
+```
+
+**Pinned value rows.** `(partition even? (quote (1 2 3 4 5 6)))` → `((2 4 6) (1 3 5))` · `(partition (lambda (x) (> x 2)) (quote (1 3 2 5)))` → `((3 5) (1 2))` · `(partition identity (quote ()))` → `(() ())` · `(partition (lambda (x) x) (quote (0 ())))` → `((0 ()) ())` (truthiness rows — `0` and `(quote ())` are truthy, the v0.2 if rule; only `#f` is falsy) · `(partition car (quote ((1 a) (2 b))))` → `((1 2) ())` (f's results `1` and `2` are truthy) · `(display (partition even? (quote (1 2 3 4 5 6))))` prints `((2 4 6) (1 3 5))`.
+
+### v0.22.3 `replicate` — a list of n copies (src/builtins.js)
+
+`(replicate n x)` — exactly two arguments (else `builtin: replicate expects 2 arguments, got <n>` — the §v0.2 `listArity` wording); `n` is validated by **one inline check** covering both non-integers and negatives — the §v0.15 `list-set!` custom-wording precedent (`checkIntegerB`'s `expects an integer` wording would not cover negatives): non-integer **or** negative → `builtin: replicate expects a non-negative integer, got <formatted value>` (so `(replicate 1.5 (quote a))` and `(replicate -1 (quote a))` share one message shape); `x` is **any value** — no type check (the §v0.17 `const` x-precedent). Check order pinned: arity → `n`; `x` is never validated.
+
+Returns a **new** list of `n` copies of `x` — the value repeated **by reference** (the §v0.21 `vector-fill!` value precedent — every slot holds the same value; a list-valued `x` gives slots that are `eq?` to each other and to `x`): `(replicate 3 (quote a))` → `(a a a)`; `(replicate 0 5)` → `()`; `(replicate 2 (quote (1)))` → `((1) (1))` — both slots hold the SAME array reference.
+
+**Reference implementation:**
+
+```js
+// v0.22 — a list of n copies of x (the §v0.21 vector-fill! value precedent — the value
+// repeated by reference; x is any value — the §v0.17 const x-precedent). n is validated
+// by ONE inline check covering non-integers AND negatives — the §v0.15 list-set!
+// custom-wording precedent (checkIntegerB's wording would not cover negatives).
+const replicateFn = (args) => {
+  listArity('replicate', args, 2); // `replicate expects 2 arguments, got <n>` — the v0.2 helper, member/assq/apply/remove's wording with the name replaced
+  const [n, x] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `replicate expects a non-negative integer, got ${format(n)}`); // one inline check — 1.5 and -1 share this message shape (the list-set! inline-check precedent)
+  return new Array(n).fill(x); // NEW array of n references to x (the vector-fill! value precedent); n = 0 → []
+};
+```
+
+**Pinned value rows.** `(replicate 3 (quote a))` → `(a a a)` · `(replicate 0 5)` → `()` · `(replicate 2 (quote (1)))` → `((1) (1))` (both slots `===` the input list — the shared-reference proof) · `(replicate 1 (vector 1 2))` → `(#(1 2))` (`x` any value — the `const` x-precedent) · `(display (replicate 3 (quote a)))` prints `(a a a)`.
+
+Table entries (appended after `'vector-fill!': vectorFillFn,`): `'flatten': flattenFn,` · `'partition': partitionFn,` · `'replicate': replicateFn,`
+
+### v0.22.4 Exact-errors table (every v0.22 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('flatten')([])` | `builtin: flatten expects 1 argument, got 0` |
+| builtin | `env.get('flatten')([[1], [2]])` | `builtin: flatten expects 1 argument, got 2` |
+| builtin | `env.get('flatten')(5)` | `builtin: flatten expects a list, got 5` |
+| builtin | `env.get('flatten')('ab')` | `builtin: flatten expects a list, got ab` |
+| builtin | `env.get('flatten')(true)` | `builtin: flatten expects a list, got #t` |
+| builtin | `env.get('flatten')(new Sym('a'))` | `builtin: flatten expects a list, got a` |
+| builtin | `env.get('flatten')(new Vector([1, 2]))` | `builtin: flatten expects a list, got #(1 2)` |
+| builtin | `env.get('partition')([])` | `builtin: partition expects 2 arguments, got 0` |
+| builtin | `env.get('partition')([env.get('car')])` | `builtin: partition expects 2 arguments, got 1` |
+| builtin | `env.get('partition')([env.get('car'), [1], 3])` | `builtin: partition expects 2 arguments, got 3` |
+| builtin | `env.get('partition')([5, [1]])` | `builtin: partition expects a function, got 5` |
+| builtin | `env.get('partition')([5, 5])` | `builtin: partition expects a function, got 5` |
+| builtin | `env.get('partition')([new Sym('a'), [1]])` | `builtin: partition expects a function, got a` |
+| builtin | `env.get('partition')(['ab', [1]])` | `builtin: partition expects a function, got ab` |
+| builtin | `env.get('partition')([true, [1]])` | `builtin: partition expects a function, got #t` |
+| builtin | `env.get('partition')([new Vector([1]), [1]])` | `builtin: partition expects a function, got #(1)` |
+| builtin | `env.get('partition')([[1], [1]])` | `builtin: partition expects a function, got (1)` |
+| builtin | `env.get('partition')([env.get('car'), 5])` | `builtin: partition expects a list, got 5` |
+| builtin | `env.get('partition')([env.get('car'), 'ab'])` | `builtin: partition expects a list, got ab` |
+| builtin | `env.get('partition')([env.get('car'), true])` | `builtin: partition expects a list, got #t` |
+| builtin | `env.get('partition')([env.get('car'), new Vector([1, 2])])` | `builtin: partition expects a list, got #(1 2)` |
+| builtin | `env.get('replicate')([])` | `builtin: replicate expects 2 arguments, got 0` |
+| builtin | `env.get('replicate')([1])` | `builtin: replicate expects 2 arguments, got 1` |
+| builtin | `env.get('replicate')([1, 2, 3])` | `builtin: replicate expects 2 arguments, got 3` |
+| builtin | `env.get('replicate')([-1, new Sym('a')])` | `builtin: replicate expects a non-negative integer, got -1` |
+| builtin | `env.get('replicate')([1.5, new Sym('a')])` | `builtin: replicate expects a non-negative integer, got 1.5` |
+| builtin | `env.get('replicate')([NaN, 1])` | `builtin: replicate expects a non-negative integer, got NaN` |
+| builtin | `env.get('replicate')([Infinity, 1])` | `builtin: replicate expects a non-negative integer, got Infinity` |
+
+(All v0.22 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(flatten 5)` reach the table entry and produce the same messages as the direct calls above. `partition` checks `f` before `lst`, so `(partition 5 5)` — both arguments bad — reports the `f` error; `replicate` never validates `x`, so no `x`-type error exists. The f-error-propagation row `(partition cdr (quote (1)))` → `builtin: cdr expects a list, got 1` is `cdr`'s own message travelling unchanged through the §v0.2.7 `apply` path (the §v0.20 `apply`/§v0.16 `hash-update!` precedent), not a `partition`-composed message.)
+
+### v0.22.5 `examples/v22.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 8-line program yields exactly 7 stdout lines (the `define` line computes but prints nothing). `bin/sxpr.js` is untouched (the v0.21 lesson: the v0.21 spec once claimed a bare `(vector-set! …)` line "prints nothing" and the coder changed `bin` to match, which had to be reverted — v0.22's program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v22.sxpr — v0.22 feature tour (SPEC.md §v0.22)
+; Run: node bin/sxpr.js examples/v22.sxpr
+; Pinned expected stdout — exactly the 7 lines after this comment block:
+; (1 2 3 4 5)
+; ()
+; (a)
+; ((2 4 6) (1 3 5))
+; ((3 5) (1 2))
+; (a a a)
+; ()
+
+(display (flatten (quote (1 (2 (3 4)) 5))))
+(display (flatten (quote ())))
+(display (flatten (quote (a))))
+(display (partition even? (quote (1 2 3 4 5 6))))
+(display (partition (lambda (x) (> x 2)) (quote (1 3 2 5))))
+(define r (replicate 3 (quote a)))
+(display r)
+(display (replicate 0 5))
+```
+
+Derivation notes: line 1 `(flatten (quote (1 (2 (3 4)) 5)))` → `(1 2 3 4 5)` (full recursive flatten); line 2 `(flatten (quote ()))` → `()`; line 3 `(flatten (quote (a)))` → `(a)`; line 4 `(partition even? (quote (1 2 3 4 5 6)))` → `((2 4 6) (1 3 5))` (truthy group `(2 4 6)`, falsy group `(1 3 5)`); line 5 `(partition (lambda (x) (> x 2)) (quote (1 3 2 5)))` → `((3 5) (1 2))`; line 6 `(define r (replicate 3 (quote a)))` prints nothing (the §5 echo rule silences `define`); line 7 `(display r)` → `(a a a)`; line 8 `(display (replicate 0 5))` → `()`.
+
+### v0.22.6 v0.1–v0.21 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.21 precedent); `listArity`/`checkListArg`/`checkCallableB` are reused with their exact templates, none is refactored.
+- `test/flatten.test.js` / `test/partition.test.js`: created in v0.22 — the §v0.22.1–§v0.22.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows).
+- `test/apply.test.js` / `test/combinators.test.js` / `test/higher.test.js` / `test/wrangle.test.js`: `apply`/`compose`/`const`/`curry`/`exists?`/`all?`/`find`/`count`/`group-by` byte-identical → pass; `partition` is a distinct new key that reuses `checkCallableB` and the §v0.2.7 `apply` path without touching them.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `flatten`, `partition`, `replicate` in sorted position (the §v0.12–§v0.21 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`); `Vector` and `HashMap` are consumed by `test/flatten.test.js` via `../src/ast.js` directly (the §v0.20 `test/apply.test.js` / §v0.21 `test/vext.test.js` direct-import precedent) — no barrel change.

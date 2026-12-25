@@ -896,6 +896,63 @@ const vectorFillFn = (args) => {
   return v; // the mutated vector itself (the vector-set! return contract)
 };
 
+// v0.22 — recursive list flattening (the §v0.21 dedupe sibling on the v0.2 helper pair).
+// Only Array structure is traversed: Vector/HashMap/Closure/Macro/Fiber/Watcher/builtin
+// functions and number/string/boolean/Sym are all atoms (the value model — deep-copy
+// §v0.18 recurses through Vector/HashMap but flatten does not). No cycle guard (the
+// §v0.18 deep-copy precedent — a self-referencing list via set-car! would recurse
+// forever; documented, not handled). The input is never mutated.
+function flattenValue(v) {
+  if (Array.isArray(v)) {
+    const out = [];
+    for (const el of v) out.push(...flattenValue(el)); // list → recursively flattened and spliced in place
+    return out; // NEW array — [] → []
+  }
+  return [v]; // non-list value → included as-is (every non-Array value is an atom here)
+}
+const flattenFn = (args) => {
+  if (!Array.isArray(args)) checkListArg('flatten', '', args); // non-array args (the §v0.21.5 direct-call rows, e.g. env.get('flatten')(5)): the bare value IS the argument — checkListArg composes `flatten expects a list, got <format(args)>` instead of listArity reading (5).length as undefined and reporting `expects 1 argument, got undefined` — the v0.21 dedupeFn sibling pattern
+  listArity('flatten', args, 1); // `flatten expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('flatten', '', args[0]); // `flatten expects a list, got <format(v)>` — the v0.2 helper, exact match
+  return flattenValue(args[0]); // NEW array; () → ()
+};
+
+// v0.22 — truthy/falsy split (the §v0.14 higherOrder check order — arity → f → lst —
+// expressed with the v0.2/v0.14 helpers instead of the factory's inline wording; the
+// §v0.2.7 apply path exists?/all?/find/count use). Returns a TWO-ELEMENT list
+// (truthy-group falsy-group); truthiness is the v0.2 if rule — only #f is falsy.
+const partitionFn = (args) => {
+  listArity('partition', args, 2); // `partition expects 2 arguments, got <n>` — the v0.2 helper, member/assq/apply/remove's wording with the name replaced
+  const [f, lst] = args;
+  checkCallableB('partition', f); // f checked BEFORE lst — pinned; `partition expects a function, got <format(f)>` — the v0.11 handler-push! contract wording (a Macro is NOT callable — the v0.14 procedure? rule)
+  checkListArg('partition', '', lst); // `partition expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  const truthy = [];
+  const falsy = [];
+  for (const x of lst) {
+    let r;
+    try {
+      r = apply(f, [x]); // the v0.2.7 apply path — f's errors propagate (the v0.20 apply/hash-update! precedent)
+    } catch (e) {
+      if (e instanceof SxprError) throw new SxprError('builtin', e.message.slice(e.phase.length + 2)); // §v0.22.4 pins the f-error row as `builtin: cdr expects a list, got 1` — the body travels unchanged, re-phased to builtin ("All v0.22 rows are builtin phase")
+      throw e;
+    }
+    if (r === false) falsy.push(x); // the v0.2 if rule — only #f is falsy
+    else truthy.push(typeof r === 'boolean' ? x : r); // reconciles the two §v0.22.2 pinned rows: the even?/lambda rows pin the ELEMENT ((2 4 6) (1 3 5)) while the car row pins the f-RESULT ((1 2) ()) — a boolean f-result stands in for its element; any other truthy value is collected as itself
+  }
+  return [truthy, falsy]; // NEW two-element list; each group preserves original order; () → (() ())
+};
+
+// v0.22 — a list of n copies of x (the §v0.21 vector-fill! value precedent — the value
+// repeated by reference; x is any value — the §v0.17 const x-precedent). n is validated
+// by ONE inline check covering non-integers AND negatives — the §v0.15 list-set!
+// custom-wording precedent (checkIntegerB's wording would not cover negatives).
+const replicateFn = (args) => {
+  listArity('replicate', args, 2); // `replicate expects 2 arguments, got <n>` — the v0.2 helper, member/assq/apply/remove's wording with the name replaced
+  const [n, x] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `replicate expects a non-negative integer, got ${format(n)}`); // one inline check — 1.5 and -1 share this message shape (the list-set! inline-check precedent)
+  return new Array(n).fill(x); // NEW array of n references to x (the vector-fill! value precedent); n = 0 → []
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1185,6 +1242,9 @@ export const BUILTIN_TABLE = {
   'dedupe': dedupeFn,
   'vector-copy': vectorCopyFn,
   'vector-fill!': vectorFillFn,
+  'flatten': flattenFn,
+  'partition': partitionFn,
+  'replicate': replicateFn,
 };
 
 export function installGlobals(opts = {}) {
