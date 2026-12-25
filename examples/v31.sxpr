@@ -1,0 +1,21 @@
+; v31.sxpr — v0.31 feature tour (SPEC.md §v0.31)
+; Run: node bin/sxpr.js examples/v31.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (1 2 3 4)
+; (a b)
+; (a)
+; (2 3)
+; ()
+; (1)
+; ()
+; (1 2)
+
+(display (union (quote (1 2 2 3)) (quote (2 3 4))))
+(display (union (quote ()) (quote (a b))))
+(display (union (quote (a a a)) (quote ())))
+(display (intersection (quote (1 2 2 3)) (quote (2 3 4))))
+(display (intersection (quote (1 2)) (quote (3 4))))
+(display (difference (quote (1 2 2 3)) (quote (2 3 4))))
+(display (difference (quote (a b)) (quote (a b))))
+(display (union (quote (1 2)) (quote (1 2))))
+(define s (quote (1 2 3)))

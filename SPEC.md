@@ -6809,3 +6809,238 @@ Derivation notes: line 1 `(take-while number? (quote (1 2 a 3)))` → prefix `[1
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `take-while`, `drop-while`, `string-count` in sorted position (the §v0.12–§v0.29 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` is imported from `../src/ast.js` directly (the §v0.29 `test/tail.test.js` import precedent) — no barrel change.
+
+## v0.31 — union, intersection, difference
+
+**Scope.** v0.31 adds exactly three features — **`union`** (a new `BUILTIN_TABLE` entry, 171 → 174: the set-operation sibling of §v0.21 `dedupe` — `dedupeFn`'s exact keep-first loop (v0.21, line 873) run over `[...a, ...b]`, exactly `(dedupe (append a b))` named as an operation, returning a **new** array), **`intersection`** (a new entry: the deduped elements of `a` that have a `deepEqual` match in `b` — order from `a`, duplicates collapsed, the §v0.12 `member?` matching rule via the exported `deepEqual`) and **`difference`** (a new entry: the deduped elements of `a` with **no** `deepEqual` match in `b` — the §v0.21 `remove` sibling generalized from one value to a whole list) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.30 remain in force verbatim; this section extends §3.10 (builtin table: 171 → 174 entries); it adds no new value class, no new `format` case, no new error phase (every v0.31 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.30.
+
+**Files touched by v0.31** (every other path in the tree stays byte-identical to v0.30):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (171 → 174: `'union'`, `'intersection'`, `'difference'`); the 171 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.30 named-const precedent — `unionFn` (`listArity('union', args, 2)` → `union expects 2 arguments, got <n>` — the v0.2 helper at line 100, exact match; then `checkListArg('union', '', a)` **then** `checkListArg('union', '', b)` → `union expects a list, got <formatted>` — the v0.2 helper at line 112, **a checked BEFORE b** (the pinned two-list order, the `string-split`/`expt`/`gcd` first-arg-before-second precedent); body: `dedupeFn`'s exact keep-first loop (v0.21, line 873: `if (!out.some((kept) => deepEqual(kept, el))) out.push(el)`) run over `[...a, ...b]` — equivalent to `(dedupe (append a b))`, NEW array), `intersectionFn` (the same `listArity` 2 + `checkListArg` a-then-b shape; dedupes `a` via the same keep-first loop, then keeps those elements with a `deepEqual` match in `b` — `b.some((y) => deepEqual(el, y))`, `memberFn`'s §v0.12 matching rule, zero new wording), `differenceFn` (the same shape; dedupes `a`, keeps elements WITHOUT a `deepEqual` match in `b` — `!b.some((y) => deepEqual(el, y))`); **no import changes** — `SxprError` and `format` are already imported (lines 1–2) and `deepEqual` is this module's own export (line 165), the same symbol `dedupeFn`/`memberFn`/`memberQFn` call |
+| `test/setops.test.js` | create — the §v0.31.1–§v0.31.3 battery: `union` value rows (`((1 2 2 3)/(2 3 4))` → `"(1 2 3 4)"`, `(()/(a b))` → `"(a b)"`, `((a a a)/())` → `"(a)"`, `(()/())` → `"()"`, `((1 2)/(1 2))` → `"(1 2)"` idempotence, plus the pinned Sym-vs-string adversarial row `(union (quote (a)) (list "a"))` → `"(a a)"` — `deepEqual` distinguishes `Sym("a")` from `"a"` even though `format` renders both as `a`) + `intersection` value rows (`((1 2 2 3)/(2 3 4))` → `"(2 3)"`, `((1 2)/(3 4))` → `"()"`, `(()/(1))` → `"()"`, `((a b)/(b a))` → `"(a b)"`) + `difference` value rows (`((1 2 2 3)/(2 3 4))` → `"(1)"`, `((a b)/(a b))` → `"()"`, `(()/(1))` → `"()"`, `((1 2)/())` → `"(1 2)"`) + error rows for ALL THREE builtins (arity `1`/`3` → `<name> expects 2 arguments, got <n>`; first arg non-list → `<name> expects a list, got 5` — a-before-b pinned; second arg non-list → `<name> expects a list, got 5`; `(vector 1)` in either position → `...got #(1)`) — all via direct + `runSource` (the §v0.29 `test/tail.test.js` / §v0.30 `test/while.test.js` shape; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `examples/v31.sxpr` | create — the §v0.31.5 program; header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.30 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.30 precedent) |
+
+**Name-collision check (re-verified against the current 171-key table).** All three names — `union`, `intersection`, `difference` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against the shipped table (the §v0.26/§v0.30 method): the list family carries `dedupe`/`append`/`zip`/`flatten`/`partition`/`group-by`/`remove`/`filter` (plus `map`/`fold`/`take`/`drop`/`take-right`/`drop-right`/`list-tail`/`take-while`/`drop-while`/`reverse`/`length`/`list-ref`/`cons`/`list`/`member`/`member?`/`last`/`butlast`/`sort`/`sort-by` and the rest of the table) with **no `union`**, **no `intersection`** and **no `difference`** — the only occurrence of any of the three words anywhere in `src/builtins.js` is the prose comment at line 697 (`// eq? rules (§v0.17.1) — NOT deepEqual (the assoc difference)`), not a key. This confirms the orchestrator's check of the 171-key table (the list family has dedupe/append/zip/flatten/partition/group-by/remove/filter but no set operations). The three new keys add no aliasing and change no existing lookup. Table count: 171 → 174.
+
+**ALIAS CONVENTION.** v0.31 ships exactly three keys — `union`, `intersection`, `difference` — with no alternate twins, following the §v0.23–§v0.30 single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). All three are plain single-word lowercase keys, quoted in the table exactly as `'dedupe': dedupeFn,` is spelled: `'union': unionFn,` · `'intersection': intersectionFn,` · `'difference': differenceFn,`. `union` coexists with `dedupe`/`append` the way `list-tail` coexists with `drop` (v0.29) and `take-while` with `filter` (v0.30) — `union` is exactly `(dedupe (append a b))` expressed as a named operation, with `dedupeFn` and `appendFn` byte-identical; `difference` likewise coexists with `remove` (v0.21), which drops one value where `difference` drops a whole list's worth.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — the list arity helper (line 100 — used by memberFn line 682, removeFn,
+//   dedupeFn, flattenFn, applyFn, sort-by, group-by, length, list-ref, reverse):
+//   listArity('union', args, 2) composes `builtin: union expects 2 arguments,
+//   got <n>` — byte-identical to `member expects 2 arguments, got <n>` with the
+//   name replaced; the `argument${n === 1 ? '' : 's'}` pluralization renders
+//   `arguments` for n = 2:
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.2 — the list type-check helper (line 112 — used by memberFn line 684,
+//   removeFn, dedupeFn, flattenFn, applyFn, sort-by, group-by, butlast,
+//   list-copy): checkListArg('union', '', a) composes `builtin: union expects a
+//   list, got <format(v)>` — the empty `pos` drops the ` as its <pos> argument`
+//   clause (the member/dedupe spelling); a Vector arg renders `#(1)` via format:
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.21 — the keep-first dedupe body (dedupeFn, line 867 — the loop body at line
+//   873 is copied verbatim into unionFn over [...a, ...b] and into
+//   intersectionFn/differenceFn over a; dedupeFn itself stays byte-identical):
+const dedupeFn = (args) => {
+  if (!Array.isArray(args)) checkListArg('dedupe', '', args); // non-array args (the §v0.21.5 direct-call rows, e.g. env.get('dedupe')(5)): the bare value IS the argument — checkListArg composes `dedupe expects a list, got <format(args)>` instead of listArity reading (5).length as undefined and reporting `expects 1 argument, got undefined`
+  listArity('dedupe', args, 1); // `dedupe expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('dedupe', '', args[0]); // `dedupe expects a list, got <format(v)>` — the v0.2 helper, exact match
+  const out = [];
+  for (const el of args[0]) {
+    if (!out.some((kept) => deepEqual(kept, el))) out.push(el); // keep the FIRST occurrence — original order preserved
+  }
+  return out; // NEW array; () → ()
+};
+
+// v0.12/v0.17 — the matching rule all three v0.31 builtins reuse verbatim:
+//   memberFn (line 681) — `if (deepEqual(lst[i], x)) return lst.slice(i); //
+//   first equal? match — the §v0.12 member? matching rule` — and the exported
+//   deepEqual itself (line 165). deepEqual distinguishes a Sym from a string (the
+//   pinned adversarial row: (union (quote (a)) (list "a")) → (a a) — format
+//   renders both as `a`, but `a === b` and `b instanceof Sym` both fail for a
+//   string b, so the pair is not a match and both elements are kept):
+const memberFn = (args) => {
+  listArity('member', args, 2); // `member expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('member', '', lst); // `member expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(lst[i], x)) return lst.slice(i); // first equal? match — the §v0.12 member? matching rule
+  }
+  return false; // absent (or empty list) → #f
+};
+
+export function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  if (a instanceof Vector && b instanceof Vector) {
+    return a.items.length === b.items.length && a.items.every((el, i) => deepEqual(el, b.items[i]));
+  }
+  return false;
+}
+```
+
+### v0.31.1 `union` — deduped concatenation (src/builtins.js)
+
+`(union a b)` — exactly two arguments (else `builtin: union expects 2 arguments, got <n>` — `listArity`'s wording (v0.2, line 100) with the name replaced, byte-identical to `member`/`remove`/`apply`'s); then `a` must be a list (else `builtin: union expects a list, got <formatted value>` — `checkListArg`'s wording (v0.2, line 112) with the name replaced; **`a` checked BEFORE `b`** — the pinned two-list order, so `(union 5 (quote ()))` reports `got 5` from `a` and the `b` check never runs); then `b` must be a list (same wording — `(union (quote (1)) 5)` → `got 5`; a `Vector` arg reports `got #(1)` via `format`, the `take`/`list-tail` precedent). The body runs `dedupeFn`'s exact keep-first loop (v0.21, line 873 — `if (!out.some((kept) => deepEqual(kept, el))) out.push(el)`) over `[...a, ...b]` — the concatenation, exactly `(dedupe (append a b))` named as an operation — and returns a **new** array (the `dedupe`/`list-copy` never-alias-the-input precedent; neither input is mutated). Duplicates within `a`, within `b`, and across the two are collapsed to their first occurrence in concatenation order. The Sym-vs-string distinction is pinned: `(union (quote (a)) (list "a"))` → `(a a)` — `deepEqual` distinguishes `Sym("a")` from `"a"` even though `format` renders both as `a`, so both survive.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'string-count': stringCountFn,`; the §v0.20–§v0.30 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.31 — set union (the §v0.21 dedupe sibling: exactly (dedupe (append a b))
+// named as an operation). The v0.2 helper pair — listArity('union', args, 2) +
+// checkListArg('union','',a) then checkListArg('union','',b) (a BEFORE b — the
+// pinned order); the body is dedupeFn's exact keep-first loop (v0.21, line 873)
+// run over [...a, ...b] — zero new wording, zero new matching rules (the
+// exported deepEqual, the §v0.12 member? rule):
+const unionFn = (args) => {
+  listArity('union', args, 2); // `union expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('union', '', a); // a BEFORE b — pinned; `union expects a list, got <format(a)>`
+  checkListArg('union', '', b); // `union expects a list, got <format(b)>` — same wording
+  const out = [];
+  for (const el of [...a, ...b]) {
+    if (!out.some((kept) => deepEqual(kept, el))) out.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return out; // NEW array; equivalent to (dedupe (append a b))
+};
+```
+
+**Pinned value rows.** `(union (quote (1 2 2 3)) (quote (2 3 4)))` → `(1 2 3 4)` (concat `[1,2,2,3,2,3,4]` → keep-first) · `(union (quote ()) (quote (a b)))` → `(a b)` · `(union (quote (a a a)) (quote ()))` → `(a)` · `(union (quote ()) (quote ()))` → `()` · `(union (quote (1 2)) (quote (1 2)))` → `(1 2)` (idempotent) · `(union (quote (a)) (list "a"))` → `(a a)` (the pinned Sym-vs-string adversarial row) · `(display (union (quote (1 2 2 3)) (quote (2 3 4))))` prints `(1 2 3 4)`.
+
+### v0.31.2 `intersection` — deduped elements of a present in b (src/builtins.js)
+
+`(intersection a b)` — the same `listArity` 2 + `checkListArg` a-then-b shape (arity → `a` → `b` order pinned; `(intersection 5 (quote ()))` → `builtin: intersection expects a list, got 5`, `(intersection (quote (1)) 5)` → `got 5`, `(intersection (vector 1) (quote ()))` → `got #(1)`). The body first dedupes `a` via the same keep-first loop (`dedupeFn`'s body, line 873, over `a` alone), then keeps those deduped elements that have a `deepEqual` match in `b` (`b.some((y) => deepEqual(el, y))` — `memberFn`'s §v0.12 matching rule, zero new wording). Order comes from `a`; duplicates from `a` are collapsed before the membership scan, so a duplicate in `a` can never contribute twice. Returns a **new** array; `()` on either side → `()`. `b` itself is NOT deduped — membership is a boolean per element of `a`, so `b`'s duplicates are irrelevant.
+
+**Reference implementation (appended after `'union': unionFn,`):**
+
+```js
+// v0.31 — set intersection (the §v0.12 member? matching rule applied to the
+// deduped elements of a). The same v0.2 helper pair — listArity 2 +
+// checkListArg a-then-b (the pinned order); dedupes a with dedupeFn's exact
+// keep-first body, then keeps the elements with a deepEqual match in b:
+const intersectionFn = (args) => {
+  listArity('intersection', args, 2); // `intersection expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('intersection', '', a); // a BEFORE b — pinned
+  checkListArg('intersection', '', b);
+  const deduped = [];
+  for (const el of a) {
+    if (!deduped.some((kept) => deepEqual(kept, el))) deduped.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return deduped.filter((el) => b.some((y) => deepEqual(el, y))); // memberFn's matching rule; NEW array
+};
+```
+
+**Pinned value rows.** `(intersection (quote (1 2 2 3)) (quote (2 3 4)))` → `(2 3)` (the `2` duplicate collapses; order from `a`) · `(intersection (quote (1 2)) (quote (3 4)))` → `()` · `(intersection (quote ()) (quote (1)))` → `()` · `(intersection (quote (a b)) (quote (b a)))` → `(a b)` (order from `a`, not `b`) · `(display (intersection (quote (1 2 2 3)) (quote (2 3 4))))` prints `(2 3)`.
+
+### v0.31.3 `difference` — deduped elements of a absent from b (src/builtins.js)
+
+`(difference a b)` — the same shape (arity → `a` → `b`, the pinned order). The body dedupes `a` via the same keep-first body, then keeps the elements with **no** `deepEqual` match in `b` (`!b.some((y) => deepEqual(el, y))` — `memberFn`'s §v0.12 matching rule negated; the §v0.21 `remove` sibling generalized from dropping one value to dropping a whole list's worth). Returns a **new** array; `(quote ())` as `a` → `()`; `(difference (quote (a b)) (quote (a b)))` → `()`; `(difference (quote (1 2)) (quote ()))` → `(1 2)` (nothing to subtract).
+
+**Reference implementation (appended after `'intersection': intersectionFn,`):**
+
+```js
+// v0.31 — set difference (a minus b; the §v0.21 remove sibling generalized from
+// one value to a whole list). The same v0.2 helper pair — listArity 2 +
+// checkListArg a-then-b (the pinned order); dedupes a with dedupeFn's exact
+// keep-first body, then keeps the elements WITHOUT a deepEqual match in b:
+const differenceFn = (args) => {
+  listArity('difference', args, 2); // `difference expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('difference', '', a); // a BEFORE b — pinned
+  checkListArg('difference', '', b);
+  const deduped = [];
+  for (const el of a) {
+    if (!deduped.some((kept) => deepEqual(kept, el))) deduped.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return deduped.filter((el) => !b.some((y) => deepEqual(el, y))); // NEW array
+};
+```
+
+**Pinned value rows.** `(difference (quote (1 2 2 3)) (quote (2 3 4)))` → `(1)` · `(difference (quote (a b)) (quote (a b)))` → `()` · `(difference (quote ()) (quote (1)))` → `()` · `(difference (quote (1 2)) (quote ()))` → `(1 2)` · `(display (difference (quote (1 2 2 3)) (quote (2 3 4))))` prints `(1)`.
+
+Table entries (appended after `'string-count': stringCountFn,`): `'union': unionFn,` · `'intersection': intersectionFn,` · `'difference': differenceFn,`
+
+### v0.31.4 Exact-errors table (every v0.31 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('union')([1])` | `builtin: union expects 2 arguments, got 1` |
+| builtin | `env.get('union')([1, [2], 3])` | `builtin: union expects 2 arguments, got 3` |
+| builtin | `env.get('union')([5, [1]])` | `builtin: union expects a list, got 5` (`a` checked BEFORE `b` — the pinned order; the `b` check never runs) |
+| builtin | `env.get('union')([[1], 5])` | `builtin: union expects a list, got 5` (`b` checked second — the same wording) |
+| builtin | `env.get('union')([new Vector([1]), [2]])` | `builtin: union expects a list, got #(1)` (a Vector is not an Array — `format` renders `#(1)`; the `take`/`list-tail` precedent) |
+| builtin | `env.get('union')([[1], new Vector([2])])` | `builtin: union expects a list, got #(1)` (`b` position — same rendering) |
+| builtin | `env.get('intersection')([1])` | `builtin: intersection expects 2 arguments, got 1` |
+| builtin | `env.get('intersection')([1, [2], 3])` | `builtin: intersection expects 2 arguments, got 3` |
+| builtin | `env.get('intersection')([5, [1]])` | `builtin: intersection expects a list, got 5` (a-before-b — the pinned order) |
+| builtin | `env.get('intersection')([[1], 5])` | `builtin: intersection expects a list, got 5` |
+| builtin | `env.get('intersection')([new Vector([1]), [2]])` | `builtin: intersection expects a list, got #(1)` |
+| builtin | `env.get('intersection')([[1], new Vector([2])])` | `builtin: intersection expects a list, got #(1)` |
+| builtin | `env.get('difference')([1])` | `builtin: difference expects 2 arguments, got 1` |
+| builtin | `env.get('difference')([1, [2], 3])` | `builtin: difference expects 2 arguments, got 3` |
+| builtin | `env.get('difference')([5, [1]])` | `builtin: difference expects a list, got 5` (a-before-b — the pinned order) |
+| builtin | `env.get('difference')([[1], 5])` | `builtin: difference expects a list, got 5` |
+| builtin | `env.get('difference')([new Vector([1]), [2]])` | `builtin: difference expects a list, got #(1)` |
+| builtin | `env.get('difference')([[1], new Vector([2])])` | `builtin: difference expects a list, got #(1)` |
+
+(All v0.31 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(union 5 (quote ()))` or `(difference (quote (1)) 5)` reach the table entries and produce the same messages as the direct calls above. All three names inherit every message from the §v0.2 `listArity`/`checkListArg` pair with the name replaced — zero new wording; the check order (arity → a → b) means `(union 5 5)` reports `got 5` from `a`, never from `b`. The arity rows the tests pin are `1` and `3` args for all three names, per the v0.31 brief.)
+
+### v0.31.5 `examples/v31.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v31.sxpr — v0.31 feature tour (SPEC.md §v0.31)
+; Run: node bin/sxpr.js examples/v31.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (1 2 3 4)
+; (a b)
+; (a)
+; (2 3)
+; ()
+; (1)
+; ()
+; (1 2)
+
+(display (union (quote (1 2 2 3)) (quote (2 3 4))))
+(display (union (quote ()) (quote (a b))))
+(display (union (quote (a a a)) (quote ())))
+(display (intersection (quote (1 2 2 3)) (quote (2 3 4))))
+(display (intersection (quote (1 2)) (quote (3 4))))
+(display (difference (quote (1 2 2 3)) (quote (2 3 4))))
+(display (difference (quote (a b)) (quote (a b))))
+(display (union (quote (1 2)) (quote (1 2))))
+(define s (quote (1 2 3)))
+```
+
+Derivation notes: line 1 `(union (quote (1 2 2 3)) (quote (2 3 4)))` → concat `[1,2,2,3,2,3,4]` → keep-first → `(1 2 3 4)`; line 2 `(union (quote ()) (quote (a b)))` → `[a,b]` → `(a b)`; line 3 `(union (quote (a a a)) (quote ()))` → `[a,a,a]` → `(a)`; line 4 `(intersection (quote (1 2 2 3)) (quote (2 3 4)))` → dedupe `a` → `[1,2,3]` → keep matches in `b` → `(2 3)`; line 5 `(intersection (quote (1 2)) (quote (3 4)))` → `()`; line 6 `(difference (quote (1 2 2 3)) (quote (2 3 4)))` → dedupe `a` → `[1,2,3]` → keep non-matches → `(1)`; line 7 `(difference (quote (a b)) (quote (a b)))` → `()`; line 8 `(union (quote (1 2)) (quote (1 2)))` → `(1 2)` (idempotent); line 9 `(define s (quote (1 2 3)))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.31 brief was pre-grounded against the shipped code and this round ships with **zero corrections** (the v0.28 precedent): every pinned row above was re-derived against `src/builtins.js` — the five `union` rows, four `intersection` rows and four `difference` rows all reproduce exactly under `dedupeFn`'s keep-first body (line 873) and the exported `deepEqual` (line 165); the `checkListArg` a-then-b order is the brief's pinned order and matches the `string-split`/`string-replace`/`expt`/`gcd`/`lcm` first-arg-before-second precedent; and the pinned adversarial row `(union (quote (a)) (list "a"))` → `(a a)` holds because `deepEqual` returns `false` for a `Sym`/string pair (`a === b` fails and `b instanceof Sym` fails) even though `format` renders both as `a` — the same non-match `member?`/`remove`/`dedupe` already ship. The prior open discrepancies (the §v0.30 `("banana","a")` → `3`-vs-`2` arithmetic slip, §v0.29 `(list-tail (quote (a b)) 5)` → `()`-vs-`(a b)`, §v0.27 `("HELLO","LO")` → `#t`-vs-`#f`, §v0.26 `("ababab","b")` → `5`-vs-`3`) are unchanged and none of them touches v0.31.
+
+### v0.31.6 v0.1–v0.30 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.30 precedent); `listArity`, `checkListArg`, `deepEqual` and `dedupeFn` are reused with their exact templates, not refactored.
+- `test/setops.test.js`: created in v0.31 — the §v0.31.1–§v0.31.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.29 `test/tail.test.js` / §v0.30 `test/while.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/remove.test.js` (v0.21 `remove`/`dedupe`) / `test/listext.test.js` / `test/tail.test.js` / `test/while.test.js` / `test/stringcount.test.js` / `test/collectionempty.test.js`: `remove`, `dedupe`, `member`, `member?`, `append`, `flatten`, `partition`, `group-by`, `take-while`, `drop-while` byte-identical → pass; `listArity`/`checkListArg` gain three new callers, not a change (the §v0.30 `higherOrder`-gains-two-calls precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `union`, `intersection`, `difference` in sorted position (the §v0.12–§v0.30 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` is imported from `../src/ast.js` directly (the §v0.29 `test/tail.test.js` import precedent) — no barrel change.

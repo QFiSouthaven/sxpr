@@ -1258,6 +1258,56 @@ const stringCountFn = (args) => {
   return s.split(sub).length - 1;
 };
 
+// v0.31 — set union (the §v0.21 dedupe sibling: exactly (dedupe (append a b))
+// named as an operation). The v0.2 helper pair — listArity('union', args, 2) +
+// checkListArg('union','',a) then checkListArg('union','',b) (a BEFORE b — the
+// pinned order); the body is dedupeFn's exact keep-first loop (v0.21, line 873)
+// run over [...a, ...b] — zero new wording, zero new matching rules (the
+// exported deepEqual, the §v0.12 member? rule):
+const unionFn = (args) => {
+  listArity('union', args, 2); // `union expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('union', '', a); // a BEFORE b — pinned; `union expects a list, got <format(a)>`
+  checkListArg('union', '', b); // `union expects a list, got <format(b)>` — same wording
+  const out = [];
+  for (const el of [...a, ...b]) {
+    if (!out.some((kept) => deepEqual(kept, el))) out.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return out; // NEW array; equivalent to (dedupe (append a b))
+};
+
+// v0.31 — set intersection (the §v0.12 member? matching rule applied to the
+// deduped elements of a). The same v0.2 helper pair — listArity 2 +
+// checkListArg a-then-b (the pinned order); dedupes a with dedupeFn's exact
+// keep-first body, then keeps the elements with a deepEqual match in b:
+const intersectionFn = (args) => {
+  listArity('intersection', args, 2); // `intersection expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('intersection', '', a); // a BEFORE b — pinned
+  checkListArg('intersection', '', b);
+  const deduped = [];
+  for (const el of a) {
+    if (!deduped.some((kept) => deepEqual(kept, el))) deduped.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return deduped.filter((el) => b.some((y) => deepEqual(el, y))); // memberFn's matching rule; NEW array
+};
+
+// v0.31 — set difference (a minus b; the §v0.21 remove sibling generalized from
+// one value to a whole list). The same v0.2 helper pair — listArity 2 +
+// checkListArg a-then-b (the pinned order); dedupes a with dedupeFn's exact
+// keep-first body, then keeps the elements WITHOUT a deepEqual match in b:
+const differenceFn = (args) => {
+  listArity('difference', args, 2); // `difference expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('difference', '', a); // a BEFORE b — pinned
+  checkListArg('difference', '', b);
+  const deduped = [];
+  for (const el of a) {
+    if (!deduped.some((kept) => deepEqual(kept, el))) deduped.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return deduped.filter((el) => !b.some((y) => deepEqual(el, y))); // NEW array
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1575,6 +1625,9 @@ export const BUILTIN_TABLE = {
   'take-while': takeWhileFn,
   'drop-while': dropWhileFn,
   'string-count': stringCountFn,
+  'union': unionFn,
+  'intersection': intersectionFn,
+  'difference': differenceFn,
 };
 
 export function installGlobals(opts = {}) {
