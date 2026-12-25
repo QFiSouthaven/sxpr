@@ -1917,6 +1917,99 @@ const formatFn = (args) => {
   return out; // the built string — format does NOT print (display prints; the idiom is (display (format ...)))
 };
 
+// v0.46 — first (Racket's first — (car lst)). carFn's exact stack (lines 54–65) with
+// the name swapped (the §v0.19.1 alias pattern) + return v[0]:
+function firstFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'first: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `first expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `first expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'first: empty list');
+  return v[0];
+}
+
+// v0.46 — second (Racket's second — (cadr lst)). cadrFn's exact stack (the v0.41 const,
+// lines 1719–1730) with the name swapped + the composed check (v.length < 2) +
+// return v[1]:
+function secondFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'second: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `second expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `second expects a list, got ${format(v)}`);
+  if (v.length < 2) throw new SxprError('eval', 'second: empty list');
+  return v[1];
+}
+
+// v0.46 — third (Racket's third — (caddr lst)). caddrFn's exact stack (the v0.41 const,
+// lines 1753–1764) with the name swapped + the composed check (v.length < 3) +
+// return v[2]:
+function thirdFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'third: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `third expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `third expects a list, got ${format(v)}`);
+  if (v.length < 3) throw new SxprError('eval', 'third: empty list');
+  return v[2];
+}
+
+// v0.46 — fourth (Racket's fourth — (cadddr lst)). cadddrFn's exact stack (the v0.44
+// const) with the name swapped + the composed check (v.length < 4) + return v[3]:
+function fourthFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'fourth: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `fourth expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `fourth expects a list, got ${format(v)}`);
+  if (v.length < 4) throw new SxprError('eval', 'fourth: empty list');
+  return v[3];
+}
+
+// v0.46 — fifth (Racket's fifth — (list-ref lst 4), i.e. (car (cdr (cdr (cdr (cdr
+// x)))))). The composed-check shape (the v0.42 lesson): v.length < 5 + return v[4]:
+function fifthFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'fifth: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `fifth expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `fifth expects a list, got ${format(v)}`);
+  if (v.length < 5) throw new SxprError('eval', 'fifth: empty list');
+  return v[4];
+}
+
+// v0.46 — cddddr (Racket's cddddr — (cdr (cdr (cdr (cdr x))))). cdddrFn's exact stack
+// (the v0.44 const) with the name swapped + the composed check (v.length < 5) +
+// return v.slice(4):
+function cddddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cddddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cddddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cddddr expects a list, got ${format(v)}`);
+  if (v.length < 5) throw new SxprError('eval', 'cddddr: empty list');
+  return v.slice(4);
+}
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2276,6 +2369,12 @@ export const BUILTIN_TABLE = {
   'cadddr': cadddrFn,
   'cdddr': cdddrFn,
   'format': formatFn,
+  'first': firstFn,
+  'second': secondFn,
+  'third': thirdFn,
+  'fourth': fourthFn,
+  'fifth': fifthFn,
+  'cddddr': cddddrFn,
 };
 
 export function installGlobals(opts = {}) {
