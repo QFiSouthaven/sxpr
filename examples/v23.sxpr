@@ -1,0 +1,21 @@
+; v23.sxpr — v0.23 feature tour (SPEC.md §v0.23)
+; Run: node bin/sxpr.js examples/v23.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; ababab
+; ff
+; 10
+; 0
+; 255
+; 16
+; haha
+;
+
+(display (str-repeat "ab" 3))
+(display (number->hex 255))
+(display (number->hex 16))
+(display (number->hex 0))
+(display (hex->number "ff"))
+(display (hex->number "10"))
+(define s (str-repeat "ha" 2))
+(display s)
+(display (str-repeat "x" 0))

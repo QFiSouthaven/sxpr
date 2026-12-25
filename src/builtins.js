@@ -953,6 +953,41 @@ const replicateFn = (args) => {
   return new Array(n).fill(x); // NEW array of n references to x (the vector-fill! value precedent); n = 0 → []
 };
 
+// v0.23 — string repetition (the §v0.22 replicate string sibling — the value repeated
+// n times, now on the string type). s is checked FIRST via the §v0.13 checkString
+// helper; n via the §v0.22 replicateFn inline non-negative-integer check — one check
+// covering non-integers AND negatives, so 1.5 and -1 share the message shape.
+const strRepeatFn = (args) => {
+  listArity('str-repeat', args, 2); // `str-repeat expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [s, n] = args;
+  checkString('str-repeat', s); // s checked BEFORE n — pinned; `str-repeat expects a string, got ${format(s)}` — the v0.13 helper, exact match
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `str-repeat expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.22 replicate inline-check wording, name replaced
+  return s.repeat(n); // JS String.repeat — ("ab", 3) → "ababab"; ("x", 0) → ""; ("", 3) → ""
+};
+
+// v0.23 — lowercase hexadecimal rendering (the §v0.8.1 number->string radix sibling —
+// toString(16) where number->string uses String(n)). n is validated by ONE inline
+// check covering non-integers AND negatives — the §v0.22 replicate inline-check
+// wording with the name replaced (a string arg reports `got ff`, format's raw form).
+const numberHexFn = (args) => {
+  strArity('number->hex', args, 1); // `number->hex expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->hex expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.22 replicate pattern, name replaced
+  return n.toString(16); // lowercase hex — 255 → "ff"; 16 → "10"; 0 → "0"; 4096 → "1000"
+};
+
+// v0.23 — hexadecimal parsing (the §v0.13 string->number radix sibling; the exact
+// inverse of number->hex). ONE inline check validates type AND content together —
+// the §v0.15 parse-int regex precedent (the §v0.22 inline-check pattern): the
+// typeof clause is required because a bare regex test coerces (test(5) sees "5"
+// and would pass).
+const hexNumberFn = (args) => {
+  strArity('hex->number', args, 1); // `hex->number expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  if (typeof s !== 'string' || !/^[0-9a-fA-F]+$/.test(s)) throw new SxprError('builtin', `hex->number expects a hex string, got ${format(s)}`); // "zz" → got zz; "0x10" → got 0x10 (prefix rejected); 5 → got 5; "" → `got ` (empty)
+  return parseInt(s, 16); // "ff" → 255; "FF" → 255; "0" → 0; "10" → 16; "deadbeef" → 3735928559
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1245,6 +1280,9 @@ export const BUILTIN_TABLE = {
   'flatten': flattenFn,
   'partition': partitionFn,
   'replicate': replicateFn,
+  'str-repeat': strRepeatFn,
+  'number->hex': numberHexFn,
+  'hex->number': hexNumberFn,
 };
 
 export function installGlobals(opts = {}) {

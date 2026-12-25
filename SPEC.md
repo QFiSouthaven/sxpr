@@ -5158,3 +5158,205 @@ Derivation notes: line 1 `(flatten (quote (1 (2 (3 4)) 5)))` → `(1 2 3 4 5)` (
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `flatten`, `partition`, `replicate` in sorted position (the §v0.12–§v0.21 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`); `Vector` and `HashMap` are consumed by `test/flatten.test.js` via `../src/ast.js` directly (the §v0.20 `test/apply.test.js` / §v0.21 `test/vext.test.js` direct-import precedent) — no barrel change.
+
+## v0.23 — str-repeat, number->hex, hex->number
+
+**Scope.** v0.23 adds exactly three features — **`str-repeat`** (a new `BUILTIN_TABLE` entry, 146 → 149: string repetition — the §v0.22 `replicate` string sibling, the value repeated `n` times now on the string type), **`number->hex`** (a new entry: lowercase hexadecimal rendering — the §v0.8.1 `number->string` radix sibling, `toString(16)` where `number->string` uses `String(n)`), and **`hex->number`** (a new entry: hexadecimal parsing — the §v0.13 `string->number` radix sibling and the exact inverse of `number->hex`) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.22 remain in force verbatim; this section extends §3.10 (builtin table: 146 → 149 entries); it adds no new value class, no new `format` case, no new error phase (every v0.23 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.22.
+
+**Files touched by v0.23** (every other path in the tree stays byte-identical to v0.22):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (146 → 149: `'str-repeat'`, `'number->hex'`, `'hex->number'`); the 146 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.22 named-const precedent — `strRepeatFn` (the §v0.2 `listArity` + §v0.13 `checkString` pair plus the §v0.22 `replicateFn` inline non-negative-integer check — the `replicate` string sibling), `numberHexFn` (the §v0.13 `strArity` helper + one inline non-negative-integer check — the §v0.22 `replicate` inline-check wording with the name replaced), `hexNumberFn` (the §v0.13 `strArity` helper + ONE inline `/^[0-9a-fA-F]+$/` validity check that subsumes the type check — the §v0.15 `parse-int` regex-check precedent, the §v0.22 inline-check pattern); **no import changes** — `SxprError` and `format` are already imported from `./errors.js`/`./ast.js` |
+| `test/repeat.test.js` | create — the §v0.23.1 battery: `str-repeat` direct-call value + error rows (the `env.get(name)(args)` pattern — value rows `"ab"`×3/`"x"`×0/`""`×3/`"ha"`×2, s-type rows number/`Sym`/list proving `s` is checked BEFORE `n`, n rows `-1`/`1.5` sharing one message shape, arity rows 0/1/3) plus `runSource` rows incl. the `(display (str-repeat "x" 0))` blank-line row |
+| `test/hex.test.js` | create — the §v0.23.2/§v0.23.3 battery: `number->hex` value + error rows and `hex->number` value + error rows incl. the invalid-hex rows (`"zz"`, `"0x10"` — prefix rejected) and the non-string row (`5` → `got 5`), the arity rows for both names, and the round-trip rows `(hex->number (number->hex 255))` → `255` / `(number->hex (hex->number "ff"))` → `"ff"`, via direct + `runSource` |
+| `examples/v23.sxpr` | create — the §v0.23.5 program; header comment pins the 8-line expected stdout (the final empty line encoded as a bare `;`) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.22 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.22 precedent) |
+
+**Name-collision check (re-verified against the current 146-key table).** `str-repeat`, `number->hex` and `hex->number` are all **NOT** existing `BUILTIN_TABLE` keys — re-verified by enumerating the shipped table and grepping `src/` and `test/`: the string family is `str`/`strlen`/`str-append`/`str-ref`/`str-substr`/`str-upcase`/`str-downcase` plus the §v0.13/§v0.19 `string-*` set (`string-reverse`/`string-trim`/`string-split`/`string-join`/`string-indexof`/`string-replace`/`string-upcase`/`string-downcase`/`string=?`/`string<?`/`string>?`/`string<=?`/`string>=?`/`string->symbol`/`string->number`) with no `repeat` form — the only `repeat` occurrence anywhere in `src/` is the word "repeated" inside the §v0.22 `replicateFn` comment; `hex` occurs nowhere in `src/` or `test/` (zero matches), so neither `number->hex` nor `hex->number` exists as a key or identifier — the conversion set is `number->string`/`string->number`/`parse-int`/`symbol->string`/`string->symbol` with no hex forms. The three new keys add no aliasing and change no existing lookup. Table count: 146 → 149.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — arity helper (str-repeat calls it with n = 2; the §v0.22 replicate sibling):
+//   listArity('str-repeat', args, 2) → `builtin: str-repeat expects 2 arguments, got <n>`
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.13 — string-family arity helper (number->hex and hex->number each call it with
+//   n = 1; its body is byte-identical to listArity's — the two helpers are the same
+//   template kept separate per the §v0.22 "none is refactored" rule; number->string's
+//   v0.8.1 inline check is the same wording inlined):
+//   strArity('number->hex', args, 1) → `builtin: number->hex expects 1 argument, got <n>`
+//   strArity('hex->number', args, 1)  → `builtin: hex->number expects 1 argument, got <n>`
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.13 — string-type helper (str-repeat calls it with its name replaced; number->hex
+//   and hex->number do NOT call it — each validates its argument with one inline check):
+//   checkString('str-repeat', s) → `builtin: str-repeat expects a string, got ${format(s)}`
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+```
+
+### v0.23.1 `str-repeat` — string repetition (src/builtins.js)
+
+`(str-repeat s n)` — exactly two arguments (else `builtin: str-repeat expects 2 arguments, got <n>` — the §v0.2 `listArity` wording, the §v0.22 `replicate` sibling pattern); `s` is checked **FIRST** and must be a string (else `builtin: str-repeat expects a string, got <formatted value>` — the §v0.13 `checkString` wording with the name replaced); `n` must be a non-negative integer — **one inline check** covering both non-integers and negatives, the §v0.22 `replicateFn` inline-check wording pattern with the name replaced: non-integer **or** negative → `builtin: str-repeat expects a non-negative integer, got <formatted value>` (so `(str-repeat "ab" -1)` and `(str-repeat "ab" 1.5)` share one message shape). Check order pinned: arity → `s` → `n` — `(str-repeat 5 -1)` reports the `s` error (`builtin: str-repeat expects a string, got 5`), never the `n` error.
+
+Returns a **new** string: `s` repeated `n` times (JS `String.prototype.repeat`): `(str-repeat "ab" 3)` → `"ababab"`; `(str-repeat "x" 0)` → `""` (the empty string — `display` renders it as a blank line); `(str-repeat "" 3)` → `""`. The string sibling of §v0.22 `replicate` — the value repeated `n` times; strings are immutable primitives, so the §v0.22 shared-reference question is moot here (`replicate`'s `new Array(n).fill(x)` aliasing has no observable effect on a string value).
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'replicate': replicateFn,`; the §v0.20–§v0.22 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.23 — string repetition (the §v0.22 replicate string sibling — the value repeated
+// n times, now on the string type). s is checked FIRST via the §v0.13 checkString
+// helper; n via the §v0.22 replicateFn inline non-negative-integer check — one check
+// covering non-integers AND negatives, so 1.5 and -1 share the message shape.
+const strRepeatFn = (args) => {
+  listArity('str-repeat', args, 2); // `str-repeat expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [s, n] = args;
+  checkString('str-repeat', s); // s checked BEFORE n — pinned; `str-repeat expects a string, got ${format(s)}` — the v0.13 helper, exact match
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `str-repeat expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.22 replicate inline-check wording, name replaced
+  return s.repeat(n); // JS String.repeat — ("ab", 3) → "ababab"; ("x", 0) → ""; ("", 3) → ""
+};
+```
+
+**Pinned value rows.** `(str-repeat "ab" 3)` → `"ababab"` · `(str-repeat "x" 0)` → `""` (`display` prints a blank line — the §v0.2.9 empty-line precedent) · `(str-repeat "" 3)` → `""` · `(str-repeat "ha" 2)` → `"haha"` · `(str-repeat "a" 1)` → `"a"` · `(display (str-repeat "ab" 3))` prints `ababab` · `(display (str-repeat "x" 0))` prints the blank line.
+
+### v0.23.2 `number->hex` — lowercase hexadecimal rendering (src/builtins.js)
+
+`(number->hex n)` — exactly one argument (else `builtin: number->hex expects 1 argument, got <n>` — the §v0.13 `strArity` wording, `number->string`'s pattern); `n` must be a non-negative integer — **one inline check** covering both non-integers and negatives, the §v0.22 `replicate` inline-check wording with the name replaced: non-integer **or** negative → `builtin: number->hex expects a non-negative integer, got <formatted value>` (a string argument reports `builtin: number->hex expects a non-negative integer, got ff` — `format`'s raw string rendering, the §v0.22 `env.get('replicate')([1.5, …])` → `got 1.5` row shape; `number->string`'s own `expects a number` wording belongs to `number->string` and is untouched). Check order pinned: arity → `n`.
+
+Returns the lowercase hexadecimal form via JS `Number.prototype.toString(16)`: `(number->hex 255)` → `"ff"`; `(number->hex 16)` → `"10"`; `(number->hex 0)` → `"0"`; `(number->hex 4096)` → `"1000"`. The radix sibling of §v0.8.1 `number->string` (decimal `String(n)`) — same one-argument conversion shape, different radix.
+
+**Reference implementation:**
+
+```js
+// v0.23 — lowercase hexadecimal rendering (the §v0.8.1 number->string radix sibling —
+// toString(16) where number->string uses String(n)). n is validated by ONE inline
+// check covering non-integers AND negatives — the §v0.22 replicate inline-check
+// wording with the name replaced (a string arg reports `got ff`, format's raw form).
+const numberHexFn = (args) => {
+  strArity('number->hex', args, 1); // `number->hex expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->hex expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.22 replicate pattern, name replaced
+  return n.toString(16); // lowercase hex — 255 → "ff"; 16 → "10"; 0 → "0"; 4096 → "1000"
+};
+```
+
+**Pinned value rows.** `(number->hex 255)` → `"ff"` · `(number->hex 16)` → `"10"` · `(number->hex 0)` → `"0"` · `(number->hex 1)` → `"1"` · `(number->hex 4096)` → `"1000"` · `(number->hex 10)` → `"a"` · `(display (number->hex 255))` prints `ff`.
+
+### v0.23.3 `hex->number` — hexadecimal parsing (src/builtins.js)
+
+`(hex->number s)` — exactly one argument (else `builtin: hex->number expects 1 argument, got <n>` — the §v0.13 `strArity` wording); `s` must be a valid hex string — **ONE inline check**, the `/^[0-9a-fA-F]+$/` pattern (the §v0.15 `parse-int` regex-check precedent, the §v0.22 inline-check pattern): the single condition subsumes the type check, so a non-string value fails it too — `(hex->number 5)` → `builtin: hex->number expects a hex string, got 5` (the `typeof s !== 'string'` clause is required in the condition: a bare `/^[0-9a-fA-F]+$/.test(5)` would coerce `5` to `"5"` and pass). The message is `builtin: hex->number expects a hex string, got <formatted value>` — so `(hex->number "zz")` → `...got zz` raw, `(hex->number "0x10")` → `...got 0x10` (the `0x` prefix is **not** accepted), `(hex->number "")` → `...got ` (the `+` quantifier rejects the empty string). Check order pinned: arity → `s`.
+
+Returns the number via `parseInt(s, 16)`: `(hex->number "ff")` → `255`; `(hex->number "FF")` → `255`; `(hex->number "0")` → `0`; `(hex->number "10")` → `16`; `(hex->number "deadbeef")` → `3735928559`. The exact inverse of `number->hex` — round-trips pin: `(hex->number (number->hex 255))` → `255` and `(number->hex (hex->number "ff"))` → `"ff"`. The radix sibling of §v0.13 `string->number` (decimal `Number(t)`).
+
+**Reference implementation:**
+
+```js
+// v0.23 — hexadecimal parsing (the §v0.13 string->number radix sibling; the exact
+// inverse of number->hex). ONE inline check validates type AND content together —
+// the §v0.15 parse-int regex precedent (the §v0.22 inline-check pattern): the
+// typeof clause is required because a bare regex test coerces (test(5) sees "5"
+// and would pass).
+const hexNumberFn = (args) => {
+  strArity('hex->number', args, 1); // `hex->number expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  if (typeof s !== 'string' || !/^[0-9a-fA-F]+$/.test(s)) throw new SxprError('builtin', `hex->number expects a hex string, got ${format(s)}`); // "zz" → got zz; "0x10" → got 0x10 (prefix rejected); 5 → got 5; "" → `got ` (empty)
+  return parseInt(s, 16); // "ff" → 255; "FF" → 255; "0" → 0; "10" → 16; "deadbeef" → 3735928559
+};
+```
+
+**Pinned value rows.** `(hex->number "ff")` → `255` · `(hex->number "FF")` → `255` · `(hex->number "0")` → `0` · `(hex->number "10")` → `16` · `(hex->number "deadbeef")` → `3735928559` · `(hex->number (number->hex 255))` → `255` (round-trip row 1) · `(number->hex (hex->number "ff"))` → `"ff"` (round-trip row 2) · `(display (hex->number "ff"))` prints `255`.
+
+Table entries (appended after `'replicate': replicateFn,`): `'str-repeat': strRepeatFn,` · `'number->hex': numberHexFn,` · `'hex->number': hexNumberFn,`
+
+### v0.23.4 Exact-errors table (every v0.23 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('str-repeat')([])` | `builtin: str-repeat expects 2 arguments, got 0` |
+| builtin | `env.get('str-repeat')(['ab'])` | `builtin: str-repeat expects 2 arguments, got 1` |
+| builtin | `env.get('str-repeat')(['ab', 3, 9])` | `builtin: str-repeat expects 2 arguments, got 3` |
+| builtin | `env.get('str-repeat')([5, 3])` | `builtin: str-repeat expects a string, got 5` |
+| builtin | `env.get('str-repeat')([5, -1])` | `builtin: str-repeat expects a string, got 5` (both args bad — `s` checked BEFORE `n`, the `s` error wins) |
+| builtin | `env.get('str-repeat')([new Sym('a'), 3])` | `builtin: str-repeat expects a string, got a` |
+| builtin | `env.get('str-repeat')([[1, 2], 3])` | `builtin: str-repeat expects a string, got (1 2)` |
+| builtin | `env.get('str-repeat')([true, 3])` | `builtin: str-repeat expects a string, got #t` |
+| builtin | `env.get('str-repeat')(['ab', -1])` | `builtin: str-repeat expects a non-negative integer, got -1` |
+| builtin | `env.get('str-repeat')(['ab', 1.5])` | `builtin: str-repeat expects a non-negative integer, got 1.5` (shares the shape with the `-1` row — the §v0.22 `replicate` precedent) |
+| builtin | `env.get('str-repeat')(['ab', NaN])` | `builtin: str-repeat expects a non-negative integer, got NaN` |
+| builtin | `env.get('str-repeat')(['ab', Infinity])` | `builtin: str-repeat expects a non-negative integer, got Infinity` |
+| builtin | `env.get('str-repeat')(['ab', '3'])` | `builtin: str-repeat expects a non-negative integer, got 3` (string `n` — `format`'s raw rendering) |
+| builtin | `env.get('number->hex')([])` | `builtin: number->hex expects 1 argument, got 0` |
+| builtin | `env.get('number->hex')([1, 2])` | `builtin: number->hex expects 1 argument, got 2` |
+| builtin | `env.get('number->hex')([-1])` | `builtin: number->hex expects a non-negative integer, got -1` |
+| builtin | `env.get('number->hex')([1.5])` | `builtin: number->hex expects a non-negative integer, got 1.5` |
+| builtin | `env.get('number->hex')([NaN])` | `builtin: number->hex expects a non-negative integer, got NaN` |
+| builtin | `env.get('number->hex')([Infinity])` | `builtin: number->hex expects a non-negative integer, got Infinity` |
+| builtin | `env.get('number->hex')(['ff'])` | `builtin: number->hex expects a non-negative integer, got ff` (string arg — the inline check subsumes the type check) |
+| builtin | `env.get('number->hex')([new Sym('a')])` | `builtin: number->hex expects a non-negative integer, got a` |
+| builtin | `env.get('number->hex')([true])` | `builtin: number->hex expects a non-negative integer, got #t` |
+| builtin | `env.get('hex->number')([])` | `builtin: hex->number expects 1 argument, got 0` |
+| builtin | `env.get('hex->number')(['ff', 'ff'])` | `builtin: hex->number expects 1 argument, got 2` |
+| builtin | `env.get('hex->number')(['zz'])` | `builtin: hex->number expects a hex string, got zz` |
+| builtin | `env.get('hex->number')(['0x10'])` | `builtin: hex->number expects a hex string, got 0x10` (the `0x` prefix is NOT accepted) |
+| builtin | `env.get('hex->number')([''])` | `builtin: hex->number expects a hex string, got ` (the `+` quantifier rejects the empty string — the message ends `got ` with nothing after it) |
+| builtin | `env.get('hex->number')([5])` | `builtin: hex->number expects a hex string, got 5` (the `typeof` clause is required — a bare regex test would coerce `5` → `"5"` and pass) |
+| builtin | `env.get('hex->number')([new Sym('ff')])` | `builtin: hex->number expects a hex string, got ff` |
+| builtin | `env.get('hex->number')([true])` | `builtin: hex->number expects a hex string, got #t` |
+| builtin | `env.get('hex->number')([[1]])` | `builtin: hex->number expects a hex string, got (1)` |
+
+(All v0.23 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(str-repeat 5 3)` reach the table entries and produce the same messages as the direct calls above. `str-repeat` checks `s` before `n`, so `(str-repeat 5 -1)` reports the `s` error; `number->hex` and `hex->number` each validate their single argument with one inline check, so no second type-check message exists for either name.)
+
+### v0.23.5 `examples/v23.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-line program yields exactly 8 stdout lines (the `define` line computes but prints nothing; the final line is empty — `(display (str-repeat "x" 0))` renders the empty string as a blank line). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v23.sxpr — v0.23 feature tour (SPEC.md §v0.23)
+; Run: node bin/sxpr.js examples/v23.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; ababab
+; ff
+; 10
+; 0
+; 255
+; 16
+; haha
+;
+
+(display (str-repeat "ab" 3))
+(display (number->hex 255))
+(display (number->hex 16))
+(display (number->hex 0))
+(display (hex->number "ff"))
+(display (hex->number "10"))
+(define s (str-repeat "ha" 2))
+(display s)
+(display (str-repeat "x" 0))
+```
+
+The eighth pinned line is empty — encoded as a bare `;` per the empty-line convention. The brief attributes this to v0.15; the shipped examples date the convention to §v0.2.9 (`examples/v02.sxpr` line 17 is a bare `;` pinning the `(display (str-append))` empty line — cited by §v0.10.5 as "the v02 §v0.2.9 empty-line precedent" and reused in `v10.sxpr` and `v13.sxpr`; `v15.sxpr` itself has no empty stdout line). The encoding the brief specifies matches the shipped one exactly — only the version attribution differs, documented here per the standing "the codebase wins" lesson.
+
+Derivation notes: line 1 `(str-repeat "ab" 3)` → `ababab`; line 2 `(number->hex 255)` → `ff`; line 3 `(number->hex 16)` → `10`; line 4 `(number->hex 0)` → `0`; line 5 `(hex->number "ff")` → `255`; line 6 `(hex->number "10")` → `16`; line 7 `(define s (str-repeat "ha" 2))` prints nothing (the §5 echo rule silences `define`); line 8 `(display s)` → `haha`; line 9 `(display (str-repeat "x" 0))` → `""` → the blank eighth stdout line.
+
+### v0.23.6 v0.1–v0.22 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.22 precedent); `listArity`/`strArity`/`checkString` are reused with their exact templates, none is refactored.
+- `test/repeat.test.js` / `test/hex.test.js`: created in v0.23 — the §v0.23.1–§v0.23.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows incl. the blank-line and round-trip rows).
+- `test/strings.test.js` / `test/stringext.test.js` / `test/casing.test.js`: `str`/`strlen`/`str-append`/`str-ref`/`str-substr`/`str-upcase`/`str-downcase` and the `string-*` family byte-identical → pass; `str-repeat` is a distinct new key.
+- `test/conversions.test.js`: `number->string`/`string->symbol` byte-identical → pass; `number->hex` is a distinct new key (the `strArity` template reused with the name replaced; the helper itself untouched).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `str-repeat`, `number->hex`, `hex->number` in sorted position (the §v0.12–§v0.22 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`) — no barrel change (the §v0.20–§v0.22 precedent).
