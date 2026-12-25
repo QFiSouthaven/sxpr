@@ -8369,3 +8369,232 @@ The name-collision check was re-run against the shipped 186-key table and confir
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `foldr`, `append-map`, `filter-map` in sorted position (the §v0.12–§v0.35 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`); `Sym`/`Closure` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` / §v0.33 `test/vectormap.test.js` import precedent) — no barrel change.
+
+## v0.37 — string-append, string-ref, string-length
+
+**Scope.** v0.37 adds exactly three features — **`string-append`** (a new `BUILTIN_TABLE` entry, 189 → 192: the modern alias of §v0.1 `str-append` — the table's inline entry at line 1601 — built with the §v0.19.1 named-const alias pattern the brief calls "the v0.20 alias pattern" (`stringDowncaseFn`, line 813: a separate named const that copies the original's body with the name swapped into every message, NOT a shared reference; the `str-*` original stays byte-identical); the brief's pinned stack — `strArity('string-append', args, 2)` + `checkString('string-append', args[0])` then `checkString('string-append', args[1])` (a BEFORE b) + `return args[0] + args[1]` — with the shipped `str-append`'s actual form (variadic join, no arity check) documented at §v0.37.5 note 1), **`string-ref`** (a new entry: the modern alias of §v0.1 `str-ref` (line 1605) — same pattern; `str-ref`'s exact check stack copied with the name swapped, including its index-validation wordings — the out-of-range variant `str-ref: index <i> out of range for string of length <n>` (line 1611) and the non-integer variant `str-ref expects a number as its second argument, got <v>` (line 1609) — and `return s[i]`, a one-character string that `format` renders RAW), and **`string-length`** (a new entry: the modern alias of §v0.1 `strlen` (line 1596) — same pattern; `strlen`'s exact stack `strArity('string-length', args, 1)` + `checkString('string-length', args[0])` + `return args[0].length` copied with the name swapped, no divergence) — three new `BUILTIN_TABLE` entries and nothing else. This release completes the `str-*` → `string-*` normalization the §v0.19 case-op wave began (the brief's "v0.20 wave" — §v0.37.5 note 3): `string-downcase`/`string-upcase` exist since v0.19, and `string-append`/`string-ref`/`string-length` are the last three un-normalized names the brief names (`str-substr` remains without a `string-substr` twin — §v0.37.5 note 4). §1–§7 and §v0.2–§v0.36 remain in force verbatim; this section extends §3.10 (builtin table: 189 → 192 entries); it adds no new value class, no new `format` case, no new error phase (every v0.37 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.36.
+
+**Files touched by v0.37** (every other path in the tree stays byte-identical to v0.36):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (189 → 192: `'string-append': stringAppendFn,` · `'string-ref': stringRefFn,` · `'string-length': stringLengthFn,` after `'filter-map': filterMapFn,` at line 1905); the 189 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks (`strlen` line 1596, `'str-append'` line 1601, `'str-ref'` lines 1605–1614 untouched); the new consts append after `filterMapFn` (line 1558) per the §v0.19–§v0.36 named-const precedent — `stringAppendFn` (`strArity('string-append', args, 2)` + `checkString('string-append', args[0])` + `checkString('string-append', args[1])` (a BEFORE b) + `return args[0] + args[1];` — the brief's pinned stack; the shipped `str-append` itself has no arity check, §v0.37.5 note 1), `stringRefFn` (`strArity('string-ref', args, 2)` + `const [s, i] = args;` + `checkString('string-ref', args[0])` + `str-ref`'s exact `typeof i !== 'number'` and `!Number.isInteger(i) \|\| i < 0 \|\| i >= s.length` checks with the name swapped + `return s[i];`), `stringLengthFn` (`strArity('string-length', args, 1)` + `checkString('string-length', args[0])` + `return args[0].length;` — `strlen`'s stack byte-faithfully with the name swapped); **no import changes** — `SxprError` and `format` are already imported (lines 1–2) and `strArity` (line 94) / `checkString` (line 106) are this module's own helpers |
+| `test/stringaliases.test.js` | create — the §v0.37.1–§v0.37.3 battery: `string-append` value rows (`("ab" "c")` → `abc`; `("" "a")` → `a`; `("a" "")` → `a`; `("a" "b")` → `ab`) + error rows (1 arg → `string-append expects 2 arguments, got 1`; 3 args → `...got 3`; `(5 "b")` → `...expects a string, got 5`; `("a" 5)` → `...got 5`) AND `string-ref` value rows (`("abc" 1)` → `b`; `("abc" 0)` → `a`; `("abc" 2)` → `c`; `("a" 0)` → `a`) + error rows (1 arg → `...got 1`; `(5 0)` → `...got 5`; `("abc" 3)` and `("abc" -1)` → the copied out-of-range wording; `("abc" "a")` → the copied index-type wording) AND `string-length` value rows (`("abc")` → `3`; `("")` → `0`; `("a")` → `1`; `("hello world")` → `11`) + error rows (0 args → `...got 0`; `(5)` → `...got 5`; 2 args → `...got 2`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `examples/v37.sxpr` | create — the §v0.37.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.36 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.36 precedent) |
+
+**Name-collision check (re-verified against the current 189-key table).** All three names — `string-append`, `string-ref`, `string-length` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26/§v0.30/§v0.34/§v0.36 method): a full-file scan finds zero occurrences of the keys `'string-append'`, `'string-ref'` or `'string-length'` — and zero of the camelCase const names `stringAppendFn`/`stringRefFn`/`stringLengthFn` — anywhere in the module; the table carries `str-append` (the inline entry at line 1601), `str-ref` (line 1605) and `strlen` (line 1596) but no `string-append`, no `string-ref` and no `string-length` (the `string-*` family carries `string-downcase`/`string-upcase`/`string-reverse`/`string-split`/`string-trim`/`string-join`/`string-count`/`string-contains?`/`string-indexof`/`string-lastindexof`/`string-pad`/`string-replace`/`string-starts-with?`/`string-ends-with?`/`string=?`/`string<?`/`string>?`/`string<=?`/`string>=?`/`string?`/`string->list`/`string->number`/`string->symbol`/`symbol->string` — confirmed). This confirms the orchestrator's check of the current 189-key table. The three new keys add no aliasing conflict and change no existing lookup. Table count: 189 → 192.
+
+**ALIAS CONVENTION.** v0.37 ships exactly three keys — `string-append`, `string-ref`, `string-length` — with no alternate twins, following the §v0.23–§v0.36 single-key precedent. All three are quoted in the table exactly as `'foldr': foldrFn,` is spelled: `'string-append': stringAppendFn,` · `'string-ref': stringRefFn,` · `'string-length': stringLengthFn,`. Each is a true alias of its §v0.1 `str-*` original in the §v0.19.1 sense (the `string-upcase`/`str-upcase` precedent — distinct keys, same JS semantics, no rename, no delegation, the original byte-identical): `string-append` ≡ `str-append` for exactly two arguments (the arity divergence is documented at §v0.37.5 note 1), `string-ref` ≡ `str-ref` (the s-check wording divergence at note 2), `string-length` ≡ `strlen` (exact copy). This release completes the `str-*` → `string-*` normalization the §v0.19 case-op wave began (the brief's "v0.20 wave" — `stringDowncaseFn` ships at line 813 under the v0.19 header; §v0.37.5 note 3): `string-downcase`/`string-upcase` exist since v0.19, and `string-append`/`string-ref`/`string-length` are the last three un-normalized names the brief names (`str-substr`, line 1615, is a fourth un-normalized `str-*` name left as-is — out of scope, the feature set is fixed; §v0.37.5 note 4).
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.13 — strArity (line 94) — the arity helper strlen/str-ref/string-downcase call;
+// stringAppendFn, stringRefFn and stringLengthFn call it with their names. It stays
+// byte-identical:
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+//   n=2 → `string-append expects 2 arguments, got 1` · n=1 → `string-length expects 1 argument, got 0`
+
+// v0.13 — checkString (line 106) — the string-type check the table's inline entries
+//   call; it stays byte-identical:
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+//   → `string-append expects a string, got 5` · `string-length expects a string, got 5`
+//   (format renders strings RAW — src/ast.js line 71 `if (typeof v === 'string') return v;` —
+//    so checkString('x', "a") composes `x expects a string, got a`, no quotes)
+
+// v0.1 — the table's inline strlen/str-append/str-ref entries (lines 1596–1614) — the
+//   exact check stacks and bodies the three new consts mirror; all three stay
+//   byte-identical:
+  strlen: (args) => {
+    strArity('strlen', args, 1);
+    checkString('strlen', args[0]);
+    return args[0].length;
+  },
+  'str-append': (args) => {
+    args.forEach((v) => checkString('str-append', v));
+    return args.join('');
+  },
+  'str-ref': (args) => {
+    strArity('str-ref', args, 2);
+    const [s, i] = args;
+    if (typeof s !== 'string') throw new SxprError('builtin', `str-ref expects a string as its first argument, got ${format(s)}`);
+    if (typeof i !== 'number') throw new SxprError('builtin', `str-ref expects a number as its second argument, got ${format(i)}`);
+    if (!Number.isInteger(i) || i < 0 || i >= s.length) {
+      throw new SxprError('builtin', `str-ref: index ${format(i)} out of range for string of length ${s.length}`);
+    }
+    return s[i];
+  },
+
+// v0.19 — the alias pattern itself (the brief's "v0.20 alias pattern", §v0.37.5 note 3):
+// stringDowncaseFn (line 813) is a SEPARATE named const that copies str-downcase's
+// body (lines 1637–1640: strArity + checkString + toLowerCase) with the name swapped
+// into every message — NOT a shared reference. stringAppendFn/stringRefFn/
+// stringLengthFn follow the same pattern; str-append/str-ref/strlen stay byte-identical:
+const stringDowncaseFn = (args) => {
+  strArity('string-downcase', args, 1); // `string-downcase expects 1 argument, got <n>` — the v0.13 helper, exact match
+  checkString('string-downcase', args[0]); // `string-downcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase(); // JS toLowerCase
+};
+```
+
+### v0.37.1 `string-append` — the modern alias of §v0.1 `str-append` (src/builtins.js)
+
+`(string-append a b)` — exactly two arguments (else `builtin: string-append expects 2 arguments, got <n>` — the §v0.13 `strArity` wording with the name swapped; **the shipped `str-append` itself has no arity check** — it is variadic (`args.forEach((v) => checkString('str-append', v)); return args.join('');`, line 1601, pinned by the §v0.2 builtin table as "≥0, variadic … no arity error") — the brief nonetheless pins the arity check for the alias and the fixed test contract depends on it; §v0.37.5 note 1); then `a` (`args[0]`) must be a string (else `builtin: string-append expects a string, got <formatted>` — `checkString` at line 106 with the name swapped; **a checked BEFORE b** — `str-append`'s `forEach` order, first offending argument wins); then `b` (`args[1]`) likewise. Returns `args[0] + args[1]` — for the checked two-argument case this is exactly `str-append`'s `args.join('')` (`("ab" "c")` → `abc`; `format` renders strings RAW — no quotes — so `(display (string-append "ab" "c"))` prints `abc`). The §v0.19.1 alias pattern (the brief's "v0.20 alias pattern"): a separate named const `stringAppendFn` that copies the original's check stack with the name swapped into every message, NOT a shared reference; `str-append` (line 1601) stays byte-identical.
+
+**Reference implementation (a new module const appended after `filterMapFn` at line 1558; the §v0.19–§v0.36 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.37 — string-append (the modern alias of §v0.1 str-append — the table's inline
+// entry at line 1601, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias
+// pattern — a separate named const, the name swapped into every message, NOT a shared
+// reference). The brief's pinned stack — strArity 2 + checkString a-then-b + a + b;
+// str-append itself has NO arity check (variadic join — §v0.37.5 note 1):
+const stringAppendFn = (args) => {
+  strArity('string-append', args, 2); // `string-append expects 2 arguments, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-append', args[0]); // a BEFORE b — str-append's forEach order; `string-append expects a string, got <format(a)>`
+  checkString('string-append', args[1]); // `string-append expects a string, got <format(b)>`
+  return args[0] + args[1]; // ≡ str-append's args.join('') for the checked 2-arg case; renders RAW per §3 format
+};
+```
+
+Table entry (appended after `'filter-map': filterMapFn,`): `'string-append': stringAppendFn,`
+
+**Pinned value rows.** `(string-append "ab" "c")` → `abc` (format renders strings RAW — no quotes) · `(string-append "" "a")` → `a` · `(string-append "a" "")` → `a` · `(string-append "a" "b")` → `ab` · `(display (string-append "ab" "c"))` prints `abc`.
+
+**Pinned error rows.** `(string-append)` → `builtin: string-append expects 2 arguments, got 0` · `(string-append "a")` → `builtin: string-append expects 2 arguments, got 1` (the original `str-append` would return `a` — §v0.37.5 note 1) · `(string-append "a" "b" "c")` → `builtin: string-append expects 2 arguments, got 3` (the original would return `abc`) · `(string-append 5 "b")` → `builtin: string-append expects a string, got 5` (**a checked first** — the `forEach` order; `b` never checked) · `(string-append "a" 5)` → `builtin: string-append expects a string, got 5` · `(string-append 5 5)` → `builtin: string-append expects a string, got 5` (both args bad — a's error wins, the v0.35 `[5, 5]` pattern).
+
+### v0.37.2 `string-ref` — the modern alias of §v0.1 `str-ref` (src/builtins.js)
+
+`(string-ref s i)` — exactly two arguments (else `builtin: string-ref expects 2 arguments, got <n>` — the §v0.13 `strArity` wording, `str-ref`'s own arity form with the name swapped); then `s` (`args[0]`) must be a string (else `builtin: string-ref expects a string, got <formatted>` — `checkString` at line 106 with the name swapped; **s checked first** — the `str-ref` line 1608 order; the shipped `str-ref`'s own s-check is inline with the wording `str-ref expects a string as its first argument, got <formatted>`, and the brief pins the `checkString` form for the alias — §v0.37.5 note 2); then `i` is validated by `str-ref`'s own index checks copied verbatim with the name swapped: non-number → `builtin: string-ref expects a number as its second argument, got <formatted>` (line 1609's exact wording); integer-but-out-of-range → `builtin: string-ref: index <formatted i> out of range for string of length <s.length>` (line 1611's exact wording — note the colon form, no `expects`; the `!Number.isInteger(i) || i < 0 || i >= s.length` condition is copied whole, so a non-integer number like `1.5` passes the `typeof` check and reports the OUT-OF-RANGE message — the `str-ref` quirk preserved). Returns `s[i]` — a one-character string, which `format` renders RAW (`(display (string-ref "abc" 1))` prints `b`). The §v0.19.1 alias pattern; `str-ref` (line 1605) stays byte-identical.
+
+**Reference implementation (appended after `stringAppendFn`):**
+
+```js
+// v0.37 — string-ref (the modern alias of §v0.1 str-ref — the table's inline entry at
+// line 1605, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias pattern).
+// str-ref's exact check stack with the name swapped — strArity 2 + the s-check (the
+// brief pins checkString; str-ref's own s-check is inline, §v0.37.5 note 2) +
+// str-ref's exact non-integer and out-of-range wordings + return s[i]:
+const stringRefFn = (args) => {
+  strArity('string-ref', args, 2); // `string-ref expects 2 arguments, got <n>` — the v0.13 helper, str-ref's own arity form with the name swapped
+  const [s, i] = args; // str-ref's destructure (line 1607)
+  checkString('string-ref', args[0]); // s checked FIRST — `string-ref expects a string, got <format(s)>` (the v0.13 helper wording; str-ref's own s-check is inline — §v0.37.5 note 2)
+  if (typeof i !== 'number') throw new SxprError('builtin', `string-ref expects a number as its second argument, got ${format(i)}`); // str-ref's exact non-integer wording (line 1609), name swapped
+  if (!Number.isInteger(i) || i < 0 || i >= s.length) {
+    throw new SxprError('builtin', `string-ref: index ${format(i)} out of range for string of length ${s.length}`); // str-ref's exact out-of-range wording (line 1611), name swapped — the colon form; also catches non-integer numbers (the str-ref quirk)
+  }
+  return s[i]; // one-char string — format renders strings RAW (§3)
+};
+```
+
+Table entry: `'string-ref': stringRefFn,`
+
+**Pinned value rows.** `(string-ref "abc" 1)` → `b` · `(string-ref "abc" 0)` → `a` · `(string-ref "abc" 2)` → `c` · `(string-ref "a" 0)` → `a` · `(display (string-ref "abc" 1))` prints `b` (one-char string renders RAW).
+
+**Pinned error rows.** `(string-ref)` → `builtin: string-ref expects 2 arguments, got 0` · `(string-ref "abc")` → `builtin: string-ref expects 2 arguments, got 1` · `(string-ref "abc" 1 2)` → `builtin: string-ref expects 2 arguments, got 3` · `(string-ref 5 0)` → `builtin: string-ref expects a string, got 5` (s checked first; the shipped `str-ref` words this `str-ref expects a string as its first argument, got 5` — §v0.37.5 note 2) · `(string-ref 5 "a")` → `builtin: string-ref expects a string, got 5` (both args bad — s's error wins) · `(string-ref "abc" 3)` → `builtin: string-ref: index 3 out of range for string of length 3` · `(string-ref "abc" -1)` → `builtin: string-ref: index -1 out of range for string of length 3` · `(string-ref "abc" "a")` → `builtin: string-ref expects a number as its second argument, got a` (`format` renders the string raw — no quotes) · `(string-ref "abc" 1.5)` → `builtin: string-ref: index 1.5 out of range for string of length 3` (the `str-ref` quirk — `typeof 1.5 === 'number'` passes the type check; `!Number.isInteger(1.5)` fires the range message).
+
+### v0.37.3 `string-length` — the modern alias of §v0.1 `strlen` (src/builtins.js)
+
+`(string-length s)` — exactly one argument (else `builtin: string-length expects 1 argument, got <n>` — the §v0.13 `strArity` wording, `strlen`'s own arity form with the name swapped; arity before type — the §v0.13 contract); `s` must be a string (else `builtin: string-length expects a string, got <formatted>` — `checkString` at line 106 with the name swapped — `strlen` uses `checkString` and the alias copies it exactly, no divergence). Returns `args[0].length` — JS `.length` (UTF-16 code units — the `strlen` precedent). The §v0.19.1 alias pattern; `strlen` (line 1596) stays byte-identical.
+
+**Reference implementation (appended after `stringRefFn`):**
+
+```js
+// v0.37 — string-length (the modern alias of §v0.1 strlen — the table's inline entry
+// at line 1596, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias
+// pattern — a separate named const, the name swapped into every message, NOT a shared
+// reference). strlen's stack byte-faithfully with the name swapped:
+const stringLengthFn = (args) => {
+  strArity('string-length', args, 1); // `string-length expects 1 argument, got <n>` — the v0.13 helper, strlen's own form with the name swapped
+  checkString('string-length', args[0]); // `string-length expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].length; // JS .length — UTF-16 code units (the strlen precedent)
+};
+```
+
+Table entry: `'string-length': stringLengthFn,`
+
+**Pinned value rows.** `(string-length "abc")` → `3` · `(string-length "")` → `0` · `(string-length "a")` → `1` · `(string-length "hello world")` → `11` · `(display (string-length "abc"))` prints `3`.
+
+**Pinned error rows.** `(string-length)` → `builtin: string-length expects 1 argument, got 0` · `(string-length 5)` → `builtin: string-length expects a string, got 5` · `(string-length "a" "b")` → `builtin: string-length expects 1 argument, got 2` (arity before type — the §v0.13 contract).
+
+### v0.37.4 Exact-errors table (every v0.37 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('string-append')([])` | `builtin: string-append expects 2 arguments, got 0` |
+| builtin | `env.get('string-append')(["a"])` | `builtin: string-append expects 2 arguments, got 1` (the `(string-append "a")` row — the original `str-append` would return `a`; §v0.37.5 note 1) |
+| builtin | `env.get('string-append')(["a", "b", "c"])` | `builtin: string-append expects 2 arguments, got 3` (the `(string-append "a" "b" "c")` row — the original would return `abc`) |
+| builtin | `env.get('string-append')([5, "b"])` | `builtin: string-append expects a string, got 5` (a checked first — the `forEach` order; b never checked) |
+| builtin | `env.get('string-append')(["a", 5])` | `builtin: string-append expects a string, got 5` (the `(string-append "a" 5)` row) |
+| builtin | `env.get('string-append')([5, 5])` | `builtin: string-append expects a string, got 5` (both args bad — a's error wins; the v0.35 `[5, 5]` pattern) |
+| builtin | `env.get('string-ref')([])` | `builtin: string-ref expects 2 arguments, got 0` |
+| builtin | `env.get('string-ref')(["abc"])` | `builtin: string-ref expects 2 arguments, got 1` (the `(string-ref "abc")` row) |
+| builtin | `env.get('string-ref')(["abc", 1, 2])` | `builtin: string-ref expects 2 arguments, got 3` |
+| builtin | `env.get('string-ref')([5, 0])` | `builtin: string-ref expects a string, got 5` (the `(string-ref 5 0)` row — `checkString` wording; `str-ref`'s own s-check words it `...as its first argument...`; §v0.37.5 note 2) |
+| builtin | `env.get('string-ref')([5, "a"])` | `builtin: string-ref expects a string, got 5` (both args bad — s's error wins) |
+| builtin | `env.get('string-ref')(["abc", 3])` | `builtin: string-ref: index 3 out of range for string of length 3` (the `(string-ref "abc" 3)` row — the colon-form wording copied from line 1611) |
+| builtin | `env.get('string-ref')(["abc", -1])` | `builtin: string-ref: index -1 out of range for string of length 3` (the `(string-ref "abc" -1)` row) |
+| builtin | `env.get('string-ref')(["abc", "a"])` | `builtin: string-ref expects a number as its second argument, got a` (the `(string-ref "abc" "a")` row — `format` renders the string raw, no quotes) |
+| builtin | `env.get('string-ref')(["abc", 1.5])` | `builtin: string-ref: index 1.5 out of range for string of length 3` (the `str-ref` quirk — `typeof` passes, `!Number.isInteger` fires the range message) |
+| builtin | `env.get('string-length')([])` | `builtin: string-length expects 1 argument, got 0` (the `(string-length)` row) |
+| builtin | `env.get('string-length')([5])` | `builtin: string-length expects a string, got 5` (the `(string-length 5)` row) |
+| builtin | `env.get('string-length')(["a", "b"])` | `builtin: string-length expects 1 argument, got 2` (the `(string-length "a" "b")` row — arity before type) |
+
+(All v0.37 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(string-append "a")`, `(string-ref 5 0)` or `(string-length 5)` reach the table entries and produce the same messages as the direct calls above. `string-append` composes `strArity` (line 94) + `checkString` (line 106) twice — zero new wording (the arity message is the v0.13 helper's own, emitted by `str-ref`/`strlen`/`string-downcase` et al.); `string-ref` composes `strArity` + `checkString` + `str-ref`'s two inline index checks with the name swapped — zero new wording; `string-length` composes `strArity` + `checkString` — `strlen`'s exact stack, zero new wording.)
+
+### v0.37.5 `examples/v37.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.37 brief — do not alter it. File content (pinned):
+
+```
+; v37.sxpr — v0.37 feature tour (SPEC.md §v0.37)
+; Run: node bin/sxpr.js examples/v37.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; abc
+; a
+; b
+; a
+; 3
+; 0
+; ABc
+; 4
+
+(display (string-append "ab" "c"))
+(display (string-append "" "a"))
+(display (string-ref "abc" 1))
+(display (string-ref "abc" 0))
+(display (string-length "abc"))
+(display (string-length ""))
+(display (string-append (string-upcase "ab") "c"))
+(display (string-length (string-append "ab" "cd")))
+(define v37 "hello")
+```
+
+Derivation notes: line 1 `(string-append "ab" "c")` → `"abc"` → `abc` (strings render RAW per §3 `format`); line 2 `(string-append "" "a")` → `"a"` → `a`; line 3 `(string-ref "abc" 1)` → `"b"` → `b`; line 4 `(string-ref "abc" 0)` → `"a"` → `a`; line 5 `(string-length "abc")` → `3` (numbers render via `String(v)`); line 6 `(string-length "")` → `0`; line 7 `(string-append (string-upcase "ab") "c")` → `(string-upcase "ab")` → `"AB"` → `"AB" + "c"` → `"ABc"` → `ABc` (the v0.19 alias composes with the v0.37 alias); line 8 `(string-length (string-append "ab" "cd"))` → `"abcd"` → `4`; line 9 `(define v37 "hello")` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped notes (the standing "the codebase wins" lesson).** The v0.37 brief was pre-grounded against the shipped code and every pinned row above was re-derived against `src/builtins.js`. Four documentation notes, none a semantic change to the feature set:
+
+1. **`str-append` has no arity check (the v0.36.5-note-2-class wording correction).** The brief's feature-1 stack reads `'string-append expects 2 arguments, got <n>' + checkString('string-append', args[0]) then checkString('string-append', args[1]) + return args[0] + args[1]`, and its error rows pin `(string-append "a")` → `...got 1` and `(string-append "a" "b" "c")` → `...got 3`. The shipped `str-append` (line 1601) has **no arity check at all** — it is variadic (`args.forEach((v) => checkString('str-append', v)); return args.join('');`), exactly as the §v0.2 builtin table pins it (SPEC line 384: "≥0, variadic … no arity error"): `(str-append "a")` → `a`, `(str-append "a" "b" "c")` → `abc`, `(str-append)` → `""`. The brief's explicit stack and its fixed test contract both pin the arity-check form (and `return args[0] + args[1]`), so `stringAppendFn` follows the brief's explicit form — adding the v0.13 `strArity` check the original lacks; `string-append` is therefore **stricter** than `str-append` (exactly 2 args vs. any arity), and for exactly two arguments the two agree (`args[0] + args[1]` ≡ `args.join('')`). The arity message wording is the v0.13 helper's own (`<name> expects <n> argument(s), got <m>` — emitted by `str-ref`, `strlen`, `string-downcase` et al.), so no wording is invented. `test/stringaliases.test.js` pins `(string-append "a")` → `string-append expects 2 arguments, got 1` and `(string-append "a" "b" "c")` → `...got 3` per the fixed contract.
+2. **`str-ref`'s s-check wording.** The brief pins `checkString('string-ref', args[0])` → `string-ref expects a string, got 5` for the `(5 0)` row; the shipped `str-ref`'s own s-check is inline (line 1608) with the wording `str-ref expects a string as its first argument, got ${format(s)}`. The brief's explicit instruction and the fixed test row pin the `checkString` form (the §v0.19.1 pattern — `stringDowncaseFn` uses `checkString` because `str-downcase` does; `str-ref` does not), so the alias's s-check diverges from the original's wording while the i-checks are copied verbatim (`string-ref expects a number as its second argument, got <v>` from line 1609; `string-ref: index <i> out of range for string of length <n>` from line 1611). Consequence pinned: `(string-ref 5 0)` → `string-ref expects a string, got 5` while `(str-ref 5 0)` → `str-ref expects a string as its first argument, got 5`.
+3. **The "v0.20 alias pattern" label.** The brief cites "the v0.20 alias pattern itself from `stringDowncaseFn` (line 813)". `stringDowncaseFn` ships at line 813 exactly as the brief says — under the **v0.19** header (§v0.19.1, the case-ops section; the §v0.20 section is `apply`/`gcd`/`lcm`). The pattern is the §v0.19.1 named-const alias precedent; the brief's "v0.20" is a version-number slip, not a second pattern.
+4. **`str-substr` remains un-normalized.** The brief's family list ("string-downcase/string-upcase/…/symbol->string but no string-append, no string-ref and no string-length") omits `str-substr` (line 1615), which also has no `string-substr` twin. v0.37 normalizes the three names the brief names; `str-substr` is a fourth un-normalized `str-*` name left as-is (out of scope — the feature set is fixed).
+
+The prior open discrepancies (the §v0.36 `fold` value, §v0.30 `("banana","a")` → `3`-vs-`2`, §v0.29 `(list-tail (quote (a b)) 5)` → `()`, §v0.27 `("HELLO","LO")` → `#f`, §v0.26 `("ababab","b")` → `3`) are unchanged and none of them touches v0.37. The v0.28/v0.31–v0.35 rounds shipped with zero corrections; v0.37 ships with the four documentation notes above (the brief's own pre-grounding instruction: "the codebase wins and the spec section documents the truth").
+
+### v0.37.6 v0.1–v0.36 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.36 precedent); `strArity` (line 94), `checkString` (line 106), `format` and the `SxprError` import are reused with their exact templates, not refactored.
+- `test/stringaliases.test.js`: created in v0.37 — the §v0.37.1–§v0.37.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.32 `test/index.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/strings.test.js` / `test/stringext.test.js` / `test/casing.test.js`: the v0.1 `strlen`/`str-append`/`str-ref` entries (lines 1596–1614) and the v0.19 `stringUpcaseFn`/`stringDowncaseFn` consts (lines 807/813) stay byte-identical → pass; the three new consts mirror their stacks with new names, not a refactor (the §v0.19 `stringUpcaseFn`-mirrors-`str-upcase` precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string-append`, `string-ref`, `string-length` in sorted position (the §v0.12–§v0.36 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`) — no barrel change.

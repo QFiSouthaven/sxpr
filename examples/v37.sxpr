@@ -1,0 +1,21 @@
+; v37.sxpr — v0.37 feature tour (SPEC.md §v0.37)
+; Run: node bin/sxpr.js examples/v37.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; abc
+; a
+; b
+; a
+; 3
+; 0
+; ABc
+; 4
+
+(display (string-append "ab" "c"))
+(display (string-append "" "a"))
+(display (string-ref "abc" 1))
+(display (string-ref "abc" 0))
+(display (string-length "abc"))
+(display (string-length ""))
+(display (string-append (string-upcase "ab") "c"))
+(display (string-length (string-append "ab" "cd")))
+(define v37 "hello")

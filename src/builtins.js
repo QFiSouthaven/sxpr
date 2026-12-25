@@ -1568,6 +1568,44 @@ const filterMapFn = (args) => {
   return out; // NEW array; () → (); all-false → ()
 };
 
+// v0.37 — string-append (the modern alias of §v0.1 str-append — the table's inline
+// entry at line 1601, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias
+// pattern — a separate named const, the name swapped into every message, NOT a shared
+// reference). The brief's pinned stack — strArity 2 + checkString a-then-b + a + b;
+// str-append itself has NO arity check (variadic join — §v0.37.5 note 1):
+const stringAppendFn = (args) => {
+  strArity('string-append', args, 2); // `string-append expects 2 arguments, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-append', args[0]); // a BEFORE b — str-append's forEach order; `string-append expects a string, got <format(a)>`
+  checkString('string-append', args[1]); // `string-append expects a string, got <format(b)>`
+  return args[0] + args[1]; // ≡ str-append's args.join('') for the checked 2-arg case; renders RAW per §3 format
+};
+
+// v0.37 — string-ref (the modern alias of §v0.1 str-ref — the table's inline entry at
+// line 1605, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias pattern).
+// str-ref's exact check stack with the name swapped — strArity 2 + the s-check (the
+// brief pins checkString; str-ref's own s-check is inline, §v0.37.5 note 2) +
+// str-ref's exact non-integer and out-of-range wordings + return s[i]:
+const stringRefFn = (args) => {
+  strArity('string-ref', args, 2); // `string-ref expects 2 arguments, got <n>` — the v0.13 helper, str-ref's own arity form with the name swapped
+  const [s, i] = args; // str-ref's destructure (line 1607)
+  checkString('string-ref', args[0]); // s checked FIRST — `string-ref expects a string, got <format(s)>` (the v0.13 helper wording; str-ref's own s-check is inline — §v0.37.5 note 2)
+  if (typeof i !== 'number') throw new SxprError('builtin', `string-ref expects a number as its second argument, got ${format(i)}`); // str-ref's exact non-integer wording (line 1609), name swapped
+  if (!Number.isInteger(i) || i < 0 || i >= s.length) {
+    throw new SxprError('builtin', `string-ref: index ${format(i)} out of range for string of length ${s.length}`); // str-ref's exact out-of-range wording (line 1611), name swapped — the colon form; also catches non-integer numbers (the str-ref quirk)
+  }
+  return s[i]; // one-char string — format renders strings RAW (§3)
+};
+
+// v0.37 — string-length (the modern alias of §v0.1 strlen — the table's inline entry
+// at line 1596, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias
+// pattern — a separate named const, the name swapped into every message, NOT a shared
+// reference). strlen's stack byte-faithfully with the name swapped:
+const stringLengthFn = (args) => {
+  strArity('string-length', args, 1); // `string-length expects 1 argument, got <n>` — the v0.13 helper, strlen's own form with the name swapped
+  checkString('string-length', args[0]); // `string-length expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].length; // JS .length — UTF-16 code units (the strlen precedent)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1903,6 +1941,9 @@ export const BUILTIN_TABLE = {
   'foldr': foldrFn,
   'append-map': appendMapFn,
   'filter-map': filterMapFn,
+  'string-append': stringAppendFn,
+  'string-ref': stringRefFn,
+  'string-length': stringLengthFn,
 };
 
 export function installGlobals(opts = {}) {
