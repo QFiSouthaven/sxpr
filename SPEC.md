@@ -8113,3 +8113,259 @@ Derivation notes: line 1 `(vector-count number? (vector 1 (quote a) 2))` → ite
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `vector-count`, `vector-member`, `subset?` in sorted position (the §v0.12–§v0.34 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`); `Vector`/`Sym` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` / §v0.33 `test/vectormap.test.js` import precedent) — no barrel change.
+
+## v0.36 — foldr, append-map, filter-map
+
+**Scope.** v0.36 adds exactly three features — **`foldr`** (a new `BUILTIN_TABLE` entry, 186 → 189: the right-fold sibling of §v0.1 `fold` — the table's inline `fold` lambda at line 1616 — mirroring its exact check stack (`listArity('foldr', args, 3)` + `checkFunction('foldr', args[0])` (`f` checked FIRST; **`init` (`args[1]`) is NEVER type-checked** — the `fold` precedent at line 1620: `(foldr cons 0 (quote ()))` returns `0` with no error) + `checkListArg('foldr', 'third', args[2])` (the `checkListArg` `'third'`-positional wording copied from the file)) and then the right fold — `acc = init`, walk `args[2]` from the LAST element down to the FIRST, `acc = apply(f, [x, acc])` at each step (`fold`'s `[x, acc]` call order preserved — Racket's `foldr` proc takes `(element accumulator)`) — and return `acc`), **`append-map`** (a new entry: Racket's `append-map` — map, then concatenate the list results; mirrors the table's inline `map` lambda at line 1604 exactly (`listArity('append-map', args, 2)` + `checkFunction('append-map', args[0])` + `checkListArg('append-map', 'second', args[1])`) and validates EVERY result with `checkListArg`'s `'<name> expects a list, got <formatted>'` wording applied to `f`'s RESULT — `if (!Array.isArray(r)) throw new SxprError('builtin', 'append-map expects a list, got ' + format(r))` — documented as new-in-v0.36: **the only place the dialect validates a function's return value**, because concatenation requires it), and **`filter-map`** (a new entry: Racket's `filter-map` — map, then keep the truthy RESULTS, unlike `filter` (line 1610), which keeps the ELEMENTS `f` accepted; mirrors `map`'s stack (`listArity('filter-map', args, 2)` + `checkFunction('filter-map', args[0])` + `checkListArg('filter-map', 'second', args[1])`) and applies `filter`'s own `!== false` truthiness rule (line 1614; only `#f` is falsy — the v0.2 `if` rule) to the RESULTS — a truthy-but-not-`true` result like `0` is kept) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.35 remain in force verbatim; this section extends §3.10 (builtin table: 186 → 189 entries); it adds no new value class, no new `format` case, no new error phase (every v0.36 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.35.
+
+**Files touched by v0.36** (every other path in the tree stays byte-identical to v0.35):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (186 → 189: `'foldr': foldrFn,` · `'append-map': appendMapFn,` · `'filter-map': filterMapFn,` after `'subset?': subsetQFn,` at line 1843); the 186 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new consts append after `subsetQFn` (line 1510) per the §v0.20–§v0.35 named-const precedent — `foldrFn` (`listArity('foldr', args, 3)` + `checkFunction('foldr', args[0])` + `checkListArg('foldr', 'third', args[2])` + `let acc = args[1]; for (let i = args[2].length - 1; i >= 0; i--) { acc = apply(args[0], [args[2][i], acc]); } return acc;`), `appendMapFn` (`listArity('append-map', args, 2)` + `checkFunction('append-map', args[0])` + `checkListArg('append-map', 'second', args[1])` + per-result `Array.isArray` check with checkListArg's `expects a list, got <formatted>` wording + `out.push(...r)` concat), `filterMapFn` (`listArity('filter-map', args, 2)` + `checkFunction('filter-map', args[0])` + `checkListArg('filter-map', 'second', args[1])` + `if (r !== false) out.push(r)` — filter's own truthiness rule applied to the results); **no import changes** — `SxprError`, `format` and `apply` are already imported (lines 1–4) and `listArity` (line 100), `checkFunction` (line 118) and `checkListArg` (line 112) are this module's own helpers |
+| `test/foldr.test.js` | create — the §v0.36.1 battery: value rows (`(cons (quote ()) (quote (a b c)))` → `"(a b c)"`; `(+ 0 (quote (1 2 3)))` → `6`; `(- 0 (quote (1 2 3)))` → `2`; `(cons (quote ()) (quote ()))` → `"()"`; `(+ 5 (quote (1 2)))` → `8`; the init-never-checked row `(cons 0 (quote ()))` → `0`; the fold-vs-foldr contrast rows `(fold - 0 (quote (1 2 3)))` → `2` — the shipped left-fold value, NOT the brief's `1` (§v0.36.5 note 1) — plus `(fold cons (quote ()) (quote (a b c)))` → `"(c b a)"` vs `(foldr cons (quote ()) (quote (a b c)))` → `"(a b c)"`) + error rows (`((quote ()))` → `foldr expects 3 arguments, got 2`; `((quote ()) (quote ()) 5)` → `...got 4`; `(5 (quote ()) (quote ()))` → `...expects a function as its first argument, got 5`; `((quote ()) 5)` → `...expects a list as its third argument, got 5`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `test/mapops.test.js` | create — the §v0.36.2 + §v0.36.3 batteries: `append-map` value rows (`((lambda (x) (list x x)) (quote (1 2)))` → `"(1 1 2 2)"`; `((lambda (x) (quote ())) (quote (a b)))` → `"()"`; `((lambda (x) (quote ())) (quote ()))` → `"()"`; `((lambda (x) (list x)) (quote (a b c)))` → `"(a b c)"`) + error rows (`(number? (quote (1)))` → `append-map expects a list, got #t` — the result-validation row; `((lambda (x) (quote ())))` → `...2 arguments, got 1`; `(5 (quote ()))` → `...a function as its first argument, got 5`; `((lambda (x) (quote ())) 5)` → `...a list as its second argument, got 5`) AND `filter-map` value rows (`((lambda (x) (if (number? x) x #f)) (quote (1 a 2)))` → `"(1 2)"`; `((lambda (x) (if (number? x) x #f)) (quote (a b)))` → `"()"`; `((lambda (x) (if (number? x) 0 #f)) (quote (1 a)))` → `"(0)"` — result `0` is truthy → kept; `(number? (quote (1 a 2)))` → `"(#t #t)"`) + error rows (`((lambda (x) (quote ())))` → `filter-map expects 2 arguments, got 1`; `(5 (quote ()))` → `...a function as its first argument, got 5`; `((lambda (x) (quote ())) 5)` → `...a list as its second argument, got 5`) — all via direct + `runSource` |
+| `examples/v36.sxpr` | create — the §v0.36.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.35 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.35 precedent) |
+
+**Name-collision check (re-verified against the current 186-key table).** All three names — `foldr`, `append-map`, `filter-map` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26/§v0.30/§v0.34 method): a full-file scan finds zero occurrences of `foldr`, `append-map` or `filter-map` — and zero of the camelCase const names `foldrFn`/`appendMapFn`/`filterMapFn` — anywhere in the module; the table carries `fold` (the inline lambda at line 1616), `map` (line 1604) and `filter` (line 1610) but no `foldr`, no `append-map` and no `filter-map`. This confirms the orchestrator's check of the current 186-key table. The three new keys add no aliasing and change no existing lookup. Table count: 186 → 189.
+
+**ALIAS CONVENTION.** v0.36 ships exactly three keys — `foldr`, `append-map`, `filter-map` — with no alternate twins, following the §v0.23–§v0.35 single-key precedent (the codebase carries no mandatory alias rule). All three are quoted in the table exactly as `'take-while': takeWhileFn,` is spelled: `'foldr': foldrFn,` · `'append-map': appendMapFn,` · `'filter-map': filterMapFn,`. `foldr` is **NOT** an alias of §v0.1 `fold` — `fold` is the LEFT fold (walks `args[2]` first→last with `apply(f, [x, acc])`); `foldr` is the RIGHT fold (walks last→first with the same `[x, acc]` call order — Racket's `foldr` proc takes `(element accumulator)`); the two differ observably: `(fold cons (quote ()) (quote (a b c)))` → `(c b a)` vs `(foldr cons (quote ()) (quote (a b c)))` → `(a b c)`. `append-map` is **NOT** an alias of §v0.1 `map` — `map` returns a list of `f`'s results; `append-map` requires each result to be a list and concatenates them (the §v0.12 `appendFn` push-spread concat, line 365). `filter-map` is **NOT** an alias of `map` or `filter` — `filter` keeps the ELEMENTS `f` accepted; `filter-map` keeps `f`'s truthy RESULTS (Racket's `filter-map` semantics; `(filter-map number? (quote (1 a 2)))` → `(#t #t)`).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — listArity (line 100) — the arity helper fold/map/filter call; foldrFn,
+// appendMapFn and filterMapFn call it with their names. It stays byte-identical:
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+//   n=3 → `foldr expects 3 arguments, got 2` · n=2 → `append-map expects 2 arguments, got 1`
+
+// v0.2 — checkFunction (line 118) — the callable check the table's inline
+//   map/filter/fold lambdas use (NOT checkCallableB — that v0.14 helper's
+//   `expects a function, got …` wording belongs to the higherOrder family). Its
+//   message always spells `as its first argument`, whatever the argument position.
+//   It stays byte-identical:
+function checkFunction(name, v) {
+  const isFunc = typeof v === 'function' || (v && typeof v === 'object' && Array.isArray(v.params));
+  if (!isFunc) {
+    throw new SxprError('builtin', `${name} expects a function as its first argument, got ${format(v)}`);
+  }
+}
+//   → `foldr expects a function as its first argument, got 5` (the exact wording the
+//     brief instructs to copy; test/stdlib.test.js lines 93/98/101 pin the identical
+//     shape for map/filter/fold — `map expects a function as its first argument, got 42`)
+
+// v0.2 — checkListArg (line 112) — BOTH variants, exact:
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+//   '' variant        → `X expects a list, got <formatted>`          (length/string-join/subset?)
+//   'second' variant  → `X expects a list as its second argument, got <formatted>`   (map/filter)
+//   'third' variant   → `X expects a list as its third argument, got <formatted>`    (fold)
+//   appendMapFn's result check reuses the '' wording applied to f's RESULT —
+//   `append-map expects a list, got #t` (documented new-in-v0.36)
+
+// v0.2 — the table's inline map/filter/fold lambdas (lines 1604–1625) — the exact
+//   check stacks and bodies the three new consts mirror; all three stay byte-identical:
+  map: (args) => {
+    listArity('map', args, 2);
+    checkFunction('map', args[0]);
+    checkListArg('map', 'second', args[1]);
+    return args[1].map((x) => apply(args[0], [x]));
+  },
+  filter: (args) => {
+    listArity('filter', args, 2);
+    checkFunction('filter', args[0]);
+    checkListArg('filter', 'second', args[1]);
+    return args[1].filter((x) => apply(args[0], [x]) !== false); // the !== false rule — only #f is falsy (the v0.2 if rule)
+  },
+  fold: (args) => {
+    listArity('fold', args, 3);
+    checkFunction('fold', args[0]);
+    checkListArg('fold', 'third', args[2]);
+    let acc = args[1]; // init — NEVER type-checked (the foldrFn precedent)
+    for (const x of args[2]) {
+      acc = apply(args[0], [x, acc]); // [x, acc] call order — foldrFn preserves it walking in reverse
+    }
+    return acc;
+  },
+
+// v0.2.7 — apply (src/eval.js, imported at builtins.js line 4) — the call path every
+//   higher-order entry uses; foldrFn/appendMapFn/filterMapFn call it unchanged.
+```
+
+### v0.36.1 `foldr` — the right fold (src/builtins.js)
+
+`(foldr f init lst)` — exactly three arguments (else `builtin: foldr expects 3 arguments, got <n>` — the v0.2 `listArity` helper, `fold`'s exact wording with the name replaced); then `f` must be a function (else `builtin: foldr expects a function as its first argument, got <formatted>` — `checkFunction` at line 118 with the name replaced; **`f` checked FIRST** — the `fold` precedent at line 1618: `checkFunction` runs before the list check, so `(foldr 5 (quote ()) (quote ()))` reports the function error even though the list is fine). **`init` (`args[1]`) is NEVER type-checked** — the `fold` precedent (line 1620 `let acc = args[1]` with no check): `(foldr cons 0 (quote ()))` returns `0` with no error — a value row, not an error row (the empty list never calls `f`, so the number `init` is returned as-is). Then `lst` must be a list (else `builtin: foldr expects a list as its third argument, got <formatted>` — `checkListArg` at line 112 with `pos` = `'third'`, `fold`'s exact wording with the name replaced). The body is the right fold: `acc = init`, then walk `args[2]` from the LAST element down to the FIRST, `acc = apply(f, [x, acc])` at each step — `fold`'s `[x, acc]` call order preserved (line 1622; Racket's `foldr` proc takes `(element accumulator)`) — and return `acc`. Empty list → `init` unchanged (the `fold` empty→init precedent, pinned by `test/stdlib.test.js` line 53 `(fold + 7 (quote ()))` → `7`). `f`'s errors propagate unchanged (the v0.2.7 apply path). The right-fold sibling of §v0.1 `fold` — the two differ observably: `(fold cons (quote ()) (quote (a b c)))` → `(c b a)` (pinned at `test/stdlib.test.js` line 52) vs `(foldr cons (quote ()) (quote (a b c)))` → `(a b c)`.
+
+**Reference implementation (a new module const appended after `subsetQFn` at line 1510; the §v0.20–§v0.35 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.36 — foldr (the right-fold sibling of §v0.1 fold — the table's inline lambda at
+// line 1616). fold's exact check stack — listArity('foldr', args, 3) +
+// checkFunction('foldr', args[0]) (f checked FIRST; init args[1] is NEVER type-checked
+// — the fold precedent: (foldr cons 0 (quote ())) returns 0 with no error) +
+// checkListArg('foldr', 'third', args[2]) — then the right fold: acc = init, walk
+// args[2] from the LAST element down to the FIRST, acc = apply(args[0], [x, acc]) at
+// each step (fold's [x, acc] call order preserved — Racket's foldr proc takes
+// (element accumulator)), return acc:
+const foldrFn = (args) => {
+  listArity('foldr', args, 3); // `foldr expects 3 arguments, got <n>` — the v0.2 helper, fold's exact wording with the name replaced
+  checkFunction('foldr', args[0]); // f checked FIRST — the fold line 1618 order; `foldr expects a function as its first argument, got <format(f)>`
+  checkListArg('foldr', 'third', args[2]); // `foldr expects a list as its third argument, got <format(lst)>` — the v0.2 helper, 'third'-positional variant
+  let acc = args[1]; // init — NEVER type-checked (the fold line 1620 precedent)
+  for (let i = args[2].length - 1; i >= 0; i--) {
+    acc = apply(args[0], [args[2][i], acc]); // [x, acc] call order — fold's own (line 1622); Racket's foldr proc takes (element accumulator)
+  }
+  return acc; // empty list → init unchanged (the fold empty→init precedent)
+};
+```
+
+**Pinned value rows.** `(foldr cons (quote ()) (quote (a b c)))` → `(a b c)` (right fold rebuilds the list in order: `cons(c,())=(c)` → `cons(b,(c))=(b c)` → `cons(a,(b c))=(a b c)` — the exact inverse of `fold`'s `(c b a)`) · `(foldr + 0 (quote (1 2 3)))` → `6` (`3+0=3` → `2+3=5` → `1+5=6`; `+` is associative so `fold` agrees) · `(foldr - 0 (quote (1 2 3)))` → `2` (right-association `1-(2-(3-0))`: `3-0=3` → `2-3=-1` → `1-(-1)=2`) · `(foldr cons (quote ()) (quote ()))` → `()` (empty → init) · `(foldr + 5 (quote (1 2)))` → `8` (non-zero init: `2+5=7` → `1+7=8`) · `(foldr cons 0 (quote ()))` → `0` (`init` is never type-checked — the `fold` precedent; the empty list never calls `f`) · `(display (foldr cons (quote ()) (quote (a b c))))` prints `(a b c)`.
+
+**Pinned error rows.** `(foldr cons (quote ()))` → `builtin: foldr expects 3 arguments, got 2` · `(foldr cons (quote ()) (quote ()) 5)` → `builtin: foldr expects 3 arguments, got 4` · `(foldr 5 (quote ()) (quote ()))` → `builtin: foldr expects a function as its first argument, got 5` (**f checked first** — `checkFunction` line 118's exact wording; the brief's shorthand `foldr expects a function, got 5` omits `as its first argument` — see the §v0.36.5 note 2) · `(foldr cons (quote ()) 5)` → `builtin: foldr expects a list as its third argument, got 5` (`checkListArg`'s `'third'`-positional wording). (`init` itself is never checked — `(foldr cons 0 (quote ()))` is a value row → `0`, not an error.)
+
+### v0.36.2 `append-map` — map then concatenate (src/builtins.js)
+
+`(append-map f lst)` — exactly two arguments (else `builtin: append-map expects 2 arguments, got <n>` — the v0.2 `listArity` helper, `map`'s exact wording with the name replaced); then `f` must be a function (else `builtin: append-map expects a function as its first argument, got <formatted>` — `checkFunction` at line 118 with the name replaced; **`f` checked BEFORE `lst`** — the `map` precedent at line 1606, so `(append-map 5 (quote ()))` reports the function error even when the list is fine); then `lst` must be a list (else `builtin: append-map expects a list as its second argument, got <formatted>` — `checkListArg` at line 112 with `pos` = `'second'`, `map`'s exact wording with the name replaced). The body maps `f` over `lst` via the §v0.2.7 apply path (`apply(f, [x])` once per element, in order — `mapFn` line 1608's call shape) and concatenates the results: `const out = []; for (const x of lst) { const r = apply(f, [x]); if (!Array.isArray(r)) throw new SxprError('builtin', 'append-map expects a list, got ' + format(r)); out.push(...r); } return out;`. **The result check is new-in-v0.36 and documented as such: it is the only place in the dialect that validates a function's return value** — `map`/`filter`/`fold` never inspect what `f` returns; `append-map` must, because concatenation requires each result to be a list. The message reuses `checkListArg`'s `'<name> expects a list, got <formatted>'` wording (the `pos`-empty variant) applied to `f`'s RESULT rather than to an argument — `(append-map number? (quote (1)))` → `append-map expects a list, got #t`; the FIRST offending result wins (the loop throws before later elements are visited). `f`'s own errors propagate unchanged (the v0.20 `apply` precedent). Racket's `append-map`: map, then concatenate the list results.
+
+**Reference implementation (appended after `foldrFn`):**
+
+```js
+// v0.36 — append-map (Racket's append-map — map, then concatenate the list results).
+// map's exact check stack (the table's inline lambda at line 1604) —
+// listArity('append-map', args, 2) + checkFunction('append-map', args[0]) +
+// checkListArg('append-map', 'second', args[1]) — then the body validates EVERY
+// result with checkListArg's '<name> expects a list, got <formatted>' wording applied
+// to f's RESULT (new-in-v0.36: the only place the dialect validates a function's
+// return value, because concatenation requires it) and splices it in:
+const appendMapFn = (args) => {
+  listArity('append-map', args, 2); // `append-map expects 2 arguments, got <n>` — the v0.2 helper, map's exact wording with the name replaced
+  checkFunction('append-map', args[0]); // f BEFORE lst — the map precedent (line 1606); `append-map expects a function as its first argument, got <format(f)>`
+  checkListArg('append-map', 'second', args[1]); // `append-map expects a list as its second argument, got <format(lst)>` — the v0.2 helper, 'second'-positional variant
+  const [f, lst] = args;
+  const out = [];
+  for (const x of lst) {
+    const r = apply(f, [x]); // mapFn's apply path (line 1608) — once per element, in order; f's errors propagate
+    if (!Array.isArray(r)) throw new SxprError('builtin', 'append-map expects a list, got ' + format(r)); // the result check — checkListArg's wording applied to f's RESULT (the only result validation in the dialect)
+    out.push(...r); // the appendFn push-spread concat (line 365)
+  }
+  return out; // NEW array; () → ()
+};
+```
+
+**Pinned value rows.** `(append-map (lambda (x) (list x x)) (quote (1 2)))` → `(1 1 2 2)` · `(append-map (lambda (x) (quote ())) (quote (a b)))` → `()` (two empty results concatenated) · `(append-map (lambda (x) (quote ())) (quote ()))` → `()` (empty input → empty output) · `(append-map (lambda (x) (list x)) (quote (a b c)))` → `(a b c)` (each result is a one-element list) · `(display (append-map (lambda (x) (list x x)) (quote (1 2))))` prints `(1 1 2 2)`.
+
+**Pinned error rows.** `(append-map number? (quote (1)))` → `builtin: append-map expects a list, got #t` (**the result-validation row** — `f`'s result `#t` is not a list; the only result check in the dialect) · `(append-map (lambda (x) (quote ())))` → `builtin: append-map expects 2 arguments, got 1` · `(append-map 5 (quote ()))` → `builtin: append-map expects a function as its first argument, got 5` (`f` checked before `lst`) · `(append-map (lambda (x) (quote ())) 5)` → `builtin: append-map expects a list as its second argument, got 5`.
+
+### v0.36.3 `filter-map` — map then keep the truthy results (src/builtins.js)
+
+`(filter-map f lst)` — exactly two arguments (else `builtin: filter-map expects 2 arguments, got <n>` — the v0.2 `listArity` helper, `map`'s exact wording with the name replaced); then `f` must be a function (else `builtin: filter-map expects a function as its first argument, got <formatted>` — `checkFunction` at line 118 with the name replaced; **`f` checked BEFORE `lst`** — the `map` precedent); then `lst` must be a list (else `builtin: filter-map expects a list as its second argument, got <formatted>` — `checkListArg` with `pos` = `'second'`). The body maps `f` over `lst` via the §v0.2.7 apply path and keeps the truthy RESULTS: `const out = []; for (const x of lst) { const r = apply(f, [x]); if (r !== false) out.push(r); } return out;` — the truthiness test is `filter`'s own `!== false` rule (line 1614; only `#f` is falsy — the v0.2 `if` rule; a truthy-but-not-`true` result like `0` is kept). The Racket semantics: `filter` keeps the ELEMENTS `f` accepted; `filter-map` keeps `f`'s truthy RESULTS — `(filter-map number? (quote (1 a 2)))` → `(#t #t)` (the `#t` results are kept, not the elements). Unlike §v0.22 `partition` (which substitutes the element when `f` returns a boolean — the §v0.22.2 reconciliation), `filter-map` always collects the result itself. `f`'s errors propagate unchanged.
+
+**Reference implementation (appended after `appendMapFn`):**
+
+```js
+// v0.36 — filter-map (Racket's filter-map — map, then keep the truthy RESULTS,
+// unlike filter (line 1610), which keeps the elements f accepted). map's exact check
+// stack (the table's inline lambda at line 1604) — listArity('filter-map', args, 2) +
+// checkFunction('filter-map', args[0]) + checkListArg('filter-map', 'second',
+// args[1]) — then the body applies filter's own !== false rule (line 1614; only #f
+// is falsy — the v0.2 if rule) to the RESULTS, not the elements:
+const filterMapFn = (args) => {
+  listArity('filter-map', args, 2); // `filter-map expects 2 arguments, got <n>` — the v0.2 helper, map's exact wording with the name replaced
+  checkFunction('filter-map', args[0]); // f BEFORE lst — the map precedent (line 1606); `filter-map expects a function as its first argument, got <format(f)>`
+  checkListArg('filter-map', 'second', args[1]); // `filter-map expects a list as its second argument, got <format(lst)>` — the v0.2 helper, 'second'-positional variant
+  const [f, lst] = args;
+  const out = [];
+  for (const x of lst) {
+    const r = apply(f, [x]); // mapFn's apply path (line 1608) — once per element, in order; f's errors propagate
+    if (r !== false) out.push(r); // filter's own !== false rule (line 1614) applied to the RESULT — a truthy-but-not-true value like 0 is kept
+  }
+  return out; // NEW array; () → (); all-false → ()
+};
+```
+
+**Pinned value rows.** `(filter-map (lambda (x) (if (number? x) x #f)) (quote (1 a 2)))` → `(1 2)` (results `[1, #f, 2]` — the `#f` dropped) · `(filter-map (lambda (x) (if (number? x) x #f)) (quote (a b)))` → `()` (all results `#f`) · `(filter-map (lambda (x) (if (number? x) 0 #f)) (quote (1 a)))` → `(0)` (result `0` is truthy → kept — the v0.2 `if` rule: only `#f` is falsy) · `(filter-map number? (quote (1 a 2)))` → `(#t #t)` (`number?`'s `#t` results kept — the Racket semantics; contrast `filter`: `(filter number? (quote (1 a 2)))` → `(1 2)`) · `(display (filter-map (lambda (x) (if (number? x) x #f)) (quote (1 a 2))))` prints `(1 2)`.
+
+**Pinned error rows.** `(filter-map (lambda (x) (quote ())))` → `builtin: filter-map expects 2 arguments, got 1` · `(filter-map 5 (quote ()))` → `builtin: filter-map expects a function as its first argument, got 5` · `(filter-map (lambda (x) (quote ())) 5)` → `builtin: filter-map expects a list as its second argument, got 5`. (No result-check error — `filter-map` never rejects a result; every non-`#f` result is kept.)
+
+### v0.36.4 Exact-errors table (every v0.36 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('foldr')([])` | `builtin: foldr expects 3 arguments, got 0` |
+| builtin | `env.get('foldr')([env.get('cons'), []])` | `builtin: foldr expects 3 arguments, got 2` (the `(foldr cons (quote ()))` row) |
+| builtin | `env.get('foldr')([env.get('cons'), 0, [], 5])` | `builtin: foldr expects 3 arguments, got 4` (the `(foldr cons (quote ()) (quote ()) 5)` row) |
+| builtin | `env.get('foldr')([5, 0, []])` | `builtin: foldr expects a function as its first argument, got 5` (`f` checked FIRST — the `fold` line 1618 order; `checkListArg` never runs) |
+| builtin | `env.get('foldr')([5, 5, 5])` | `builtin: foldr expects a function as its first argument, got 5` (all three args bad — `f`'s error wins; the v0.35 `[5, 5]` pattern) |
+| builtin | `env.get('foldr')([env.get('cons'), 0, 5])` | `builtin: foldr expects a list as its third argument, got 5` (the `(foldr cons (quote ()) 5)` row — `checkListArg`'s `'third'`-positional wording) |
+| builtin | `env.get('foldr')([env.get('cons'), 0, []])` | **no error** — returns `0` (`init` is never type-checked — the `fold` precedent; `(foldr cons 0 (quote ()))` is a value row) |
+| builtin | `env.get('append-map')([])` | `builtin: append-map expects 2 arguments, got 0` |
+| builtin | `env.get('append-map')([env.get('number?')])` | `builtin: append-map expects 2 arguments, got 1` (the `(append-map (lambda (x) (quote ())))` row — the arity error is identical whatever `f` is) |
+| builtin | `env.get('append-map')([env.get('number?'), [], 5])` | `builtin: append-map expects 2 arguments, got 3` |
+| builtin | `env.get('append-map')([5, []])` | `builtin: append-map expects a function as its first argument, got 5` (the `(append-map 5 (quote ()))` row — `f` checked before `lst`) |
+| builtin | `env.get('append-map')([5, 5])` | `builtin: append-map expects a function as its first argument, got 5` (both args bad — `f`'s error wins) |
+| builtin | `env.get('append-map')([env.get('number?'), 5])` | `builtin: append-map expects a list as its second argument, got 5` (the `(append-map (lambda (x) (quote ())) 5)` row) |
+| builtin | `env.get('append-map')([env.get('number?'), [1]])` | `builtin: append-map expects a list, got #t` (**the result-validation row** — the `(append-map number? (quote (1)))` row; `f`'s result `#t` is not a list — the only result check in the dialect) |
+| builtin | `env.get('append-map')([env.get('number?'), [1, 2]])` | `builtin: append-map expects a list, got #t` (the FIRST offending result wins — the loop throws on element 1's result before element 2 is visited) |
+| builtin | `env.get('filter-map')([])` | `builtin: filter-map expects 2 arguments, got 0` |
+| builtin | `env.get('filter-map')([env.get('number?')])` | `builtin: filter-map expects 2 arguments, got 1` (the `(filter-map (lambda (x) (quote ())))` row) |
+| builtin | `env.get('filter-map')([env.get('number?'), [], 5])` | `builtin: filter-map expects 2 arguments, got 3` |
+| builtin | `env.get('filter-map')([5, []])` | `builtin: filter-map expects a function as its first argument, got 5` (the `(filter-map 5 (quote ()))` row — `f` checked before `lst`) |
+| builtin | `env.get('filter-map')([5, 5])` | `builtin: filter-map expects a function as its first argument, got 5` (both args bad — `f`'s error wins) |
+| builtin | `env.get('filter-map')([env.get('number?'), 5])` | `builtin: filter-map expects a list as its second argument, got 5` (the `(filter-map (lambda (x) (quote ())) 5)` row) |
+
+(All v0.36 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(foldr cons (quote ()) 5)`, `(append-map number? (quote (1)))` or `(filter-map 5 (quote ()))` reach the table entries and produce the same messages as the direct calls above. `foldr` composes `listArity` (line 100) + `checkFunction` (line 118) + `checkListArg` `'third'` (line 112) — zero new wording; `append-map` composes `listArity` + `checkFunction` + `checkListArg` `'second'` plus the new result check `'append-map expects a list, got ' + format(r)` (`checkListArg`'s `pos`-empty wording applied to `f`'s result — the only result validation in the dialect); `filter-map` composes `listArity` + `checkFunction` + `checkListArg` `'second'` — zero new wording. `f`-call errors propagate unchanged (the v0.20 `apply` precedent).)
+
+### v0.36.5 `examples/v36.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.36 brief — do not alter it. File content (pinned):
+
+```
+; v36.sxpr — v0.36 feature tour (SPEC.md §v0.36)
+; Run: node bin/sxpr.js examples/v36.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (a b c)
+; 6
+; 2
+; (1 1 2 2)
+; ()
+; (1 2)
+; ()
+; ()
+
+(display (foldr cons (quote ()) (quote (a b c))))
+(display (foldr + 0 (quote (1 2 3))))
+(display (foldr - 0 (quote (1 2 3))))
+(display (append-map (lambda (x) (list x x)) (quote (1 2))))
+(display (append-map (lambda (x) (quote ())) (quote (a b))))
+(display (filter-map (lambda (x) (if (number? x) x #f)) (quote (1 a 2))))
+(display (filter-map (lambda (x) (if (number? x) x #f)) (quote (a b))))
+(display (foldr cons (quote ()) (quote ())))
+(define v36 (quote (1 2 3)))
+```
+
+Derivation notes: line 1 `(foldr cons (quote ()) (quote (a b c)))` → right fold: `cons(c,())=(c)` → `cons(b,(c))=(b c)` → `cons(a,(b c))=(a b c)` → `(a b c)`; line 2 `(foldr + 0 (quote (1 2 3)))` → `3+0=3` → `2+3=5` → `1+5=6` → `6`; line 3 `(foldr - 0 (quote (1 2 3)))` → `3-0=3` → `2-3=-1` → `1-(-1)=2` → `2` (right-association `1-(2-(3-0))`); line 4 `(append-map (lambda (x) (list x x)) (quote (1 2)))` → `[1,1]` ++ `[2,2]` → `(1 1 2 2)`; line 5 `(append-map (lambda (x) (quote ())) (quote (a b)))` → `[]` ++ `[]` → `()`; line 6 `(filter-map (lambda (x) (if (number? x) x #f)) (quote (1 a 2)))` → results `[1, #f, 2]` → keep truthy → `(1 2)`; line 7 same on `(a b)` → results `[#f, #f]` → `()`; line 8 `(foldr cons (quote ()) (quote ()))` → empty list → init → `()`; line 9 `(define v36 (quote (1 2 3)))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.36 brief was pre-grounded against the shipped code and every pinned row above was re-derived against `src/builtins.js`. Two documentation notes, neither a semantic change to the feature set:
+
+1. **The fold-vs-foldr contrast value (the v0.30.5-class arithmetic correction).** The brief's feature-1 parenthetical claims `fold`'s left fold over `(1 2 3)` with init `0` "yields 1"; the shipped `fold` (line 1616) yields **`2`** — `acc = f(1,0) = 1` → `acc = f(2,1) = 1` → `acc = f(3,1) = 2` (the `[x, acc]` call order at line 1622; `test/stdlib.test.js` line 51 pins the `+` sibling `(fold + 0 (1 2 3 4))` → `10`). The brief's `foldr` row itself (`→ 2`) is confirmed correct (`3-0=3` → `2-3=-1` → `1-(-1)=2`), so for THIS input `fold` and `foldr` agree; the genuine contrast rows are the cons pair — `(fold cons (quote ()) (quote (a b c)))` → `(c b a)` (pinned by `test/stdlib.test.js` line 52) vs `(foldr cons (quote ()) (quote (a b c)))` → `(a b c)`. `test/foldr.test.js` must pin `(fold - 0 (quote (1 2 3)))` → `2`, not the brief's `1`.
+2. **The checkFunction wording shorthand.** The brief's foldr error row reads `foldr expects a function, got 5`; the shipped `checkFunction` (line 118) composes `` `${name} expects a function as its first argument, got ${format(v)}` `` — the full message is `builtin: foldr expects a function as its first argument, got 5` (the brief's own instruction is to copy `checkFunction`'s exact wording from the file, and its append-map/filter-map rows use the `...` ellipsis for the same message). `test/stdlib.test.js` lines 93/98/101 pin the identical shape for `map`/`filter`/`fold` (`map expects a function as its first argument, got 42`). The spec table pins the full wording; the brief's shorthand is not a second message.
+
+The name-collision check was re-run against the shipped 186-key table and confirmed all three names absent (table count 186 → 189). The prior open discrepancies (the §v0.30 `("banana","a")` → `3`-vs-`2` arithmetic slip, §v0.29 `(list-tail (quote (a b)) 5)` → `()`-vs-`(a b)`, §v0.27 `("HELLO","LO")` → `#f`-vs-`#t`, §v0.26 `("ababab","b")` → `3`-vs-`5`) are unchanged and none of them touches v0.36.
+
+### v0.36.6 v0.1–v0.35 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.35 precedent); `listArity` (line 100), `checkFunction` (line 118), `checkListArg` (line 112), `format` and the `apply` import are reused with their exact templates, not refactored.
+- `test/foldr.test.js` / `test/mapops.test.js`: created in v0.36 — the §v0.36.1–§v0.36.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.32 `test/index.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/stdlib.test.js`: the v0.2 inline `map`/`filter`/`fold` lambdas (lines 1604–1625) stay byte-identical → pass; `foldrFn`/`appendMapFn`/`filterMapFn` mirror their check stacks with new names, not a refactor (the §v0.35 `vectorMemberFn`-mirrors-`memberFn` precedent).
+- `test/apply.test.js` / `test/higher.test.js`: `applyFn` (line 822), `apply` (src/eval.js) and the `higherOrder` factory (line 538) stay byte-identical → pass; the three new entries call `apply` but change nothing.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `foldr`, `append-map`, `filter-map` in sorted position (the §v0.12–§v0.35 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`); `Sym`/`Closure` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` / §v0.33 `test/vectormap.test.js` import precedent) — no barrel change.

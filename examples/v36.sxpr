@@ -1,0 +1,21 @@
+; v36.sxpr — v0.36 feature tour (SPEC.md §v0.36)
+; Run: node bin/sxpr.js examples/v36.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (a b c)
+; 6
+; 2
+; (1 1 2 2)
+; ()
+; (1 2)
+; ()
+; ()
+
+(display (foldr cons (quote ()) (quote (a b c))))
+(display (foldr + 0 (quote (1 2 3))))
+(display (foldr - 0 (quote (1 2 3))))
+(display (append-map (lambda (x) (list x x)) (quote (1 2))))
+(display (append-map (lambda (x) (quote ())) (quote (a b))))
+(display (filter-map (lambda (x) (if (number? x) x #f)) (quote (1 a 2))))
+(display (filter-map (lambda (x) (if (number? x) x #f)) (quote (a b))))
+(display (foldr cons (quote ()) (quote ())))
+(define v36 (quote (1 2 3)))

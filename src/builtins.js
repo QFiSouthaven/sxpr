@@ -1509,6 +1509,65 @@ const subsetQFn = (args) => {
   return a.every((el) => b.some((y) => deepEqual(el, y))); // intersectionFn's matching rule; no dedupe needed (set semantics)
 };
 
+// v0.36 — foldr (the right-fold sibling of §v0.1 fold — the table's inline lambda at
+// line 1616). fold's exact check stack — listArity('foldr', args, 3) +
+// checkFunction('foldr', args[0]) (f checked FIRST; init args[1] is NEVER type-checked
+// — the fold precedent: (foldr cons 0 (quote ())) returns 0 with no error) +
+// checkListArg('foldr', 'third', args[2]) — then the right fold: acc = init, walk
+// args[2] from the LAST element down to the FIRST, acc = apply(args[0], [x, acc]) at
+// each step (fold's [x, acc] call order preserved — Racket's foldr proc takes
+// (element accumulator)), return acc:
+const foldrFn = (args) => {
+  listArity('foldr', args, 3); // `foldr expects 3 arguments, got <n>` — the v0.2 helper, fold's exact wording with the name replaced
+  checkFunction('foldr', args[0]); // f checked FIRST — the fold line 1618 order; `foldr expects a function as its first argument, got <format(f)>`
+  checkListArg('foldr', 'third', args[2]); // `foldr expects a list as its third argument, got <format(lst)>` — the v0.2 helper, 'third'-positional variant
+  let acc = args[1]; // init — NEVER type-checked (the fold line 1620 precedent)
+  for (let i = args[2].length - 1; i >= 0; i--) {
+    acc = apply(args[0], [args[2][i], acc]); // [x, acc] call order — fold's own (line 1622); Racket's foldr proc takes (element accumulator)
+  }
+  return acc; // empty list → init unchanged (the fold empty→init precedent)
+};
+
+// v0.36 — append-map (Racket's append-map — map, then concatenate the list results).
+// map's exact check stack (the table's inline lambda at line 1604) —
+// listArity('append-map', args, 2) + checkFunction('append-map', args[0]) +
+// checkListArg('append-map', 'second', args[1]) — then the body validates EVERY
+// result with checkListArg's '<name> expects a list, got <formatted>' wording applied
+// to f's RESULT (new-in-v0.36: the only place the dialect validates a function's
+// return value, because concatenation requires it) and splices it in:
+const appendMapFn = (args) => {
+  listArity('append-map', args, 2); // `append-map expects 2 arguments, got <n>` — the v0.2 helper, map's exact wording with the name replaced
+  checkFunction('append-map', args[0]); // f BEFORE lst — the map precedent (line 1606); `append-map expects a function as its first argument, got <format(f)>`
+  checkListArg('append-map', 'second', args[1]); // `append-map expects a list as its second argument, got <format(lst)>` — the v0.2 helper, 'second'-positional variant
+  const [f, lst] = args;
+  const out = [];
+  for (const x of lst) {
+    const r = apply(f, [x]); // mapFn's apply path (line 1608) — once per element, in order; f's errors propagate
+    if (!Array.isArray(r)) throw new SxprError('builtin', 'append-map expects a list, got ' + format(r)); // the result check — checkListArg's wording applied to f's RESULT (the only result validation in the dialect)
+    out.push(...r); // the appendFn push-spread concat (line 365)
+  }
+  return out; // NEW array; () → ()
+};
+
+// v0.36 — filter-map (Racket's filter-map — map, then keep the truthy RESULTS,
+// unlike filter (line 1610), which keeps the elements f accepted). map's exact check
+// stack (the table's inline lambda at line 1604) — listArity('filter-map', args, 2) +
+// checkFunction('filter-map', args[0]) + checkListArg('filter-map', 'second',
+// args[1]) — then the body applies filter's own !== false rule (line 1614; only #f
+// is falsy — the v0.2 if rule) to the RESULTS, not the elements:
+const filterMapFn = (args) => {
+  listArity('filter-map', args, 2); // `filter-map expects 2 arguments, got <n>` — the v0.2 helper, map's exact wording with the name replaced
+  checkFunction('filter-map', args[0]); // f BEFORE lst — the map precedent (line 1606); `filter-map expects a function as its first argument, got <format(f)>`
+  checkListArg('filter-map', 'second', args[1]); // `filter-map expects a list as its second argument, got <format(lst)>` — the v0.2 helper, 'second'-positional variant
+  const [f, lst] = args;
+  const out = [];
+  for (const x of lst) {
+    const r = apply(f, [x]); // mapFn's apply path (line 1608) — once per element, in order; f's errors propagate
+    if (r !== false) out.push(r); // filter's own !== false rule (line 1614) applied to the RESULT — a truthy-but-not-true value like 0 is kept
+  }
+  return out; // NEW array; () → (); all-false → ()
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1841,6 +1900,9 @@ export const BUILTIN_TABLE = {
   'vector-count': vectorCountFn,
   'vector-member': vectorMemberFn,
   'subset?': subsetQFn,
+  'foldr': foldrFn,
+  'append-map': appendMapFn,
+  'filter-map': filterMapFn,
 };
 
 export function installGlobals(opts = {}) {
