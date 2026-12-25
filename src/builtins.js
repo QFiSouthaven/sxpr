@@ -852,6 +852,50 @@ const lcmFn = (args) => {
   return Math.abs(a / gcdValues(a, b) * b); // |a/g · b| — a/g is exact, so no intermediate overflow
 };
 
+// v0.21 — remove every deepEqual match from a list (the §v0.17 member sibling:
+// member returns the tail from the first match, remove drops EVERY match and
+// always returns a NEW array — the list-copy never-alias-the-input precedent).
+const removeFn = (args) => {
+  listArity('remove', args, 2); // `remove expects 2 arguments, got <n>` — the v0.2 helper, member/assq's wording with the name replaced
+  const [x, lst] = args;
+  checkListArg('remove', '', lst); // `remove expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  return lst.filter((el) => !deepEqual(el, x)); // NEW array; every deepEqual match dropped (the v0.11 equal? semantics member/member? use); x is any value (the member x-precedent)
+};
+
+// v0.21 — first-occurrence deduplication (the §v0.12 member? matching rule; the
+// §v0.18 group-by keys/deepEqual scan pattern applied to plain elements).
+const dedupeFn = (args) => {
+  if (!Array.isArray(args)) checkListArg('dedupe', '', args); // non-array args (the §v0.21.5 direct-call rows, e.g. env.get('dedupe')(5)): the bare value IS the argument — checkListArg composes `dedupe expects a list, got <format(args)>` instead of listArity reading (5).length as undefined and reporting `expects 1 argument, got undefined`
+  listArity('dedupe', args, 1); // `dedupe expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('dedupe', '', args[0]); // `dedupe expects a list, got <format(v)>` — the v0.2 helper, exact match
+  const out = [];
+  for (const el of args[0]) {
+    if (!out.some((kept) => deepEqual(kept, el))) out.push(el); // keep the FIRST occurrence — original order preserved
+  }
+  return out; // NEW array; () → ()
+};
+
+// v0.21 — shallow vector copy (the list-copy/hash-copy shallow precedent; deep-copy
+// stays the recursive sibling). The vector family's own inline arity template —
+// vector-length's 1-argument check wording with the name replaced.
+const vectorCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-copy expects 1 argument, got ${args.length}`); // the vector family's 1-arg arity template — vector-length's wording with the name replaced
+  const [v] = args;
+  checkVectorArg('vector-copy', v); // `vector-copy expects a vector, got <format(v)>` — the vector family's type-check wording, name replaced
+  return new Vector(v.items.slice()); // shallow: NEW Vector, same item references (the list-copy/hash-copy precedent)
+};
+
+// v0.21 — set every item and return the mutated vector (the vector-set! mutation
+// contract — returns v itself, not a copy). The vector family's inline arity
+// template — vector-set!'s wording with the name and count replaced.
+const vectorFillFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-fill! expects 2 arguments, got ${args.length}`); // the vector family's 2-arg arity template — vector-set!'s wording with the name and count replaced
+  const [v, x] = args;
+  checkVectorArg('vector-fill!', v); // `vector-fill! expects a vector, got <format(v)>` — the vector family's type-check wording, name replaced
+  v.items.fill(x); // every item set to x — x is any value (the vector-set! value precedent)
+  return v; // the mutated vector itself (the vector-set! return contract)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1137,6 +1181,10 @@ export const BUILTIN_TABLE = {
   'apply': applyFn,
   'gcd': gcdFn,
   'lcm': lcmFn,
+  'remove': removeFn,
+  'dedupe': dedupeFn,
+  'vector-copy': vectorCopyFn,
+  'vector-fill!': vectorFillFn,
 };
 
 export function installGlobals(opts = {}) {

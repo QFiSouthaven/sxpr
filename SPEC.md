@@ -4721,3 +4721,232 @@ Derivation notes: the first four lines run through the §v0.5 `apply` special fo
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `apply`, `gcd`, `lcm` in sorted position (the §v0.12–§v0.19 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`); `Macro` is consumed by `test/apply.test.js` via `../src/ast.js` directly (the §v0.19 `test/casing.test.js` `format`-from-`ast.js` direct-import precedent) — no barrel change.
+
+## v0.21 — remove, dedupe, vector-copy, vector-fill!
+
+**Scope.** v0.21 adds exactly four features — **`remove`** (a new `BUILTIN_TABLE` entry, 139 → 143: the §v0.17 `member` sibling that drops *every* `deepEqual` match instead of returning the tail from the first one), **`dedupe`** (a new entry: first-occurrence deduplication of a list by `deepEqual`), **`vector-copy`** (a new entry: the shallow-copy sibling of the §v0.11 vector family, following the §v0.16 `list-copy`/`hash-copy` shallow precedent — `deep-copy` §v0.18 stays the recursive sibling), and **`vector-fill!`** (a new entry: sets every item to `x` and returns the mutated vector — the §v0.11 `vector-set!` mutation contract) — four new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.20 remain in force verbatim; this section extends §3.10 (builtin table: 139 → 143 entries); it adds no new value class, no new `format` case, no new error phase (every v0.21 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.20.
+
+**Files touched by v0.21** (every other path in the tree stays byte-identical to v0.20):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four entries appended to `BUILTIN_TABLE` (139 → 143: `remove`, `dedupe`, `vector-copy`, `vector-fill!`); the 139 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries are the §v0.19/§v0.20 named-const precedent — `removeFn` / `dedupeFn` (built on `listArity` + `checkListArg` + the exported `deepEqual`), `vectorCopyFn` / `vectorFillFn` (built on the vector family's own inline arity template + `checkVectorArg`); **no import changes** — `SxprError`, `Sym` and `Vector` are already imported from `./errors.js`/`./ast.js` |
+| `test/remove.test.js` | create — the §v0.21.1/§v0.21.2 battery: `remove` + `dedupe` direct-call value + error rows (the §v0.19 `test/casing.test.js` / §v0.20 `test/intmath.test.js` `env.get(name)(args)` pattern) plus `runSource` rows |
+| `test/vext.test.js` | create — the §v0.21.3/§v0.21.4 battery: `vector-copy` + `vector-fill!` direct-call value + error rows incl. reference-identity assertions (`!==` for the copy, `===` for the fill return) plus `runSource` rows |
+| `examples/v21.sxpr` | create — the §v0.21.6 program; header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.20 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no barrel or bin change (the §v0.13–§v0.20 precedent) |
+
+**Name-collision check (re-verified against the current 139-key table).** `remove`, `dedupe`, `vector-copy` and `vector-fill!` are all **NOT** existing `BUILTIN_TABLE` keys — verified by enumerating the shipped table: the vector family is `vector`/`vector->list`/`vector-length`/`vector-ref`/`vector-set!`/`vector?`/`list->vector` with no copy or fill member; the list family has `member`/`member?` but no `remove` (`hash-remove!` exists but is a hash-map key — a distinct name in a distinct family); `dedupe` occurs nowhere in the table or the file. The four new keys add no aliasing and change no existing lookup. Table count: 139 → 143.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — arity helper (remove/dedupe call it with their names replaced):
+//   listArity('remove', args, 2) → `builtin: remove expects 2 arguments, got <n>`
+//   listArity('dedupe', args, 1) → `builtin: dedupe expects 1 argument, got <n>`
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.2 — list-type helper (remove/dedupe call it with pos = '', so the message is
+//   `${name} expects a list, got ${format(v)}` — the ` as its <pos> argument` clause is dropped):
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.11 — the exported deepEqual (remove/dedupe match with it; untouched):
+export function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  if (a instanceof Vector && b instanceof Vector) {
+    return a.items.length === b.items.length && a.items.every((el, i) => deepEqual(el, b.items[i]));
+  }
+  return false;
+}
+
+// v0.11 — vector type-check helper (vector-copy/vector-fill! call it with their names replaced):
+function checkVectorArg(name, v) { if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`); }
+
+// v0.11 — the vector family's inline arity templates (vector-copy reuses the 1-arg shape,
+// vector-fill! the 2-argument shape — name and count replaced; the family never calls
+// listArity/strArity, it inlines this exact wording):
+//   vector-length: if (args.length !== 1) throw new SxprError('builtin', `vector-length expects 1 argument, got ${args.length}`);
+//   vector-set!:   if (args.length !== 3) throw new SxprError('builtin', `vector-set! expects 3 arguments, got ${args.length}`);
+```
+
+### v0.21.1 `remove` — drop every deepEqual match (src/builtins.js)
+
+`(remove x lst)` — exactly two arguments (else `builtin: remove expects 2 arguments, got <n>` — the §v0.2 `listArity` wording, the §v0.17 `member`/`assq` precedent); `x` is **any value** — no type check (the §v0.17 `member` x-precedent: a number, `Sym`, string, boolean, list, `Vector` or closure all pass as `x`); `lst` must be a list (else `builtin: remove expects a list, got <formatted value>` — the §v0.2 `checkListArg(name, '', v)` wording, `member`/`member?`'s wording with the name replaced). Check order pinned: arity → `lst`; `x` is never validated.
+
+Returns a **new** list with **every** element `deepEqual` to `x` removed — the §v0.11 `equal?` semantics, the same exported `deepEqual` the `member`/`member?` pair uses (not `===`): `(remove 1 (quote (1 2 1 3)))` → `(2 3)` (both `1`s drop); `(remove (quote a) (quote (a b c)))` → `(b c)`. Removing an absent element returns a **new** list equal to the input — never the same array reference (the §v0.16 `list-copy` precedent: `Array.prototype.filter` always allocates, so `(remove 5 (quote (1 2 3)))` → `(1 2 3)` as a fresh array); the input is never mutated.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'lcm': lcmFn,`; the §v0.20 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.21 — remove every deepEqual match from a list (the §v0.17 member sibling:
+// member returns the tail from the first match, remove drops EVERY match and
+// always returns a NEW array — the list-copy never-alias-the-input precedent).
+const removeFn = (args) => {
+  listArity('remove', args, 2); // `remove expects 2 arguments, got <n>` — the v0.2 helper, member/assq's wording with the name replaced
+  const [x, lst] = args;
+  checkListArg('remove', '', lst); // `remove expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  return lst.filter((el) => !deepEqual(el, x)); // NEW array; every deepEqual match dropped (the v0.11 equal? semantics member/member? use); x is any value (the member x-precedent)
+};
+```
+
+**Pinned value rows.** `(remove 1 (quote (1 2 1 3)))` → `(2 3)` · `(remove (quote a) (quote (a b c)))` → `(b c)` · `(remove (quote (1)) (quote ((1) (2) (1))))` → `((2))` (list-valued `x` matches by `deepEqual`) · `(remove 5 (quote (1 2 3)))` → `(1 2 3)` (absent element — new array, never the input reference) · `(remove 1 (quote ()))` → `()` · `(display (remove 1 (quote (1 2 1 3))))` prints `(2 3)`.
+
+### v0.21.2 `dedupe` — first-occurrence deduplication (src/builtins.js)
+
+`(dedupe lst)` — exactly one argument (else `builtin: dedupe expects 1 argument, got <n>` — the §v0.2 `listArity` wording); `lst` must be a list (else `builtin: dedupe expects a list, got <formatted value>` — the §v0.2 `checkListArg(name, '', v)` wording). Check order pinned: arity → `lst`.
+
+Returns a **new** list with duplicates removed by `deepEqual` (the §v0.11 `equal?` semantics — the §v0.12 `member?` matching rule), keeping the **first** occurrence of each distinct value with original order preserved: `(dedupe (quote (1 2 1 3 2)))` → `(1 2 3)`; `(dedupe (quote (a b a (1) (1) c)))` → `(a b (1) c)` — `deepEqual` on list elements means `(1)` dedupes against `(1)` but **not** against `1` (an array is never `deepEqual` to a number); `(dedupe (quote ()))` → `()` (a new empty array).
+
+**Reference implementation:**
+
+```js
+// v0.21 — first-occurrence deduplication (the §v0.12 member? matching rule; the
+// §v0.18 group-by keys/deepEqual scan pattern applied to plain elements).
+const dedupeFn = (args) => {
+  if (!Array.isArray(args)) checkListArg('dedupe', '', args); // non-array args (the §v0.21.5 direct-call rows, e.g. env.get('dedupe')(5)): the bare value IS the argument — checkListArg composes `dedupe expects a list, got <format(args)>` instead of listArity reading (5).length as undefined
+  listArity('dedupe', args, 1); // `dedupe expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('dedupe', '', args[0]); // `dedupe expects a list, got <format(v)>` — the v0.2 helper, exact match
+  const out = [];
+  for (const el of args[0]) {
+    if (!out.some((kept) => deepEqual(kept, el))) out.push(el); // keep the FIRST occurrence — original order preserved
+  }
+  return out; // NEW array; () → ()
+};
+```
+
+**Pinned value rows.** `(dedupe (quote (1 2 1 3 2)))` → `(1 2 3)` · `(dedupe (quote (a b a (1) (1) c)))` → `(a b (1) c)` · `(dedupe (quote ()))` → `()` · `(dedupe (quote (a)))` → `(a)` · `(dedupe (quote (1 1 1)))` → `(1)` · `(display (dedupe (quote (1 2 1 3 2))))` prints `(1 2 3)`.
+
+### v0.21.3 `vector-copy` — shallow vector copy (src/builtins.js)
+
+`(vector-copy v)` — exactly one argument (else `builtin: vector-copy expects 1 argument, got <n>` — the vector family's own 1-arg arity template: `vector-length`'s inline check wording with the name replaced); `v` must be a `Vector` (else `builtin: vector-copy expects a vector, got <formatted value>` — the vector family's `checkVectorArg` wording with the name replaced). Check order pinned: arity → `v`.
+
+Returns a **new** `Vector` with the same items, **shallow** — items are reused by reference (the §v0.16 `list-copy`/`hash-copy` shallow precedent; `deep-copy` §v0.18 stays the recursive sibling): mutating the copy never touches the original, and a list-valued item in the copy is the *same* array as in the original (`eq?` → `#t`). `(vector-copy (vector 1 2 3))` → `#(1 2 3)` as a new reference; `(vector-copy (vector))` → `#()`.
+
+**Reference implementation:**
+
+```js
+// v0.21 — shallow vector copy (the list-copy/hash-copy shallow precedent; deep-copy
+// stays the recursive sibling). The vector family's own inline arity template —
+// vector-length's 1-argument check wording with the name replaced.
+const vectorCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-copy expects 1 argument, got ${args.length}`); // the vector family's 1-arg arity template — vector-length's wording with the name replaced
+  const [v] = args;
+  checkVectorArg('vector-copy', v); // `vector-copy expects a vector, got <format(v)>` — the vector family's type-check wording, name replaced
+  return new Vector(v.items.slice()); // shallow: NEW Vector, same item references (the list-copy/hash-copy precedent)
+};
+```
+
+**Pinned value rows.** `(vector-copy (vector 1 2 3))` → `#(1 2 3)` (new reference — `eq?` with the original → `#f`) · `(vector-copy (vector))` → `#()` · `(vector-copy (vector (quote a)))` → `#(a)` · `(display (vector-copy (vector 1 2 3)))` prints `#(1 2 3)`.
+
+### v0.21.4 `vector-fill!` — set every item, return the vector (src/builtins.js)
+
+`(vector-fill! v x)` — exactly two arguments (else `builtin: vector-fill! expects 2 arguments, got <n>` — the vector family's inline arity template, `vector-set!`'s wording with the name and count replaced); `v` must be a `Vector` (else `builtin: vector-fill! expects a vector, got <formatted value>` — the vector family's `checkVectorArg` wording with the name replaced); `x` is **any value** (the `vector-set!` value precedent — no type check). Check order pinned: arity → `v`; `x` is never validated.
+
+Sets **every** item to `x` and returns `v` **itself** — the mutated vector, not a copy (the §v0.11 `vector-set!` mutation contract): `(vector-fill! (vector 1 2 3) 0)` → `#(0 0 0)` (and the original vector now reads `#(0 0 0)`); `(vector-fill! (vector (quote a)) (quote ()))` → `#(())` (a list value fills the single slot); `(vector-fill! (vector) 5)` → `#()` (empty fill — still returns `v`).
+
+**Reference implementation:**
+
+```js
+// v0.21 — set every item and return the mutated vector (the vector-set! mutation
+// contract — returns v itself, not a copy). The vector family's inline arity
+// template — vector-set!'s wording with the name and count replaced.
+const vectorFillFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-fill! expects 2 arguments, got ${args.length}`); // the vector family's 2-arg arity template — vector-set!'s wording with the name and count replaced
+  const [v, x] = args;
+  checkVectorArg('vector-fill!', v); // `vector-fill! expects a vector, got <format(v)>` — the vector family's type-check wording, name replaced
+  v.items.fill(x); // every item set to x — x is any value (the vector-set! value precedent)
+  return v; // the mutated vector itself (the vector-set! return contract)
+};
+```
+
+**Pinned value rows.** `(vector-fill! (vector 1 2 3) 0)` → `#(0 0 0)` · `(vector-fill! (vector (quote a)) (quote ()))` → `#(())` · `(vector-fill! (vector) 5)` → `#()` · `(vector-fill! (vector 1 2 3) (quote z))` → `#(z z z)` · the return value is `===` the input vector · `(display (vector-fill! (vector 1 2 3) 0))` prints `#(0 0 0)`.
+
+Table entries (appended after `'lcm': lcmFn,`): `'remove': removeFn,` · `'dedupe': dedupeFn,` · `'vector-copy': vectorCopyFn,` · `'vector-fill!': vectorFillFn,`
+
+### v0.21.5 Exact-errors table (every v0.21 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('remove')([])` | `builtin: remove expects 2 arguments, got 0` |
+| builtin | `env.get('remove')([1])` | `builtin: remove expects 2 arguments, got 1` |
+| builtin | `env.get('remove')([1, [1, 2], 3])` | `builtin: remove expects 2 arguments, got 3` |
+| builtin | `env.get('remove')([1, 5])` | `builtin: remove expects a list, got 5` |
+| builtin | `env.get('remove')([1, 'ab'])` | `builtin: remove expects a list, got ab` |
+| builtin | `env.get('remove')([1, true])` | `builtin: remove expects a list, got #t` |
+| builtin | `env.get('remove')([1, new Vector([1, 2])])` | `builtin: remove expects a list, got #(1 2)` |
+| builtin | `env.get('dedupe')([])` | `builtin: dedupe expects 1 argument, got 0` |
+| builtin | `env.get('dedupe')([[1], [2]])` | `builtin: dedupe expects 1 argument, got 2` |
+| builtin | `env.get('dedupe')(5)` | `builtin: dedupe expects a list, got 5` |
+| builtin | `env.get('dedupe')('ab')` | `builtin: dedupe expects a list, got ab` |
+| builtin | `env.get('dedupe')(true)` | `builtin: dedupe expects a list, got #t` |
+| builtin | `env.get('dedupe')(new Vector([1, 2]))` | `builtin: dedupe expects a list, got #(1 2)` |
+| builtin | `env.get('vector-copy')([])` | `builtin: vector-copy expects 1 argument, got 0` |
+| builtin | `env.get('vector-copy')([new Vector([1]), new Vector([2])])` | `builtin: vector-copy expects 1 argument, got 2` |
+| builtin | `env.get('vector-copy')([5])` | `builtin: vector-copy expects a vector, got 5` |
+| builtin | `env.get('vector-copy')([new Sym('a')])` | `builtin: vector-copy expects a vector, got a` |
+| builtin | `env.get('vector-copy')(['ab'])` | `builtin: vector-copy expects a vector, got ab` |
+| builtin | `env.get('vector-copy')([[1, 2]])` | `builtin: vector-copy expects a vector, got (1 2)` |
+| builtin | `env.get('vector-copy')([true])` | `builtin: vector-copy expects a vector, got #t` |
+| builtin | `env.get('vector-fill!')([])` | `builtin: vector-fill! expects 2 arguments, got 0` |
+| builtin | `env.get('vector-fill!')([new Vector([1])])` | `builtin: vector-fill! expects 2 arguments, got 1` |
+| builtin | `env.get('vector-fill!')([new Vector([1]), 0, 0])` | `builtin: vector-fill! expects 2 arguments, got 3` |
+| builtin | `env.get('vector-fill!')([5, 0])` | `builtin: vector-fill! expects a vector, got 5` |
+| builtin | `env.get('vector-fill!')([new Sym('a'), 0])` | `builtin: vector-fill! expects a vector, got a` |
+| builtin | `env.get('vector-fill!')(['ab', 0])` | `builtin: vector-fill! expects a vector, got ab` |
+| builtin | `env.get('vector-fill!')([[1, 2], 0])` | `builtin: vector-fill! expects a vector, got (1 2)` |
+| builtin | `env.get('vector-fill!')([true, 0])` | `builtin: vector-fill! expects a vector, got #t` |
+
+(All v0.21 rows are `builtin` phase — none of the four names is a special form, so source-form calls like `(remove 1)` reach the table entry and produce the same messages as the direct calls above. `remove` and `vector-fill!` never validate `x`, so no `x`-type error exists; `dedupe` and `vector-copy` have no second argument to check.)
+
+### v0.21.6 `examples/v21.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` except `(vector-set! c 0 9)`, which the §5 echo rule echoes as `#(9 2 3)` (the v0.11 precedent — a bare `vector-set!` echoes the mutated vector; the coder's un-spec'd `vector-set!` silencing in `bin/sxpr.js` was reverted at commit time); the 10-line program yields exactly 8 stdout lines — the two `define` lines compute but print nothing. File content (pinned):
+
+```
+; v21.sxpr — v0.21 feature tour (SPEC.md §v0.21)
+; Run: node bin/sxpr.js examples/v21.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (2 3)
+; (b c)
+; (1 2 3)
+; (a b (1) c)
+; #(9 2 3)
+; #(9 2 3)
+; #(1 2 3)
+; #(0 0 0)
+
+(display (remove 1 (quote (1 2 1 3))))
+(display (remove (quote a) (quote (a b c))))
+(display (dedupe (quote (1 2 1 3 2))))
+(display (dedupe (quote (a b a (1) (1) c))))
+(define v (vector 1 2 3))
+(define c (vector-copy v))
+(vector-set! c 0 9)
+(display c)
+(display v)
+(display (vector-fill! c 0))
+```
+
+Derivation notes: line 1 `(remove 1 (quote (1 2 1 3)))` → `(2 3)` (both `1`s drop); line 2 `(remove (quote a) (quote (a b c)))` → `(b c)`; line 3 `(dedupe (quote (1 2 1 3 2)))` → `(1 2 3)`; line 4 `(dedupe (quote (a b a (1) (1) c)))` → `(a b (1) c)` (the second `a` and the second `(1)` drop — `deepEqual` matches `(1)` against `(1)`, never against `1`); line 5 `(display c)` → `#(9 2 3)` (the copy after `(vector-set! c 0 9)`); line 6 `(display v)` → `#(1 2 3)` (the original is untouched — the shallow-copy proof); line 7 `(display (vector-fill! c 0))` → `#(0 0 0)` (`vector-fill!` returns the mutated vector itself).
+
+### v0.21.7 v0.1–v0.20 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.20 precedent); `listArity`/`checkListArg`/`checkVectorArg`/`deepEqual` are reused with their exact templates, none is refactored.
+- `test/remove.test.js` / `test/vext.test.js`: created in v0.21 — the §v0.21.1–§v0.21.4 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows).
+- `test/vector.test.js`: the §v0.11 vector entries (`vector`/`vector-ref`/`vector-set!`/`vector-length`/`vector->list`/`list->vector`/`vector?`) byte-identical → pass; `vector-copy`/`vector-fill!` are distinct new keys.
+- `test/listext.test.js` / `test/listmut.test.js` / `test/assoc.test.js` / `test/equal.test.js`: `member`/`member?`/`list-copy`/`list-set!`/`assoc`/`equal?`/`deepEqual` byte-identical → pass; `remove`/`dedupe` are distinct new keys.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `remove`, `dedupe`, `vector-copy`, `vector-fill!` in sorted position (the §v0.12–§v0.20 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`); `Vector` is consumed by `test/vext.test.js` via `../src/ast.js` directly (the §v0.20 `test/apply.test.js` `Macro`-from-`ast.js` direct-import precedent) — no barrel change.

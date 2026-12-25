@@ -1,0 +1,22 @@
+; v21.sxpr — v0.21 feature tour (SPEC.md §v0.21)
+; Run: node bin/sxpr.js examples/v21.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (2 3)
+; (b c)
+; (1 2 3)
+; (a b (1) c)
+; #(9 2 3)
+; #(9 2 3)
+; #(1 2 3)
+; #(0 0 0)
+
+(display (remove 1 (quote (1 2 1 3))))
+(display (remove (quote a) (quote (a b c))))
+(display (dedupe (quote (1 2 1 3 2))))
+(display (dedupe (quote (a b a (1) (1) c))))
+(define v (vector 1 2 3))
+(define c (vector-copy v))
+(vector-set! c 0 9)
+(display c)
+(display v)
+(display (vector-fill! c 0))
