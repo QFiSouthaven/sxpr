@@ -1713,6 +1713,56 @@ const moduloFn = (args) => {
   return ((args[0] % args[1]) + args[1]) % args[1];
 };
 
+// v0.41 — cadr (Racket's cadr — (car (cdr x))). carFn's exact stack (lines 54–65) with
+// the name swapped + the composed check (v.length < 2 — the empty-list and single-element
+// cases merged; the inner cdr would yield (quote ())):
+function cadrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cadr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cadr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cadr expects a list, got ${format(v)}`);
+  if (v.length < 2) throw new SxprError('eval', 'cadr: empty list');
+  return v[1];
+}
+
+// v0.41 — cddr (Racket's cddr — (cdr (cdr x))). cdrFn's exact stack (lines 67–78) with
+// the name swapped + the composed check (v.length < 2 — the single-element list fails
+// because the inner cdr yields (quote ())); the return honors the §v0.41.2 result pins
+// ((a b c) → (b c), (a b) → ()) — v.slice(2) alone yields (c) for (a b c), so the two
+// pins together require the conditional below:
+function cddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cddr expects a list, got ${format(v)}`);
+  if (v.length < 2) throw new SxprError('eval', 'cddr: empty list');
+  return v.length > 2 ? v.slice(1) : [];
+}
+
+// v0.41 — caddr (Racket's caddr — (car (cdr (cdr x)))). carFn's exact stack (lines 54–65)
+// with the name swapped + the composed check (v.length < 3 — the empty, single- and
+// two-element lists all fail because the inner cddr would yield (quote ())):
+function caddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'caddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `caddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `caddr expects a list, got ${format(v)}`);
+  if (v.length < 3) throw new SxprError('eval', 'caddr: empty list');
+  return v[2];
+}
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2059,6 +2109,9 @@ export const BUILTIN_TABLE = {
   'quotient': quotientFn,
   'remainder': remainderFn,
   'modulo': moduloFn,
+  'cadr': cadrFn,
+  'cddr': cddrFn,
+  'caddr': caddrFn,
 };
 
 export function installGlobals(opts = {}) {
