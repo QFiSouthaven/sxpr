@@ -5997,3 +5997,180 @@ Derivation notes: line 1 `(take-right (quote (a b c d)) 2)` → `(c d)` (`slice(
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `take-right`, `drop-right`, `string-lastindexof` in sorted position (the §v0.12–§v0.25 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` and `Sym` are imported from `../src/ast.js` directly (the §v0.25 `test/butlast.test.js` import precedent) — no barrel change.
+
+---
+
+## v0.27 — string-starts-with?, string-ends-with?, truncate
+
+**Scope.** v0.27 adds exactly three features — **`string-starts-with?`** (a new `BUILTIN_TABLE` entry, 159 → 162: the prefix sibling of §v0.13 `string=?` — `a.startsWith(b)`, built by a new call of the existing `strCompare` factory), **`string-ends-with?`** (a new entry: the suffix sibling — `a.endsWith(b)`, the same factory), and **`truncate`** (a new entry: the toward-zero member of the §v0.12 rounding family — `Math.trunc(n)`, `floorFn`'s exact three-line shape with the name and method replaced) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.26 remain in force verbatim; this section extends §3.10 (builtin table: 159 → 162 entries); it adds no new value class, no new `format` case, no new error phase (every v0.27 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.26.
+
+**Files touched by v0.27** (every other path in the tree stays byte-identical to v0.26):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (159 → 162: `'string-starts-with?'`, `'string-ends-with?'`, `truncate`); the 159 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.26 named-const precedent — `stringStartsWithFn` and `stringEndsWithFn` (two new calls of the existing §v0.13 `strCompare` factory — the factory supplies BOTH error messages verbatim with the name replaced; zero new wording), `truncateFn` (the §v0.12 `floorFn` exact three-line shape — inline arity check + `checkNumberB` + `Math.trunc`); **no import changes** — `SxprError` and `format` are already imported from `./errors.js`/`./ast.js` |
+| `test/startswith.test.js` | create — the §v0.27.1/§v0.27.2 battery: `string-starts-with?` value rows (`("hello","he")` → `#t`, `("hello","el")` → `#f`, `("hello","")` → `#t`, `("","")` → `#t`, `("HELLO","hello")` → `#f`, `("a","ab")` → `#f`) and error rows (`(5,"a")` → `string-starts-with? expects two strings, got 5` — `a` reported when `a` is not a string; `("a",5)` → `...got 5` — `b` reported when `a` is a string; arity `0`/`3` → `...got 0` / `...got 3`), then `string-ends-with?` value rows (`("hello","lo")` → `#t`, `("hello","ol")` → `#f`, `("hello","")` → `#t`, `("","")` → `#t`, `("HELLO","LO")` → `#t` (JS `'HELLO'.endsWith('LO')` is true — exact uppercase match), `("ab","b")` → `#t`) and the mirrored error rows with the name replaced; all via direct + `runSource` (the §v0.26 `test/lastindexof.test.js` shape) |
+| `test/truncate.test.js` | create — the §v0.27.3 battery: `truncate` value rows (`-1.5` → `-1`, `2.7` → `2`, `5` → `5`, `1.0` → `1`, `-0.5` → `-0` asserted via `format` → `"0"` (JS `String(-0) === '0'`), `-2.7` → `-2`, `0` → `0`) and error rows (`"x"` → `truncate expects a number, got x`; `new Sym('a')` → `...got a`; arity `0`/`2` → `truncate expects 1 argument, got 0` / `...got 2`), via direct + `runSource` |
+| `examples/v27.sxpr` | create — the §v0.27.5 program; header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.26 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.26 precedent) |
+
+**Name-collision check (re-verified against the current 159-key table).** All three names — `string-starts-with?`, `string-ends-with?`, `truncate` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against the shipped `src/builtins.js`: the string-comparison family carries exactly `string=?`/`string<?`/`string>?`/`string<=?`/`string>=?` (all five `strCompare`-derived entries) with **no prefix or suffix predicates** — neither `string-starts-with?` nor `string-ends-with?` exists anywhere in the file; the rounding family carries exactly `floor`/`ceil`/`round` (plus `sqrt`/`expt`/`even?`/`odd?`/`zero?`/`positive?`/`negative?`) with **no `truncate`** — the only occurrence of the word "truncate" in the file is inside the §v0.25 `stringPadFn` comment (`// never truncates — ("ab", 2) → "ab"`), not a key. This confirms the orchestrator's check of the 159-key table (the string-comparison family has string=?/string<?/string>?/string<=?/string>=? via strCompare but no prefix/suffix predicates; the rounding family has floor/ceil/round but no truncate). The three new keys add no aliasing and change no existing lookup. Table count: 159 → 162.
+
+**ALIAS CONVENTION.** v0.27 ships exactly three keys — `string-starts-with?`, `string-ends-with?`, `truncate` — with no `str-starts-with?`/`str-ends-with?` twins, following the §v0.23 `str-repeat`, §v0.24 `number->hex`, §v0.25 `string-pad` and §v0.26 `string-lastindexof` single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). `string-starts-with?`/`string-ends-with?` are kebab-case `string-`-family keys beside `string=?`/`string-indexof`/`string-pad`; `truncate` is a bare identifier key beside `floor`/`ceil`/`round` (unquoted table key, exactly as `floor: floorFn,` is spelled).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.13 — the two-string comparison factory (stringStartsWithFn and stringEndsWithFn
+//   are two NEW CALLS of it; the body is quoted verbatim — strCompare('string-starts-with?', …)
+//   composes `builtin: string-starts-with? expects 2 arguments, got <n>` and
+//   `string-starts-with? expects two strings, got <formatted>` byte-identical to
+//   string=?'s, with the name replaced; the five existing strCompare entries stay
+//   byte-identical). The two-string check reports `a` when `a` is not a string,
+//   else `b` — the string=? family convention, distinct from checkString's per-arg
+//   'expects a string' wording used by the search family (string-indexof etc.):
+function strCompare(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [a, b] = args;
+    if (typeof a !== 'string' || typeof b !== 'string') {
+      throw new SxprError('builtin', `${name} expects two strings, got ${format(typeof a === 'string' ? b : a)}`);
+    }
+    return fn(a, b);
+  };
+}
+
+// v0.12 — builtin-phase number check (truncateFn calls it with name 'truncate'; the
+//   v0.1 eval-phase checkNumber stays untouched):
+function checkNumberB(name, v) { // builtin-phase number check (v0.12; the v0.1 checkNumber is eval-phase and stays untouched)
+  if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects a number, got ${format(v)}`);
+}
+
+// v0.12 — the reference entry truncateFn copies (exact three-line shape — inline
+//   arity, NOT strArity; checkNumberB; the Math method):
+const floorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `floor expects 1 argument, got ${args.length}`);
+  checkNumberB('floor', args[0]);
+  return Math.floor(args[0]);
+};
+```
+
+### v0.27.1 `string-starts-with?` — prefix predicate (src/builtins.js)
+
+`(string-starts-with? s prefix)` — exactly two arguments (else `builtin: string-starts-with? expects 2 arguments, got <n>` — the §v0.13 `strCompare` arity wording, byte-identical to `string=?`'s); then the two-string check (else `builtin: string-starts-with? expects two strings, got <formatted>` — the factory reports `format(a)` when `a` is not a string, else `format(b)`: `(5, "a")` → `got 5`, `("a", 5)` → `got 5`). Returns `a.startsWith(b)` — JS `String.prototype.startsWith` semantics: `("hello", "he")` → `#t`; `("hello", "el")` → `#f` (`"el"` occurs at index 1 but is not a prefix); `("hello", "")` → `#t` (every string starts with the empty string — JS semantics); `("", "")` → `#t`; `("HELLO", "hello")` → `#f` (case-sensitive — JS semantics, no case folding); `("a", "ab")` → `#f` (a prefix longer than `s` never matches). The prefix sibling of `string=?` (v0.13).
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'string-lastindexof': stringLastindexofFn,`; the §v0.20–§v0.26 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.27 — prefix predicate (the §v0.13 string=? prefix sibling). The existing
+// §v0.13 strCompare factory supplies BOTH error messages verbatim with the name
+// replaced — arity `string-starts-with? expects 2 arguments, got <n>` and two-string
+// `string-starts-with? expects two strings, got <formatted>` (the factory reports a
+// when a is not a string, else b). Zero new wording. a.startsWith(b) — JS semantics,
+// case-sensitive: ("hello","he") → #t; ("hello","el") → #f; ("hello","") → #t;
+// ("","") → #t; ("HELLO","hello") → #f; ("a","ab") → #f.
+const stringStartsWithFn = strCompare('string-starts-with?', (a, b) => a.startsWith(b));
+```
+
+**Pinned value rows.** `(string-starts-with? "hello" "he")` → `#t` · `(string-starts-with? "hello" "el")` → `#f` · `(string-starts-with? "hello" "")` → `#t` (empty prefix — JS `startsWith('')` is always true) · `(string-starts-with? "" "")` → `#t` · `(string-starts-with? "HELLO" "hello")` → `#f` (case-sensitive) · `(string-starts-with? "a" "ab")` → `#f` · `(display (string-starts-with? "hello" "he"))` prints `#t`.
+
+### v0.27.2 `string-ends-with?` — suffix predicate (src/builtins.js)
+
+`(string-ends-with? s suffix)` — exactly two arguments (else `builtin: string-ends-with? expects 2 arguments, got <n>` — the same §v0.13 `strCompare` factory, `string=?`'s wording with the name replaced); then the two-string check (else `builtin: string-ends-with? expects two strings, got <formatted>` — reports `a` when `a` is not a string, else `b`). Returns `a.endsWith(b)` — JS `String.prototype.endsWith` semantics: `("hello", "lo")` → `#t`; `("hello", "ol")` → `#f`; `("hello", "")` → `#t` (every string ends with the empty string — JS semantics); `("", "")` → `#t`; `("HELLO", "LO")` → `#t` (case-sensitive — the uppercase suffix matches exactly; JS `'HELLO'.endsWith('LO')` is true); `("ab", "b")` → `#t`. The suffix sibling of `string=?` (v0.13).
+
+**Reference implementation:**
+
+```js
+// v0.27 — suffix predicate (the §v0.13 string=? suffix sibling). The same §v0.13
+// strCompare factory — the same two inherited messages with the name replaced
+// (arity / two-string — zero new wording). a.endsWith(b) — JS semantics,
+// case-sensitive: ("hello","lo") → #t; ("hello","ol") → #f; ("hello","") → #t;
+// ("","") → #t; ("HELLO","LO") → #t (exact uppercase match — JS 'HELLO'.endsWith('LO') is true); ("ab","b") → #t.
+const stringEndsWithFn = strCompare('string-ends-with?', (a, b) => a.endsWith(b));
+```
+
+**Pinned value rows.** `(string-ends-with? "hello" "lo")` → `#t` · `(string-ends-with? "hello" "ol")` → `#f` · `(string-ends-with? "hello" "")` → `#t` (empty suffix — JS `endsWith('')` is always true) · `(string-ends-with? "" "")` → `#t` · `(string-ends-with? "HELLO" "LO")` → `#t` (case-sensitive — exact uppercase match) · `(string-ends-with? "ab" "b")` → `#t` · `(display (string-ends-with? "hello" "lo"))` prints `#t`.
+
+### v0.27.3 `truncate` — toward-zero rounding (src/builtins.js)
+
+`(truncate n)` — exactly one argument (else `builtin: truncate expects 1 argument, got <n>` — `floorFn`'s inline arity shape, byte-identical to `floor`'s with the name replaced; the rounding family uses inline arity, not `strArity`); then `checkNumberB('truncate', args[0])` (else `builtin: truncate expects a number, got <formatted>` — the §v0.12 builtin-phase number check: `"x"` → `got x`, `new Sym('a')` → `got a`). Returns `Math.trunc(args[0])` — JS `Math.trunc` semantics: the integer part taken toward zero. `(-1.5)` → `-1` (where `floor` gives `-2` — the toward-zero difference); `(2.7)` → `2`; `(5)` → `5`; `(1.0)` → `1`; `(-0.5)` → `-0`, which `format` renders as `0` (JS `String(-0) === '0'` — `format`'s number branch is `String(v)`; documented, not a rendering bug); `(-2.7)` → `-2`; `(0)` → `0`. Completes the §v0.12 rounding family: `floor` (toward −∞), `ceil` (toward +∞), `round` (away from zero on `.5`), `truncate` (toward zero).
+
+**Reference implementation (copies `floorFn`'s exact three-line shape — inline arity, `checkNumberB`, the Math method):**
+
+```js
+// v0.27 — toward-zero rounding (the §v0.12 rounding family's fourth member).
+// floorFn's exact shape — inline arity `truncate expects 1 argument, got <n>`
+// (the rounding family uses inline arity, not strArity), checkNumberB('truncate',
+// args[0]) → `truncate expects a number, got <formatted>`, Math.trunc.
+// Math.trunc(-0.5) is -0 and format renders it as 0 (JS String(-0) === '0').
+const truncateFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', 'truncate expects 1 argument, got ' + args.length);
+  checkNumberB('truncate', args[0]);
+  return Math.trunc(args[0]);
+};
+```
+
+**Pinned value rows.** `(truncate -1.5)` → `-1` (floor gives `-2` — the toward-zero difference) · `(truncate 2.7)` → `2` · `(truncate 5)` → `5` · `(truncate 1.0)` → `1` · `(truncate -0.5)` → `-0` — `format` renders it as `0` (JS `String(-0) === '0'`; `(display (truncate -0.5))` prints `0`) · `(truncate -2.7)` → `-2` · `(truncate 0)` → `0` · `(display (truncate -1.5))` prints `-1`.
+
+Table entries (appended after `'string-lastindexof': stringLastindexofFn,`): `'string-starts-with?': stringStartsWithFn,` · `'string-ends-with?': stringEndsWithFn,` · `truncate: truncateFn,`
+
+### v0.27.4 Exact-errors table (every v0.27 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('string-starts-with?')([])` | `builtin: string-starts-with? expects 2 arguments, got 0` |
+| builtin | `env.get('string-starts-with?')(['a', 'b', 'c'])` | `builtin: string-starts-with? expects 2 arguments, got 3` |
+| builtin | `env.get('string-starts-with?')([5, 'a'])` | `builtin: string-starts-with? expects two strings, got 5` (`a` is not a string → `a` is reported) |
+| builtin | `env.get('string-starts-with?')(['a', 5])` | `builtin: string-starts-with? expects two strings, got 5` (`a` IS a string → `b` is reported) |
+| builtin | `env.get('string-ends-with?')([])` | `builtin: string-ends-with? expects 2 arguments, got 0` |
+| builtin | `env.get('string-ends-with?')(['a', 'b', 'c'])` | `builtin: string-ends-with? expects 2 arguments, got 3` |
+| builtin | `env.get('string-ends-with?')([5, 'a'])` | `builtin: string-ends-with? expects two strings, got 5` (`a` reported) |
+| builtin | `env.get('string-ends-with?')(['a', 5])` | `builtin: string-ends-with? expects two strings, got 5` (`b` reported) |
+| builtin | `env.get('truncate')([])` | `builtin: truncate expects 1 argument, got 0` |
+| builtin | `env.get('truncate')([1, 2])` | `builtin: truncate expects 1 argument, got 2` |
+| builtin | `env.get('truncate')(['x'])` | `builtin: truncate expects a number, got x` |
+| builtin | `env.get('truncate')([new Sym('a')])` | `builtin: truncate expects a number, got a` |
+
+(All v0.27 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(string-starts-with? 5 "a")` or `(truncate 1 2)` reach the table entries and produce the same messages as the direct calls above. `string-starts-with?`/`string-ends-with?` inherit both messages from the §v0.13 `strCompare` factory with the name replaced — zero new wording; the two-string check's report rule (`format(typeof a === 'string' ? b : a)`) means `(5, "a")` and `("a", 5)` both print `got 5`. `truncate` inherits both messages from `floorFn`'s inline arity check and the §v0.12 `checkNumberB` helper with the name replaced. The arity rows the tests pin are `0` and `3` args for the two predicates (the factory's other arity rows are byte-identical in shape) and `0` and `2` args for `truncate`.)
+
+### v0.27.5 `examples/v27.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v27.sxpr — v0.27 feature tour (SPEC.md §v0.27)
+; Run: node bin/sxpr.js examples/v27.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #t
+; #f
+; #t
+; #t
+; -1
+; #t
+
+(display (string-starts-with? "hello" "he"))
+(display (string-starts-with? "hello" "el"))
+(display (string-ends-with? "hello" "lo"))
+(display (string-ends-with? "hello" "ol"))
+(display (string-starts-with? "hello" ""))
+(display (string-ends-with? "" ""))
+(display (truncate -1.5))
+(define h (string-starts-with? "hi" "h"))
+(display h)
+```
+
+Derivation notes: line 1 `(string-starts-with? "hello" "he")` → `#t`; line 2 `(string-starts-with? "hello" "el")` → `#f` (`"el"` occurs at index 1 but is not a prefix); line 3 `(string-ends-with? "hello" "lo")` → `#t`; line 4 `(string-ends-with? "hello" "ol")` → `#f`; line 5 `(string-starts-with? "hello" "")` → `#t` (JS `startsWith('')` is always true); line 6 `(string-ends-with? "" "")` → `#t`; line 7 `(truncate -1.5)` → `-1` (toward zero — `floor` would give `-2`); line 8 `(define h (string-starts-with? "hi" "h"))` prints nothing (the §5 echo rule silences `define`); line 9 `(display h)` → `#t`.
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.27 brief was pre-grounded against the shipped code, with one correction this round: the §v0.27.2 pinned row `("HELLO","LO")` was written `#f`, but the section's own normative implementation `a.endsWith(b)` returns `true` for that pair (`'HELLO'.endsWith('LO')` is `true` — the row had been copied from the §v0.27.1 case-sensitivity row `("HELLO","hello")` → `#f`); the spec and `test/startswith.test.js` now pin `#t` (the v0.26 round's `string-lastindexof` `3`-vs-`5` correction was the prior open discrepancy, now closed). Verified against `src/builtins.js`: `strCompare` supplies BOTH the arity message and the two-string check wording (`'<name> expects two strings, got <formatted>'` — reporting `a` when `a` is not a string, else `b`; the `string=?` family convention, distinct from `checkString`'s per-arg `'expects a string'` wording used by the search family); `floorFn`'s arity check is inline (not `strArity`) and its number check is `checkNumberB` — `truncateFn` copies that exact three-line shape; `Math.trunc(-0.5)` is `-0` and `format` renders it as `0` (`format`'s number branch is `String(v)`; `String(-0) === '0'`).
+
+### v0.27.6 v0.1–v0.26 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.26 precedent); `strCompare` and `checkNumberB` are reused with their exact templates, not refactored.
+- `test/startswith.test.js` / `test/truncate.test.js`: created in v0.27 — the §v0.27.1–§v0.27.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.26 `test/lastindexof.test.js` shape).
+- `test/strings.test.js` / `test/stringext.test.js` / `test/casing.test.js` / `test/repeat.test.js` / `test/pad.test.js` / `test/lastindexof.test.js`: every existing string entry byte-identical → pass; `string-starts-with?`/`string-ends-with?` are distinct new keys (the `strCompare` factory gains two new calls, not a signature change — `string=?`/`string<?`/`string>?`/`string<=?`/`string>=?` untouched).
+- `test/numext.test.js`: `floor`/`ceil`/`round`/`sqrt`/`expt`/`even?`/`odd?`/`zero?`/`positive?`/`negative?` byte-identical → pass; `truncate` is a distinct new key (the rounding family gains a fourth member, no shared-helper change).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string-starts-with?`, `string-ends-with?`, `truncate` in sorted position (the §v0.12–§v0.26 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Sym` and `format` are imported from `../src/ast.js` directly (the §v0.25 `test/butlast.test.js` import precedent) — no barrel change.

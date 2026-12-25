@@ -1,0 +1,21 @@
+; v27.sxpr — v0.27 feature tour (SPEC.md §v0.27)
+; Run: node bin/sxpr.js examples/v27.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #t
+; #f
+; #t
+; #t
+; -1
+; #t
+
+(display (string-starts-with? "hello" "he"))
+(display (string-starts-with? "hello" "el"))
+(display (string-ends-with? "hello" "lo"))
+(display (string-ends-with? "hello" "ol"))
+(display (string-starts-with? "hello" ""))
+(display (string-ends-with? "" ""))
+(display (truncate -1.5))
+(define h (string-starts-with? "hi" "h"))
+(display h)

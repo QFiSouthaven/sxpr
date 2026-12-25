@@ -1098,6 +1098,33 @@ const stringLastindexofFn = (args) => {
   return s.lastIndexOf(sub); // ("ababab","b") → 5 (NOT the brief's 3 — see the §v0.26.5 note); ("abc","z") → -1; ("aaa","aa") → 1; ("abc","") → 3; ("","") → 0
 };
 
+// v0.27 — prefix predicate (the §v0.13 string=? prefix sibling). The existing
+// §v0.13 strCompare factory supplies BOTH error messages verbatim with the name
+// replaced — arity `string-starts-with? expects 2 arguments, got <n>` and two-string
+// `string-starts-with? expects two strings, got <formatted>` (the factory reports a
+// when a is not a string, else b). Zero new wording. a.startsWith(b) — JS semantics,
+// case-sensitive: ("hello","he") → #t; ("hello","el") → #f; ("hello","") → #t;
+// ("","") → #t; ("HELLO","hello") → #f; ("a","ab") → #f.
+const stringStartsWithFn = strCompare('string-starts-with?', (a, b) => a.startsWith(b));
+
+// v0.27 — suffix predicate (the §v0.13 string=? suffix sibling). The same §v0.13
+// strCompare factory — the same two inherited messages with the name replaced
+// (arity / two-string — zero new wording). a.endsWith(b) — JS semantics,
+// case-sensitive: ("hello","lo") → #t; ("hello","ol") → #f; ("hello","") → #t;
+// ("","") → #t; ("HELLO","LO") → #t (exact uppercase match — JS 'HELLO'.endsWith('LO') is true); ("ab","b") → #t.
+const stringEndsWithFn = strCompare('string-ends-with?', (a, b) => a.endsWith(b));
+
+// v0.27 — toward-zero rounding (the §v0.12 rounding family's fourth member).
+// floorFn's exact shape — inline arity `truncate expects 1 argument, got <n>`
+// (the rounding family uses inline arity, not strArity), checkNumberB('truncate',
+// args[0]) → `truncate expects a number, got <formatted>`, Math.trunc.
+// Math.trunc(-0.5) is -0 and format renders it as 0 (JS String(-0) === '0').
+const truncateFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', 'truncate expects 1 argument, got ' + args.length);
+  checkNumberB('truncate', args[0]);
+  return Math.trunc(args[0]);
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1403,6 +1430,9 @@ export const BUILTIN_TABLE = {
   'take-right': takeRightFn,
   'drop-right': dropRightFn,
   'string-lastindexof': stringLastindexofFn,
+  'string-starts-with?': stringStartsWithFn,
+  'string-ends-with?': stringEndsWithFn,
+  truncate: truncateFn,
 };
 
 export function installGlobals(opts = {}) {
