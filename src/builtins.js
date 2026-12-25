@@ -1606,6 +1606,60 @@ const stringLengthFn = (args) => {
   return args[0].length; // JS .length — UTF-16 code units (the strlen precedent)
 };
 
+// v0.38 — assv (the eqv-sibling alias of §v0.1 assq — the named const assqFn at line
+// 691 and its table entry 'assq': assqFn at line 1881, both byte-identical; the
+// §v0.19.1 stringDowncaseFn alias pattern — a separate named const, the name swapped
+// into every message, NOT a shared reference). Racket's assv is the eqv?-based assoc;
+// eqValues (lines 669–675) already IS the eqv? collapse, so assv copies assq's stack
+// exactly — k NEVER type-checked, the non-array-skip loop, the PAIR returned:
+const assvFn = (args) => {
+  listArity('assv', args, 2); // `assv expects 2 arguments, got <n>` — the v0.2 helper, assq's wording with the name swapped
+  const [k, lst] = args; // k NEVER type-checked — the assq precedent
+  checkListArg('assv', '', lst); // `assv expects a list, got <format(lst)>` — the v0.2 helper, assq's wording with the name swapped
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (eqValues(k, el[0])) return el; // eq? rules (§v0.17.1) — returns the PAIR, not the value
+  }
+  return false; // no match → #f
+};
+
+// v0.38 — string-copy (the string sibling of the copy family — list-copy (const at
+// line 616, table entry line 1872), vector-copy and hash-copy, all byte-identical;
+// the §v0.19.1 stringDowncaseFn alias pattern — a separate named const, the name
+// swapped into every message, NOT a shared reference). JS strings are immutable —
+// the copy is the SAME value (§v0.38.5 note 2; list-copy returns args[0].slice()
+// because arrays are mutable):
+const stringCopyFn = (args) => {
+  strArity('string-copy', args, 1); // `string-copy expects 1 argument, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-copy', args[0]); // `string-copy expects a string, got <format(s)>` — the v0.13 helper, exact match
+  return args[0]; // the identical string — correct copy semantics for an immutable type
+};
+
+// v0.38 — substring (the modern alias of §v0.1 str-substr — the table's inline entry
+// at lines 1653–1669, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias
+// pattern — a separate named const, the name swapped into every message, NOT a shared
+// reference). str-substr's EXACT stack copied with the name swapped, quirks and all
+// (the §v0.37 stringRefFn quirk-copy precedent): the arity check `args.length !== 3`
+// whose message says "expects 2 arguments" (the v0.1 quirk — §v0.38.5 note 1) and the
+// clamped t (Math.min(Math.max(t, 0), s.length) — no to-range error ever):
+const substringFn = (args) => {
+  if (args.length !== 3) {
+    throw new SxprError('builtin', `substring expects 2 arguments, got ${args.length}`); // the v0.1 quirk — checks 3, says 2 (§v0.38.5 note 1)
+  }
+  const [s, f, t] = args;
+  if (typeof s !== 'string') throw new SxprError('builtin', `substring expects a string as its first argument, got ${format(s)}`);
+  if (typeof f !== 'number') throw new SxprError('builtin', `substring expects a number as its second argument, got ${format(f)}`);
+  if (!Number.isInteger(f) || f < 0 || f > s.length) {
+    throw new SxprError('builtin', `substring: from ${format(f)} out of range for string of length ${s.length}`);
+  }
+  if (typeof t !== 'number') throw new SxprError('builtin', `substring expects a number as its third argument, got ${format(t)}`);
+  if (!Number.isInteger(t)) {
+    throw new SxprError('builtin', `substring: to must be an integer, got ${format(t)}`);
+  }
+  const clampedT = Math.min(Math.max(t, 0), s.length); // t CLAMPED — no to-range error ever
+  return s.slice(f, clampedT);
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1944,6 +1998,9 @@ export const BUILTIN_TABLE = {
   'string-append': stringAppendFn,
   'string-ref': stringRefFn,
   'string-length': stringLengthFn,
+  'assv': assvFn,
+  'string-copy': stringCopyFn,
+  'substring': substringFn,
 };
 
 export function installGlobals(opts = {}) {

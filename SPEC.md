@@ -8598,3 +8598,265 @@ The prior open discrepancies (the §v0.36 `fold` value, §v0.30 `("banana","a")`
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string-append`, `string-ref`, `string-length` in sorted position (the §v0.12–§v0.36 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`) — no barrel change.
+
+## v0.38 — assv, string-copy, substring
+
+**Scope.** v0.38 adds exactly three features — **`assv`** (a new `BUILTIN_TABLE` entry, 192 → 195: the eqv-sibling alias of §v0.1 `assq` — the named const `assqFn` at line 691, whose table entry `'assq': assqFn,` (line 1881) stays byte-identical. Racket's `assv` is the `eqv?`-based assoc; the dialect's `eqValues` (lines 669–675, the §v0.17.1 `eq?` rules — numbers by value, symbols by identity, strings by value, containers by reference identity) already IS the `eqv?` collapse, so `assv` copies `assq`'s behavior EXACTLY with the name swapped — the §v0.19.1 `stringDowncaseFn` alias pattern (a separate named const `assvFn`, NOT a shared reference): `assqFn`'s exact stack — `listArity('assv', args, 2)` → `assv expects 2 arguments, got <n>` + `k` NEVER type-checked (the `assq` precedent — `(assv (vector) (quote ()))` returns `#f` with no error) + `checkListArg('assv', '', lst)` → `assv expects a list, got <format(lst)>` + the loop (`if (!Array.isArray(el)) continue` — the §v0.6 `assoc` precedent; `if (eqValues(k, el[0])) return el` — returns the PAIR, not the value, the `assq` return shape) + `return false` when no match), **`string-copy`** (a new entry: the string sibling of the copy family — `list-copy` (const `listCopyFn` at line 616, table entry line 1872), `vector-copy` (line 1896), `hash-copy` (line 1878) — and Racket's `(string-copy s)`; JS strings are immutable, so the copy is the SAME value (documented at §v0.38.5 note 2: `list-copy` returns a new array; `string-copy` returns the identical string, which is the correct semantics for an immutable type); stack: `strArity('string-copy', args, 1)` → `string-copy expects 1 argument, got <n>` + `checkString('string-copy', args[0])` → `string-copy expects a string, got <format(s)>` + `return args[0]`), and **`substring`** (a new entry: the modern alias of §v0.1 `str-substr` — the table's inline entry at lines 1653–1669, which stays byte-identical — Racket's `(substring s start end)`; `str-substr`'s EXACT stack copied with the name swapped, quirks and all (the §v0.37 `stringRefFn` quirk-copy precedent): the arity check `if (args.length !== 3)` with the message `substring expects 2 arguments, got <n>` (the v0.1 quirk — checks 3 but says 2; §v0.38.5 note 1) + `substring expects a string as its first argument, got <format(s)>` + `substring expects a number as its second argument, got <format(f)>` + `substring: from <format(f)> out of range for string of length <s.length>` + `substring expects a number as its third argument, got <format(t)>` + `substring: to must be an integer, got <format(t)>` + `t` CLAMPED (`Math.min(Math.max(t, 0), s.length)` — no to-range error ever) + `return s.slice(f, clampedT)`) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.37 remain in force verbatim; this section extends §3.10 (builtin table: 192 → 195 entries); it adds no new value class, no new `format` case, no new error phase (every v0.38 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.37.
+
+**Files touched by v0.38** (every other path in the tree stays byte-identical to v0.37):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (192 → 195: `'assv': assvFn,` · `'string-copy': stringCopyFn,` · `'substring': substringFn,` after `'string-length': stringLengthFn,` at line 1946); the 192 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks (`assq: assqFn` line 1881, `'str-substr'` lines 1653–1669, `'list-copy': listCopyFn` line 1872 untouched); the new consts append after `stringLengthFn` (line 1607) per the §v0.19–§v0.37 named-const precedent — `assvFn` (`listArity('assv', args, 2)` + `const [k, lst] = args;` (k NEVER type-checked) + `checkListArg('assv', '', lst)` + the `if (!Array.isArray(el)) continue` / `if (eqValues(k, el[0])) return el` loop + `return false;` — `assqFn`'s exact stack and loop, name swapped), `stringCopyFn` (`strArity('string-copy', args, 1)` + `checkString('string-copy', args[0])` + `return args[0];` — the same value, §v0.38.5 note 2), `substringFn` (`str-substr`'s exact stack incl. the arity-message quirk and the clamped `t`, name swapped); **no import changes** — `SxprError` and `format` are already imported (lines 1–2) and `strArity` (line 94) / `listArity` (line 100) / `checkString` (line 106) / `checkListArg` (line 112) / `eqValues` (line 669) are this module's own helpers |
+| `test/assv.test.js` | create — the §v0.38.1 battery: value rows (`k=1` with `((1 a) (2 b))` → `(1 a)` (the pair renders as a list); `k=(quote a)` with `((a x) (b y))` → `(a x)`; `k="a"` with `(("a" x))` → `(a x)` (strings by value — the `eqValues` rule; the string renders RAW inside the list); `k=3` with `((1 a))` → `#f`; `k=1` with `(5 6)` → `#f` (non-array entries skipped); `k=(vector)` with `(quote ())` → `#f` (`k` never checked — the `(assv (vector) (quote ()))` row runs via `runSource`, the `(vector)` builtin producing the Vector instance; a direct-call variant imports `Vector` from `../src/ast.js` — the barrel exports `runSource`/`installGlobals`/`SxprError`/`format`/`Sym` but not `Vector`)) + error rows (`(assv 1)` → `assv expects 2 arguments, got 1`; `(assv 1 5)` → `assv expects a list, got 5`; `(assv 1 (quote ((1 a))) 2)` → `...got 3`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `test/stringcopy.test.js` | create — the §v0.38.2–§v0.38.3 batteries in one file (per the brief's fixed work-item list): `string-copy` value rows (`("abc")` → `"abc"`; `("")` → `""`; `("hello world")` → `"hello world"`) + error rows (`()` → `string-copy expects 1 argument, got 0`; `(5)` → `string-copy expects a string, got 5`; `("a" "b")` → `...got 2`) AND `substring` value rows (`("abcdef",1,3)` → `"bc"`; `("abcdef",0,6)` → `"abcdef"`; `("hello",3,5)` → `"lo"`; `("abc",0,99)` → `"abc"` (`t` clamped); `("abc",0,0)` → `""`) + error rows (`("abc",1)` → `substring expects 2 arguments, got 2` (the quirk, §v0.38.5 note 1); `(5,0,1)` → `substring expects a string as its first argument, got 5`; `("abc","x",1)` → `substring expects a number as its second argument, got x`; `("abc",5,6)` → `substring: from 5 out of range for string of length 3`; `("abc",0,1.5)` → `substring: to must be an integer, got 1.5`) — all via direct + `runSource` |
+| `examples/v38.sxpr` | create — the §v0.38.5 program (FIXED by the brief); header comment pins the 8-line expected stdout (line 4 empty — the `(string-copy "")` row) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.37 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.37 precedent) |
+
+**Name-collision check (re-verified against the current 192-key table).** All three names — `assv`, `string-copy`, `substring` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26/§v0.30/§v0.34/§v0.36/§v0.37 method): a programmatic extraction of the `BUILTIN_TABLE` object literal counts exactly **192** keys and finds zero occurrences of the keys `'assv'`, `'string-copy'` or `'substring'` — and zero of the camelCase const names `assvFn`/`stringCopyFn`/`substringFn` — anywhere in the module. The assoc family carries `assoc` and `assq` (the named const `assqFn` at line 691, table entry `'assq': assqFn,` at line 1881) but no `assv`; the copy family carries `list-copy` (const at line 616, table entry at line 1872), `vector-copy` (line 1896) and `hash-copy` (line 1878) but no `string-copy`; `str-substr` exists (the inline entry at lines 1653–1669) but `substring` does not. This confirms the orchestrator's check of the current 192-key table. The three new keys add no aliasing conflict and change no existing lookup. Table count: 192 → 195.
+
+**ALIAS CONVENTION.** v0.38 ships exactly three keys — `assv`, `string-copy`, `substring` — with no alternate twins, following the §v0.23–§v0.37 single-key precedent. All three are quoted in the table exactly as `'string-length': stringLengthFn,` is spelled: `'assv': assvFn,` · `'string-copy': stringCopyFn,` · `'substring': substringFn,`. `assv` is the eqv-sibling of `assq` in the Racket `assq`/`assv`/`assoc` sense: the dialect has no separate `eqv?` comparator — `eqValues` (lines 669–675) already IS the `eqv?` collapse — so `assv` ≡ `assq` behaviorally and ships as the §v0.19.1 named-const alias (a separate const with the name swapped into every message, NOT a shared reference — the `stringDowncaseFn`/`string-upcase` precedent). `string-copy` is the string sibling of the copy family and Racket's `(string-copy s)`; its return-shape divergence from `list-copy` (same value vs. new array) is forced by string immutability and documented at §v0.38.5 note 2. `substring` ≡ `str-substr` — Racket's modern `(substring s start end)` name — with the original's stack copied verbatim including the arity-message quirk (§v0.38.5 note 1); this closes the §v0.37.5 note 4 gap (`str-substr` was the last un-normalized `str-*` name — the brief pins the modern name `substring`, not `string-substr`).
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — listArity (line 100) — the arity helper assq/member/list-copy call; assvFn
+// calls it with its name. It stays byte-identical:
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+//   n=2 → `assv expects 2 arguments, got 1` · `assv expects 2 arguments, got 3`
+
+// v0.2 — checkListArg (line 112) — the list-type check assq calls; assvFn calls it
+//   with its name and the empty-pos form (the `assq expects a list, got …` shape).
+//   It stays byte-identical:
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.17 — eqValues (lines 669–675) — the §v0.17.1 eq? rules (numbers/strings/booleans
+//   by value within their own type, Sym by name, everything else by reference) —
+//   already Racket's eqv? collapse; assvFn calls it exactly as assqFn does:
+function eqValues(a, b) {
+  if (typeof a === 'number' || typeof a === 'string' || typeof a === 'boolean') {
+    return typeof b === typeof a && a === b; // primitives match only within their own type — cross-type → false
+  }
+  if (a instanceof Sym) return b instanceof Sym && a.name === b.name; // value-identified by name (the parser/assoc/deepEqual rule)
+  return a === b; // Array/HashMap/Vector/Closure/Macro/Fiber/Watcher/builtin — reference identity; cross-type pairs → false
+}
+
+// v0.1 — assqFn (lines 691–700) — the exact stack and loop assvFn copies with the
+//   name swapped; the table entry 'assq': assqFn (line 1881) stays byte-identical:
+const assqFn = (args) => {
+  listArity('assq', args, 2); // `assq expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [k, lst] = args;
+  checkListArg('assq', '', lst); // `assq expects a list, got <format(lst)>` — the v0.2 helper, assoc's wording with the name replaced
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (eqValues(k, el[0])) return el; // eq? rules (§v0.17.1) — NOT deepEqual (the assoc difference)
+  }
+  return false; // no match → #f
+};
+
+// v0.2 — listCopyFn (lines 616–620) — the copy-family shape stringCopyFn follows
+//   (its table entry 'list-copy': listCopyFn at line 1872 stays byte-identical; the
+//   return-shape divergence is §v0.38.5 note 2):
+const listCopyFn = (args) => {
+  listArity('list-copy', args, 1); // `list-copy expects 1 argument, got <n>` — the v0.2 helper, exact match
+  checkListArg('list-copy', '', args[0]); // `list-copy expects a list, got <format(v)>`
+  return args[0].slice(); // shallow copy: new array, same element references
+};
+
+// v0.1 — the table's inline str-substr entry (lines 1653–1669) — the exact check
+//   stack and body substringFn copies with the name swapped; it stays byte-identical,
+//   quirks and all (the arity check requires 3 but its message says 2 — §v0.38.5 note 1):
+  'str-substr': (args) => {
+    if (args.length !== 3) {
+      throw new SxprError('builtin', `str-substr expects 2 arguments, got ${args.length}`);
+    }
+    const [s, f, t] = args;
+    if (typeof s !== 'string') throw new SxprError('builtin', `str-substr expects a string as its first argument, got ${format(s)}`);
+    if (typeof f !== 'number') throw new SxprError('builtin', `str-substr expects a number as its second argument, got ${format(f)}`);
+    if (!Number.isInteger(f) || f < 0 || f > s.length) {
+      throw new SxprError('builtin', `str-substr: from ${format(f)} out of range for string of length ${s.length}`);
+    }
+    if (typeof t !== 'number') throw new SxprError('builtin', `str-substr expects a number as its third argument, got ${format(t)}`);
+    if (!Number.isInteger(t)) {
+      throw new SxprError('builtin', `str-substr: to must be an integer, got ${format(t)}`);
+    }
+    const clampedT = Math.min(Math.max(t, 0), s.length);
+    return s.slice(f, clampedT);
+  },
+
+// v0.13 — strArity (line 94) and checkString (line 106) — the helpers stringCopyFn
+//   calls with its name; both stay byte-identical (their exact bodies are quoted in
+//   §v0.37's helpers block — `strArity('string-copy', args, 1)` composes
+//   `string-copy expects 1 argument, got <n>`; `checkString('string-copy', args[0])`
+//   composes `string-copy expects a string, got <format(s)>` — format renders strings
+//   RAW, src/ast.js line 71):
+```
+
+### v0.38.1 `assv` — the eqv-sibling alias of §v0.1 `assq` (src/builtins.js)
+
+`(assv k lst)` — exactly two arguments (else `builtin: assv expects 2 arguments, got <n>` — the §v0.2 `listArity` wording with the name swapped, `assq`'s own arity form; arity before the list check — the `assq` order); `k` is **NEVER type-checked** (the `assq` precedent — `assqFn` destructures `const [k, lst] = args;` and passes `k` straight to `eqValues`, so any value is a legal key: `(assv (vector) (quote ()))` returns `#f` with no error); `lst` must be a list (else `builtin: assv expects a list, got <formatted>` — `checkListArg('assv', '', lst)` at line 112 with the name swapped — `assq`'s wording, itself `assoc`'s wording with the name replaced). The loop copies `assqFn`'s exactly: non-array entries are skipped (`if (!Array.isArray(el)) continue` — the §v0.6 `assoc` precedent: `(assv 1 (quote (5 6)))` → `#f`); the first entry whose `car` matches `k` via `eqValues` is RETURNED AS THE PAIR (`if (eqValues(k, el[0])) return el` — the `assq` return shape: `(assv 1 (quote ((1 a) (2 b))))` → `(1 a)`, the pair renders as a list, not just the value); no match → `false` → `#f`. `eqValues` is the §v0.17.1 `eq?` rules (numbers by value, symbols by identity, strings by value, containers by reference) — already Racket's `eqv?` collapse, which is why `assv` needs no separate comparison logic and copies `assq` verbatim. The §v0.19.1 alias pattern: a separate named const `assvFn` that copies `assqFn`'s body with the name swapped into every message, NOT a shared reference; `assq: assqFn` (line 1881) stays byte-identical.
+
+**Reference implementation (a new module const appended after `stringLengthFn` at line 1607; the §v0.19–§v0.37 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.38 — assv (the eqv-sibling alias of §v0.1 assq — the named const assqFn at line
+// 691 and its table entry 'assq': assqFn at line 1881, both byte-identical; the
+// §v0.19.1 stringDowncaseFn alias pattern — a separate named const, the name swapped
+// into every message, NOT a shared reference). Racket's assv is the eqv?-based assoc;
+// eqValues (lines 669–675) already IS the eqv? collapse, so assv copies assq's stack
+// exactly — k NEVER type-checked, the non-array-skip loop, the PAIR returned:
+const assvFn = (args) => {
+  listArity('assv', args, 2); // `assv expects 2 arguments, got <n>` — the v0.2 helper, assq's wording with the name swapped
+  const [k, lst] = args; // k NEVER type-checked — the assq precedent
+  checkListArg('assv', '', lst); // `assv expects a list, got <format(lst)>` — the v0.2 helper, assq's wording with the name swapped
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (eqValues(k, el[0])) return el; // eq? rules (§v0.17.1) — returns the PAIR, not the value
+  }
+  return false; // no match → #f
+};
+```
+
+Table entry (appended after `'string-length': stringLengthFn,`): `'assv': assvFn,`
+
+**Pinned value rows.** `(assv 1 (quote ((1 a) (2 b))))` → `(1 a)` (the pair renders as a list) · `(assv (quote a) (quote ((a x) (b y))))` → `(a x)` (symbols by identity — the `eqValues` rule) · `(assv "a" (quote (("a" x))))` → `(a x)` (strings by value — the `eqValues` rule; the string renders RAW inside the list) · `(assv 3 (quote ((1 a))))` → `#f` · `(assv 1 (quote (5 6)))` → `#f` (non-array entries skipped — the §v0.6 `assoc` precedent) · `(assv (vector) (quote ()))` → `#f` (`k` never type-checked — the `assq` precedent; a Vector key against the empty list matches nothing and raises nothing).
+
+**Pinned error rows.** `(assv 1)` → `builtin: assv expects 2 arguments, got 1` · `(assv 1 5)` → `builtin: assv expects a list, got 5` · `(assv 1 (quote ((1 a))) 2)` → `builtin: assv expects 2 arguments, got 3` (arity before the list check — the `assq` order).
+
+### v0.38.2 `string-copy` — the string sibling of the copy family (src/builtins.js)
+
+`(string-copy s)` — exactly one argument (else `builtin: string-copy expects 1 argument, got <n>` — the §v0.13 `strArity` wording with the name swapped; arity before type — the §v0.13 contract); `s` must be a string (else `builtin: string-copy expects a string, got <formatted>` — `checkString` at line 106 with the name swapped). Returns `args[0]` — the SAME string value. JS strings are immutable, so there is no separate mutable string object to produce: returning the identical value IS the correct copy semantics for an immutable type (the §v0.38.5 note 2 divergence from `list-copy`, which returns `args[0].slice()` — a new array — because arrays are mutable; `vector-copy` and `hash-copy` likewise build new containers). Racket's `(string-copy s)` likewise returns an equal string. The §v0.19.1 alias pattern (a separate named const `stringCopyFn`, NOT a shared reference); the copy family (`list-copy` const line 616 / table line 1872, `vector-copy` line 1896, `hash-copy` line 1878) stays byte-identical.
+
+**Reference implementation (appended after `assvFn`):**
+
+```js
+// v0.38 — string-copy (the string sibling of the copy family — list-copy (const at
+// line 616, table entry line 1872), vector-copy and hash-copy, all byte-identical;
+// the §v0.19.1 stringDowncaseFn alias pattern — a separate named const, the name
+// swapped into every message, NOT a shared reference). JS strings are immutable —
+// the copy is the SAME value (§v0.38.5 note 2; list-copy returns args[0].slice()
+// because arrays are mutable):
+const stringCopyFn = (args) => {
+  strArity('string-copy', args, 1); // `string-copy expects 1 argument, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-copy', args[0]); // `string-copy expects a string, got <format(s)>` — the v0.13 helper, exact match
+  return args[0]; // the identical string — correct copy semantics for an immutable type
+};
+```
+
+Table entry: `'string-copy': stringCopyFn,`
+
+**Pinned value rows.** `(string-copy "abc")` → `abc` (strings render RAW per §3 `format`) · `(string-copy "")` → `""` (empty — renders as a blank line) · `(string-copy "hello world")` → `hello world`.
+
+**Pinned error rows.** `(string-copy)` → `builtin: string-copy expects 1 argument, got 0` · `(string-copy 5)` → `builtin: string-copy expects a string, got 5` · `(string-copy "a" "b")` → `builtin: string-copy expects 1 argument, got 2` (arity before type — the §v0.13 contract).
+
+### v0.38.3 `substring` — the modern alias of §v0.1 `str-substr` (src/builtins.js)
+
+`(substring s f t)` — Racket's `(substring s start end)`. The arity check is copied from `str-substr` (line 1654) verbatim with the name swapped — INCLUDING the v0.1 quirk: the check is `if (args.length !== 3)` but the message says `substring expects 2 arguments, got <n>` (checks 3, says 2; §v0.38.5 note 1 — the §v0.37 `stringRefFn` quirk-copy precedent: aliases copy quirks whole, they never "fix" them). Then `s` must be a string (else `builtin: substring expects a string as its first argument, got <formatted>` — the inline s-check wording copied from line 1658); then `f` must be a number (else `builtin: substring expects a number as its second argument, got <formatted>` — line 1659); then `f` is range-checked with `str-substr`'s exact condition and wording (`!Number.isInteger(f) || f < 0 || f > s.length` → `builtin: substring: from <formatted f> out of range for string of length <s.length>` — line 1661; note `f > s.length`, not `>=`, so `f === s.length` is legal and yields the empty slice); then `t` must be a number (else `builtin: substring expects a number as its third argument, got <formatted>` — line 1663); then `t` must be an integer (else `builtin: substring: to must be an integer, got <formatted>` — line 1665). `t` is then CLAMPED (`Math.min(Math.max(t, 0), s.length)` — line 1667 — no to-range error ever fires; `(substring "abc" 0 99)` → `abc`) and the result is `s.slice(f, clampedT)` (line 1668). The §v0.19.1 alias pattern; `'str-substr'` (the inline entry at lines 1653–1669) stays byte-identical.
+
+**Reference implementation (appended after `stringCopyFn`):**
+
+```js
+// v0.38 — substring (the modern alias of §v0.1 str-substr — the table's inline entry
+// at lines 1653–1669, which stays byte-identical; the §v0.19.1 stringDowncaseFn alias
+// pattern — a separate named const, the name swapped into every message, NOT a shared
+// reference). str-substr's EXACT stack copied with the name swapped, quirks and all
+// (the §v0.37 stringRefFn quirk-copy precedent): the arity check `args.length !== 3`
+// whose message says "expects 2 arguments" (the v0.1 quirk — §v0.38.5 note 1) and the
+// clamped t (Math.min(Math.max(t, 0), s.length) — no to-range error ever):
+const substringFn = (args) => {
+  if (args.length !== 3) {
+    throw new SxprError('builtin', `substring expects 2 arguments, got ${args.length}`); // the v0.1 quirk — checks 3, says 2 (§v0.38.5 note 1)
+  }
+  const [s, f, t] = args;
+  if (typeof s !== 'string') throw new SxprError('builtin', `substring expects a string as its first argument, got ${format(s)}`);
+  if (typeof f !== 'number') throw new SxprError('builtin', `substring expects a number as its second argument, got ${format(f)}`);
+  if (!Number.isInteger(f) || f < 0 || f > s.length) {
+    throw new SxprError('builtin', `substring: from ${format(f)} out of range for string of length ${s.length}`);
+  }
+  if (typeof t !== 'number') throw new SxprError('builtin', `substring expects a number as its third argument, got ${format(t)}`);
+  if (!Number.isInteger(t)) {
+    throw new SxprError('builtin', `substring: to must be an integer, got ${format(t)}`);
+  }
+  const clampedT = Math.min(Math.max(t, 0), s.length); // t CLAMPED — no to-range error ever
+  return s.slice(f, clampedT);
+};
+```
+
+Table entry: `'substring': substringFn,`
+
+**Pinned value rows.** `(substring "abcdef" 1 3)` → `bc` · `(substring "abcdef" 0 6)` → `abcdef` · `(substring "hello" 3 5)` → `lo` · `(substring "abc" 0 99)` → `abc` (`t` clamped to `s.length`) · `(substring "abc" 0 0)` → `""` (empty) · `(display (substring "abcdef" 1 3))` prints `bc`.
+
+**Pinned error rows.** `(substring "abc" 1)` → `builtin: substring expects 2 arguments, got 2` (the quirk — the check requires 3 args; the message says 2; §v0.38.5 note 1) · `(substring 5 0 1)` → `builtin: substring expects a string as its first argument, got 5` · `(substring "abc" "x" 1)` → `builtin: substring expects a number as its second argument, got x` (`format` renders the string raw — no quotes) · `(substring "abc" 5 6)` → `builtin: substring: from 5 out of range for string of length 3` · `(substring "abc" 0 1.5)` → `builtin: substring: to must be an integer, got 1.5` (the `typeof` check passes; `!Number.isInteger(1.5)` fires the `to must be an integer` wording — the `str-substr` behavior copied whole).
+
+### v0.38.4 Exact-errors table (every v0.38 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('assv')([1])` | `builtin: assv expects 2 arguments, got 1` (the `(assv 1)` row — the §v0.2 `listArity` wording, `assq`'s own form with the name swapped) |
+| builtin | `env.get('assv')([1, 5])` | `builtin: assv expects a list, got 5` (the `(assv 1 5)` row — `checkListArg` with the name swapped) |
+| builtin | `env.get('assv')([1, [[1, "a"]], 2])` | `builtin: assv expects 2 arguments, got 3` (the `(assv 1 (quote ((1 a))) 2)` row — arity before the list check) |
+| builtin | `env.get('string-copy')([])` | `builtin: string-copy expects 1 argument, got 0` (the `(string-copy)` row) |
+| builtin | `env.get('string-copy')([5])` | `builtin: string-copy expects a string, got 5` (the `(string-copy 5)` row) |
+| builtin | `env.get('string-copy')(["a", "b"])` | `builtin: string-copy expects 1 argument, got 2` (the `(string-copy "a" "b")` row — arity before type) |
+| builtin | `env.get('substring')(["abc", 1])` | `builtin: substring expects 2 arguments, got 2` (the `(substring "abc" 1)` row — the v0.1 arity quirk copied: the check requires 3 args, the message says 2; §v0.38.5 note 1) |
+| builtin | `env.get('substring')([5, 0, 1])` | `builtin: substring expects a string as its first argument, got 5` (the `(substring 5 0 1)` row — the inline s-check wording copied from line 1658) |
+| builtin | `env.get('substring')(["abc", "x", 1])` | `builtin: substring expects a number as its second argument, got x` (the `(substring "abc" "x" 1)` row — `format` renders the string raw, no quotes) |
+| builtin | `env.get('substring')(["abc", 5, 6])` | `builtin: substring: from 5 out of range for string of length 3` (the `(substring "abc" 5 6)` row — the colon-form wording copied from line 1661) |
+| builtin | `env.get('substring')(["abc", 0, 1.5])` | `builtin: substring: to must be an integer, got 1.5` (the `(substring "abc" 0 1.5)` row — `typeof 1.5 === 'number'` passes the type check; `!Number.isInteger(1.5)` fires the integer wording) |
+
+(All v0.38 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(assv 1)`, `(string-copy 5)` or `(substring "abc" 1)` reach the table entries and produce the same messages as the direct calls above. `assv` composes `listArity` (line 100) + `checkListArg` (line 112) + `eqValues` (line 669) — zero new wording; `string-copy` composes `strArity` (line 94) + `checkString` (line 106) — zero new wording; `substring` copies `str-substr`'s five inline messages with the name swapped — zero new wording (the arity message is the original's own quirk, §v0.38.5 note 1).)
+
+### v0.38.5 `examples/v38.sxpr` — feature tour with pinned stdout + brief-vs-shipped notes
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; line 4 is empty — `(display (string-copy ""))` writes the empty string plus its newline). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.38 brief — do not alter it. File content (pinned):
+
+```
+; v38.sxpr — v0.38 feature tour (SPEC.md §v0.38)
+; Run: node bin/sxpr.js examples/v38.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (1 a)
+; #f
+; abc
+;
+; bc
+; abcdef
+; (a x)
+; lo
+
+(display (assv 1 (quote ((1 a) (2 b)))))
+(display (assv 3 (quote ((1 a)))))
+(display (string-copy "abc"))
+(display (string-copy ""))
+(display (substring "abcdef" 1 3))
+(display (substring "abcdef" 0 6))
+(display (assv (quote a) (quote ((a x) (b y)))))
+(display (substring "hello" 3 5))
+(define v38 (quote ((1 a))))
+```
+
+Derivation notes: line 1 `(assv 1 (quote ((1 a) (2 b))))` → the pair `[1, "a"]` → `(1 a)` (the PAIR renders as a list — the `assq` return shape; the string `a` inside renders RAW per §3 `format`); line 2 `(assv 3 (quote ((1 a))))` → `false` → `#f`; line 3 `(string-copy "abc")` → `"abc"` → `abc`; line 4 `(string-copy "")` → `""` → the empty line; line 5 `(substring "abcdef" 1 3)` → `"bc"` → `bc`; line 6 `(substring "abcdef" 0 6)` → `"abcdef"` → `abcdef`; line 7 `(assv (quote a) (quote ((a x) (b y))))` → the pair `[a, x]` → `(a x)` (symbols by identity — the `eqValues` rule); line 8 `(substring "hello" 3 5)` → `"lo"` → `lo`; line 9 `(define v38 (quote ((1 a))))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped notes (the standing "the codebase wins" lesson).** The v0.38 brief was pre-grounded against the shipped code this session, and every line reference and pinned row above was re-derived against `src/builtins.js` with ZERO corrections: the table holds exactly 192 keys; `assqFn` is at line 691 with its table entry at line 1881; `str-substr` is the inline entry at lines 1653–1669; `listCopyFn` is at line 616 with its table entry at line 1872; `stringDowncaseFn` is at line 813 — all exactly as the brief states (the v0.37 lesson — where the workflow text once listed line 7 as `ABC` and the shipped example correctly rendered `ABc`, here the brief and the file agree). Two documentation notes, neither a semantic change to the feature set:
+
+1. **The `substring` arity-message quirk (the v0.1 quirk copied whole).** `str-substr` (line 1654) checks `if (args.length !== 3)` but throws `str-substr expects 2 arguments, got ${args.length}` — it requires three arguments and its message says two. `substringFn` copies the check and the message verbatim with the name swapped, so `(substring "abc" 1)` → `substring expects 2 arguments, got 2` — the message says "2" while reporting "got 2" for a call that supplies two of the three required arguments. The §v0.37 `stringRefFn` precedent (the `str-ref` `1.5` quirk was copied whole, never "fixed"): aliases copy quirks, they don't repair them. The original's wording is preserved; no wording is invented.
+2. **`string-copy` returns the same value.** `list-copy` (line 616) returns `args[0].slice()` — a NEW array with the same element references — because lists are mutable; `vector-copy` and `hash-copy` likewise build new containers. JS strings are immutable, so `stringCopyFn` returns `args[0]` — the identical string value. This is the correct copy semantics for an immutable type (there is no separate mutable string object to produce; Racket's `(string-copy s)` likewise returns an equal string), and the divergence from the copy family's new-container shape is forced by the type, not a deviation from the brief (which pins `return args[0]`).
+
+The prior open discrepancies (the §v0.36 `fold` value, §v0.30 `("banana","a")` → `3`-vs-`2`, §v0.29 `(list-tail (quote (a b)) 5)` → `()`, §v0.27 `("HELLO","LO")` → `#f`, §v0.26 `("ababab","b")` → `3`) are unchanged and none of them touches v0.38. The v0.28/v0.31–v0.35 rounds shipped with zero corrections; v0.37 shipped four documentation notes; v0.38 ships with ZERO corrections — the brief's line references and pinned rows all match the shipped file, and the two notes above document the originals' quirks per the brief's instruction ("the codebase wins and the spec section documents the truth").
+
+### v0.38.6 v0.1–v0.37 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.37 precedent); `listArity` (line 100), `strArity` (line 94), `checkString` (line 106), `checkListArg` (line 112), `eqValues` (line 669), `format` and the `SxprError` import are reused with their exact templates, not refactored.
+- `test/assv.test.js`: created in v0.38 — the §v0.38.1 battery (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.32 `test/index.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). The `(assv (vector) (quote ()))` row runs via `runSource` (the `(vector)` builtin produces the Vector instance — the barrel exports `runSource`/`installGlobals`/`SxprError`/`format`/`Sym` but not `Vector`; a direct-call variant imports `Vector` from `../src/ast.js`).
+- `test/stringcopy.test.js`: created in v0.38 — the §v0.38.2–§v0.38.3 batteries in one file (both `string-copy` and `substring` rows, per the brief's fixed work-item list), same direct + `runSource` shape.
+- `test/assoc.test.js` / `test/stringext.test.js` / `test/listmut.test.js`: the §v0.1 `assq: assqFn` entry (line 1881), the `'str-substr'` inline entry (lines 1653–1669) and `'list-copy': listCopyFn` (line 1872) stay byte-identical → pass; the three new consts mirror their stacks with new names, not a refactor (the §v0.19 `stringDowncaseFn`-mirrors-`str-downcase` precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `assv`, `string-copy`, `substring` in sorted position (the §v0.12–§v0.37 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`) — no barrel change.

@@ -1,0 +1,21 @@
+; v38.sxpr — v0.38 feature tour (SPEC.md §v0.38)
+; Run: node bin/sxpr.js examples/v38.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (1 a)
+; #f
+; abc
+;
+; bc
+; abcdef
+; (a x)
+; lo
+
+(display (assv 1 (quote ((1 a) (2 b)))))
+(display (assv 3 (quote ((1 a)))))
+(display (string-copy "abc"))
+(display (string-copy ""))
+(display (substring "abcdef" 1 3))
+(display (substring "abcdef" 0 6))
+(display (assv (quote a) (quote ((a x) (b y)))))
+(display (substring "hello" 3 5))
+(define v38 (quote ((1 a))))
