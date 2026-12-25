@@ -7283,3 +7283,268 @@ Derivation notes: line 1 `(memq (quote b) (quote (a b c b)))` → `eqValues(Sym 
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `memq`, `list-index`, `vector-index` in sorted position (the §v0.12–§v0.31 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` is imported from `../src/ast.js` directly (the §v0.29 `test/tail.test.js` import precedent) — no barrel change.
+
+## v0.33 — string-contains?, vector-map, vector-for-each
+
+**Scope.** v0.33 adds exactly three features — **`string-contains?`** (a new `BUILTIN_TABLE` entry, 177 → 180: the contains sibling of §v0.27 `string-starts-with?`/`string-ends-with?` — a pure new call of the §v0.13 `strCompare` factory at line 177, `const stringContainsQFn = strCompare('string-contains?', (a, b) => a.includes(b));` — the factory supplies BOTH error messages verbatim with the name replaced: arity `string-contains? expects 2 arguments, got <n>` and two-string `string-contains? expects two strings, got <formatted>` (the factory reports `a` when `a` is not a string, else `b`) — the named form of the `(not (eq? -1 (string-indexof s sub)))` idiom), **`vector-map`** (a new entry: the vector sibling of §v0.1 `map` — the vector family's inline-arity template (the `vectorRefFn` line 243 / `vectorIndexFn` line 1347 wording with the name replaced) + `checkCallableB('vector-map', f)` at line 532 with `f` checked BEFORE `v` (the v0.32 `vector-index` precedent) + `checkVectorArg('vector-map', v)` at line 197 + the v0.32 `v.items === undefined` guard (the §v0.32.3 precedent — `new Vector()` with no argument leaves `items` undefined; the `Vector` constructor at `src/ast.js` line 64 takes no default and stays byte-identical) + `return new Vector(items.map((x) => apply(f, [x])))` — `vectorCopyFn`'s new-`Vector` construction at line 885 with the items mapped through the §v0.2.7 `apply` path `mapFn` (line 1454) and `vectorIndexFn` use), and **`vector-for-each`** (a new entry: the vector sibling of the table's inline `for-each` lambda at line 1554 — the same inline arity + `checkCallableB` (f first) + `checkVectorArg` + `v.items === undefined` guard, then `for (const x of items) { apply(f, [x]); } // f's return values discarded; errors propagate` and `return false` — the inline for-each lambda's loop body (line 1562) and return (line 1564) with the checks replaced by the vector family's stack) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.32 remain in force verbatim; this section extends §3.10 (builtin table: 177 → 180 entries); it adds no new value class, no new `format` case, no new error phase (every v0.33 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.32.
+
+**Files touched by v0.33** (every other path in the tree stays byte-identical to v0.32):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (177 → 180: `'string-contains?'`, `'vector-map'`, `'vector-for-each'`); the 177 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.32 named-const precedent — `stringContainsQFn` (a new call of the §v0.13 `strCompare` factory at line 177 — the helper behind `stringStartsWithFn`/`stringEndsWithFn` — `strCompare('string-contains?', (a, b) => a.includes(b))`; the factory supplies both messages verbatim with the name replaced), `vectorMapFn` (inline arity `vector-map expects 2 arguments, got <n>` — the vector family's inline-arity template, `vectorRefFn` line 243 / `vectorIndexFn` line 1347 wording with the name replaced — + `checkCallableB('vector-map', f)` (the §v0.14 helper at line 532, `f` checked BEFORE `v` — the v0.32 `vector-index` f-first precedent) + `checkVectorArg('vector-map', v)` (the §v0.10 helper at line 197) + the v0.32 `v.items === undefined` guard + `return new Vector(items.map((x) => apply(f, [x])))` — `vectorCopyFn`'s new-`Vector` construction at line 885 with the items mapped through the §v0.2.7 `apply` path `mapFn` uses at line 1454; f's errors propagate), `vectorForEachFn` (the same checks — inline arity `vector-for-each expects 2 arguments, got <n>` + `checkCallableB('vector-for-each', f)` (f first) + `checkVectorArg('vector-for-each', v)` + the `v.items === undefined` guard — then `for (const x of items) { apply(f, [x]); }` (f's return values discarded; errors propagate — the inline for-each lambda's body at line 1562) and `return false` (the inline for-each lambda's return at table line 1564)); **no import changes** — `SxprError`, `format`, `Closure`, `Vector` and `apply` are all already imported (lines 1–4) and `strCompare`/`checkCallableB`/`checkVectorArg` are this module's own helpers |
+| `test/contains.test.js` | create — the §v0.33.1 battery: value rows `("banana","nan")` → `#t`, `("banana","xyz")` → `#f`, `("","")` → `#t` (JS `"".includes("")` is true — pinned), `("a","")` → `#t`, `("","a")` → `#f`, `("HELLO","hello")` → `#f` (case-sensitive), `("HELLO","HELLO")` → `#t`, `("a","a")` → `#t`) + error rows (`(string-contains? 5 "a")` → `string-contains? expects two strings, got 5` — a not a string, reports a; `(string-contains? "a" 5)` → `...got 5` — a is a string, reports b; `(string-contains? (vector 1) "a")` → `...got #(1)`; arity `1`/`3` → `string-contains? expects 2 arguments, got <n>`; arity `0` → `...got 0`) — all via direct + `runSource` (the §v0.32 `test/index.test.js` shape; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `test/vectormap.test.js` | create — the §v0.33.2/§v0.33.3 battery: `vector-map` value rows (`(abs, (vector -1 -2))` → `"#(1 2)"`, `(abs, (vector))` → `"#()"`, `(str, (vector 1 (quote a)))` → `"#(1 a)"` — `str 1` → `"1"` and `str (quote a)` → `"a"`, both rendered RAW by `format` (ast.js line 71 returns strings verbatim; line 80 joins the rendered items with spaces inside `#(...)`), `(number?, (vector 1 (quote a)))` → `"#(#t #f)"`) + error rows (arity `0`/`1`/`3` → `vector-map expects 2 arguments, got <n>`; `(vector-map 5 (vector 1))` → `vector-map expects a function, got 5` — f checked first; `(vector-map 5 5)` → `...expects a function, got 5` — the function error wins; `(vector-map abs 5)` → `...expects a vector, got 5`; `(vector-map abs (quote (1)))` → `...got (1)` — a list is not a Vector) AND `vector-for-each` value rows (`(number?, (vector 1 2))` → `#f`, `(number?, (vector))` → `#f`, plus a display-capturing `runSource` row — `(display (vector-for-each display (vector 1 2)))` → `"1\n2\n#f\n"` — proving f runs on every element and f's returns are discarded while the builtin's own `#f` is what the outer display prints) + error rows (arity `0`/`1`/`3` → `vector-for-each expects 2 arguments, got <n>`; `(vector-for-each 5 (vector))` → `vector-for-each expects a function, got 5`; `(vector-for-each 5 5)` → `...expects a function, got 5`; `(vector-for-each number? 5)` → `...expects a vector, got 5`; `(vector-for-each number? (quote (1)))` → `...got (1)`) — all via direct + `runSource` |
+| `examples/v33.sxpr` | create — the §v0.33.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.32 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.32 precedent) |
+
+**Name-collision check (re-verified against the current 177-key table).** All three names — `string-contains?`, `vector-map`, `vector-for-each` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 177 keys (the §v0.26/§v0.30 method): the string family carries `string=?`/`string<?`/`string>?`/`string<=?`/`string>=?`/`string-reverse`/`string-trim`/`string-split`/`string-join`/`string-indexof`/`string-replace`/`string-upcase`/`string-downcase`/`string-lastindexof`/`string-starts-with?`/`string-ends-with?`/`string->list`/`string-empty?`/`string-count`/`string->number` (plus the v0.2 `str`/`strlen`/`str-append`/`str-ref`/`str-substr`/`str-upcase`/`str-downcase` and v0.23 `str-repeat` set) with **no `string-contains?`**; the vector family carries `vector`/`vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?`/`vector-index` (plus `list->vector`) with **no `vector-map`** and **no `vector-for-each`** — the table's only for-each entry is the inline `'for-each'` lambda at line 1554, which takes a list, not a vector. This confirms the orchestrator's check of the 177-key table (the string family has string-starts-with?/string-ends-with?/string-empty?/string-indexof/string-lastindexof/string-count etc. but no string-contains?; the vector family has vector/vector?/vector-length/vector-ref/vector-set!/vector-copy/vector-fill!/vector->list/vector-empty?/vector-index but no vector-map and no vector-for-each). The three new keys add no aliasing and change no existing lookup. Table count: 177 → 180.
+
+**ALIAS CONVENTION.** v0.33 ships exactly three keys — `string-contains?`, `vector-map`, `vector-for-each` — with no alternate twins, following the §v0.23–§v0.32 single-key precedent (the codebase carries no mandatory alias rule). All three are plain lowercase keys, quoted in the table exactly as `'vector-index': vectorIndexFn,` is spelled: `'string-contains?': stringContainsQFn,` · `'vector-map': vectorMapFn,` · `'vector-for-each': vectorForEachFn,`. `string-contains?` is **NOT** an alias of `string-indexof` — `string-indexof` returns the position (`-1` when absent), `string-contains?` is the boolean predicate from the §v0.13 `strCompare` family (the named form of the `(not (eq? -1 (string-indexof s sub)))` idiom, the §v0.28 `string-empty?` naming precedent applied to containment), and it coexists with `string-starts-with?`/`string-ends-with?` as the family's third positional predicate, all existing entries byte-identical. `vector-for-each` is likewise **NOT** an alias of the inline `'for-each'` lambda (line 1554) — that entry takes a list; `vector-for-each` takes a `Vector` and is a new named const that copies the lambda's loop body and `return false`, not a refactor of it (the §v0.32 `vector-index`-beside-`list-index` coexistence precedent).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.13 — the two-string comparison factory (line 177 — the same helper behind
+//   string=?/string<?/string>?/string<=?/string>=? and the v0.27
+//   string-starts-with?/string-ends-with? entries). A NEW call of it —
+//   strCompare('string-contains?', (a, b) => a.includes(b)) — composes `builtin:
+//   string-contains? expects 2 arguments, got <n>` and `builtin: string-contains?
+//   expects two strings, got <formatted>` (reports a when a is not a string, else
+//   b) — both byte-identical to string-starts-with?'s, with the name replaced;
+//   stringStartsWithFn/stringEndsWithFn and the four comparator entries stay
+//   byte-identical:
+function strCompare(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [a, b] = args;
+    if (typeof a !== 'string' || typeof b !== 'string') {
+      throw new SxprError('builtin', `${name} expects two strings, got ${format(typeof a === 'string' ? b : a)}`);
+    }
+    return fn(a, b);
+  };
+}
+
+// v0.10 — the vector type-check helper (line 197 — used by vector-ref/vector-set!/
+//   vector-length/vector->list/vector-copy/vector-fill!/vector-empty?/vector-index;
+//   checkVectorArg('vector-map', v) and checkVectorArg('vector-for-each', v)
+//   compose `builtin: vector-map expects a vector, got <format(v)>` and
+//   `builtin: vector-for-each expects a vector, got <format(v)>` — a list arg
+//   renders `(1)` via format):
+function checkVectorArg(name, v) { if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`); }
+
+// v0.14 — the builtin-phase callable check (line 532 — the exact v0.11 handler-push!
+//   contract; NOT checkFunction — that helper's `expects a function as its first
+//   argument` shape belongs to map/filter/fold). vectorMapFn/vectorForEachFn call
+//   it with 'vector-map'/'vector-for-each' — the name replaced, the wording
+//   `a function` verbatim, f checked BEFORE the collection (the v0.32 vector-index
+//   precedent):
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+// v0.10 — the vector family's inline arity (vectorRefFn, line 243 — the vector
+//   family uses inline arity, not listArity/strArity; vectorMapFn/vectorForEachFn
+//   copy this wording with the name replaced — `vector-map expects 2 arguments,
+//   got <n>` / `vector-for-each expects 2 arguments, got <n>`):
+const vectorRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-ref expects 2 arguments, got ${args.length}`);
+
+// v0.32 — vectorIndexFn (line 1346) — the newest full instance of the check stack
+//   vectorMapFn/vectorForEachFn copy (inline arity → checkCallableB f-first →
+//   checkVectorArg → the v.items === undefined guard); stays byte-identical:
+const vectorIndexFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-index expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-index', f); // f BEFORE v — the higherOrder precedent (line 532); `vector-index expects a function, got <format(f)>`
+  checkVectorArg('vector-index', v); // `vector-index expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 empty-vector row must return #f, not crash (the ast.js constructor takes no default and stays byte-identical to v0.31)
+  for (let i = 0; i < items.length; i++) {
+    if (apply(f, [items[i]]) !== false) return i; // first true index — the === false convention (allFn's comparison); 0 renders as `0`
+  }
+  return false; // none → #f
+};
+
+// v0.21 — vectorCopyFn (line 881) — the new-Vector construction vectorMapFn reuses
+//   at line 885 with the items mapped through apply:
+const vectorCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-copy expects 1 argument, got ${args.length}`); // the vector family's 1-arg arity template — vector-length's wording with the name replaced
+  const [v] = args;
+  checkVectorArg('vector-copy', v); // `vector-copy expects a vector, got <format(v)>` — the vector family's type-check wording, name replaced
+  return new Vector(v.items.slice()); // shallow: NEW Vector, same item references (the list-copy/hash-copy precedent)
+};
+
+// v0.1 — mapFn's apply path (table entry at line 1450) — `args[1].map((x) =>
+//   apply(args[0], [x]))`; vectorMapFn's body is `items.map((x) => apply(f, [x]))`
+//   — the same per-element apply call map/filter/fold make (the §v0.2.7 apply path
+//   vectorIndexFn also uses):
+  map: (args) => {
+    listArity('map', args, 2);
+    checkFunction('map', args[0]);
+    checkListArg('map', 'second', args[1]);
+    return args[1].map((x) => apply(args[0], [x]));
+  },
+
+// v0.1 (table line 1554) — the inline for-each lambda whose loop body and return
+//   vectorForEachFn copies with the checks replaced by the vector family's stack
+//   (the lambda itself stays byte-identical — vector-for-each is a new named const,
+//   not a refactor):
+  'for-each': (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `for-each expects 2 arguments, got ${args.length}`);
+  const [f, lst] = args;
+  if (!(typeof f === 'function' || f instanceof Closure)) {
+    throw new SxprError('builtin', `for-each expects a function, got ${format(f)}`);
+  }
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `for-each expects a list, got ${format(lst)}`);
+  for (const x of lst) {
+    apply(f, [x]); // f's return values are discarded; errors propagate
+  }
+  return false;
+},
+```
+
+### v0.33.1 `string-contains?` — substring predicate (src/builtins.js)
+
+`(string-contains? s sub)` — exactly two arguments (else `builtin: string-contains? expects 2 arguments, got <n>` — the §v0.13 `strCompare` factory's arity wording at line 179, byte-identical to `string=?`/`string-starts-with?`/`string-ends-with?`'s); then both args must be strings (else `builtin: string-contains? expects two strings, got <formatted value>` — the factory's two-string wording at line 182 with the name replaced; **the factory reports `a` when `a` is not a string, else `b`** — so `(string-contains? 5 "a")` reports `got 5` from `a`, `(string-contains? "a" 5)` reports `got 5` from `b`, and `(string-contains? (vector 1) "a")` reports `got #(1)` via `format`). The body is `a.includes(b)` — JS `String.prototype.includes`, case-sensitive. The contains sibling of §v0.27 `string-starts-with?`/`string-ends-with?` — the named form of the `(not (eq? -1 (string-indexof s sub)))` idiom (the §v0.28 `string-empty?` naming precedent — the named form of `(string=? s "")` — applied to containment).
+
+**Reference implementation (a new module const appended after `vectorIndexFn` at line 1356; the §v0.20–§v0.32 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.33 — substring predicate (the §v0.27 string-starts-with?/string-ends-with?
+// contains sibling; the named form of the (not (eq? -1 (string-indexof s sub)))
+// idiom). A NEW call of the §v0.13 strCompare factory (line 177 — the helper
+// behind stringStartsWithFn/stringEndsWithFn): the factory supplies BOTH error
+// messages verbatim with the name replaced — arity and two-string (reports a when
+// a is not a string, else b) — zero new wording:
+const stringContainsQFn = strCompare('string-contains?', (a, b) => a.includes(b));
+```
+
+**Pinned value rows.** `("banana","nan")` → `#t` (`"banana".includes("nan")` is true) · `("banana","xyz")` → `#f` (absent) · `("","")` → `#t` (JS `"".includes("")` is true — pinned quirk, the §v0.30 `("abc","")` → `2` / §v0.26 `("","")` → `0` family) · `("a","")` → `#t` (empty needle in a non-empty haystack) · `("","a")` → `#f` (empty haystack, non-empty needle) · `("HELLO","hello")` → `#f` (case-sensitive — JS `includes` does not fold case) · `("HELLO","HELLO")` → `#t` (exact uppercase match) · `("a","a")` → `#t` · `(display (string-contains? "banana" "nan"))` prints `#t`.
+
+### v0.33.2 `vector-map` — map a vector to a vector (src/builtins.js)
+
+`(vector-map f v)` — exactly two arguments (else `builtin: vector-map expects 2 arguments, got <n>` — the **inline** arity of the vector family, the `vectorRefFn` line 243 / `vectorIndexFn` line 1347 wording with the name replaced; the vector family uses inline arity, not `listArity`/`strArity` — the `vector-ref`/`vector-set!`/`vector-length`/`vector-copy`/`vector-fill!`/`vector-empty?`/`vector-index` precedent); then `f` must be callable (else `builtin: vector-map expects a function, got <formatted value>` — `checkCallableB` at line 532 with the name replaced; **`f` checked BEFORE `v`** — the v0.32 `vector-index` f-first precedent, so `(vector-map 5 5)` reports the function error, never the vector error); then `v` must be a `Vector` (else `builtin: vector-map expects a vector, got <formatted value>` — `checkVectorArg` at line 197 with the name replaced; a list arg reports `got (1)` via `format` — a list is not a `Vector`). The body applies the v0.32 `v.items === undefined` guard (`const items = v.items === undefined ? [] : v.items;` — `new Vector()` with no argument leaves `items` undefined; the `Vector` constructor at `src/ast.js` line 64 takes no default and stays byte-identical), then returns `new Vector(items.map((x) => apply(f, [x])))` — `vectorCopyFn`'s new-`Vector` construction at line 885 with the items mapped through the §v0.2.7 `apply` path `mapFn` uses at line 1454; `f`'s errors propagate unchanged (the v0.20 `apply`/`hash-update!` precedent). The vector sibling of §v0.1 `map` — `map` returns a list, `vector-map` returns a `Vector`.
+
+**Reference implementation (appended after `stringContainsQFn`):**
+
+```js
+// v0.33 — vector-map (the vector sibling of §v0.1 map). The vector family's
+// inline-arity shape — vectorIndexFn's wording (line 1346) with the name replaced:
+// `vector-map expects 2 arguments, got <n>` — then checkCallableB('vector-map', f)
+// (f BEFORE v — the v0.32 vector-index precedent, line 532), then
+// checkVectorArg('vector-map', v) (the §v0.10 helper at line 197), then the v0.32
+// v.items === undefined guard, then vectorCopyFn's new-Vector construction (line
+// 885) with the items mapped through the §v0.2.7 apply path mapFn uses (line 1454):
+const vectorMapFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-map expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-map', f); // f BEFORE v — the v0.32 vector-index precedent (line 532); `vector-map expects a function, got <format(f)>`
+  checkVectorArg('vector-map', v); // `vector-map expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent (the ast.js constructor takes no default and stays byte-identical to v0.32)
+  return new Vector(items.map((x) => apply(f, [x]))); // vectorCopyFn's new-Vector construction (line 885) + mapFn's apply path (line 1454); f's errors propagate
+};
+```
+
+**Pinned value rows.** `(vector-map abs (vector -1 -2))` → `#(1 2)` (`apply(abs, [-1])` → `1`, `apply(abs, [-2])` → `2` → `new Vector([1, 2])` → `format` → `#(1 2)`) · `(vector-map abs (vector))` → `#()` (the `v.items === undefined` guard yields `[]` → `new Vector([])` → `#()`) · `(vector-map str (vector 1 (quote a)))` → `#(1 a)` (`str 1` → `"1"`, `str (quote a)` → `"a"`; `format` renders vector strings and Syms RAW — ast.js line 71 returns strings verbatim and line 80 joins the rendered items with spaces, so the strings render without quotes) · `(vector-map number? (vector 1 (quote a)))` → `#(#t #f)` (`apply(number?, [1])` → `#t`, `apply(number?, [Sym a])` → `#f`) · `(display (vector-map abs (vector -1 -2)))` prints `#(1 2)`.
+
+### v0.33.3 `vector-for-each` — visit every vector item (src/builtins.js)
+
+`(vector-for-each f v)` — the same check stack as §v0.33.2 with the name replaced: inline arity `builtin: vector-for-each expects 2 arguments, got <n>` (the `vectorRefFn` line 243 wording) → `checkCallableB('vector-for-each', f)` (`builtin: vector-for-each expects a function, got <formatted>` — **`f` checked BEFORE `v`**, the v0.32 `vector-index` precedent, so `(vector-for-each 5 5)` reports the function error) → `checkVectorArg('vector-for-each', v)` (`builtin: vector-for-each expects a vector, got <formatted>`; a list arg reports `got (1)`) → the v0.32 `v.items === undefined` guard. The body is the inline `for-each` lambda's loop (table lines 1561–1563): `for (const x of items) { apply(f, [x]); }` — `f` applied via the §v0.2.7 `apply` path to every item in order, **f's return values discarded**, errors propagate — and the builtin returns `false` (the inline for-each lambda's `return false` at table line 1564), which `format` renders as `#f`. The vector sibling of the list `for-each`.
+
+**Reference implementation (appended after `vectorMapFn`):**
+
+```js
+// v0.33 — vector-for-each (the vector sibling of the table's inline for-each
+// lambda at line 1554). The same check stack as vectorMapFn — inline arity
+// `vector-for-each expects 2 arguments, got <n>` + checkCallableB('vector-for-each',
+// f) (f first — the v0.32 vector-index precedent) + checkVectorArg('vector-for-each',
+// v) + the v0.32 v.items === undefined guard — then the inline for-each lambda's
+// loop (apply each, discard returns) and its `return false` (table line 1564):
+const vectorForEachFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-for-each expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-for-each', f); // f BEFORE v — the v0.32 vector-index precedent (line 532); `vector-for-each expects a function, got <format(f)>`
+  checkVectorArg('vector-for-each', v); // `vector-for-each expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent (the ast.js constructor takes no default and stays byte-identical to v0.32)
+  for (const x of items) {
+    apply(f, [x]); // f's return values are discarded; errors propagate (the inline for-each lambda's body, table line 1562)
+  }
+  return false; // the inline for-each lambda's return (table line 1564) — renders #f
+};
+```
+
+**Pinned value rows.** `(vector-for-each number? (vector 1 2))` → `#f` (f runs on 1 and 2, returns discarded; the builtin returns `false`) · `(vector-for-each number? (vector))` → `#f` (empty vector — the guard yields `[]`, the loop never runs) · `(display (vector-for-each display (vector 1 2)))` prints `1\n2\n#f\n` (f's two displays print `1` and `2`; f's returns are discarded and the builtin's own `#f` is what the outer display prints — the test pins this as the "f runs on every element, returns discarded" row) · `(display (vector-for-each number? (vector)))` prints `#f`.
+
+Table entries (appended after `'vector-index': vectorIndexFn,`): `'string-contains?': stringContainsQFn,` · `'vector-map': vectorMapFn,` · `'vector-for-each': vectorForEachFn,`
+
+### v0.33.4 Exact-errors table (every v0.33 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('string-contains?')([new Sym('a')])` | `builtin: string-contains? expects 2 arguments, got 1` |
+| builtin | `env.get('string-contains?')(["a", "b", "c"])` | `builtin: string-contains? expects 2 arguments, got 3` |
+| builtin | `env.get('string-contains?')([])` | `builtin: string-contains? expects 2 arguments, got 0` |
+| builtin | `env.get('string-contains?')([5, "a"])` | `builtin: string-contains? expects two strings, got 5` (`a` is not a string — the factory reports `a`) |
+| builtin | `env.get('string-contains?')(["a", 5])` | `builtin: string-contains? expects two strings, got 5` (`a` IS a string — the factory reports `b`) |
+| builtin | `env.get('string-contains?')([new Vector([1]), "a"])` | `builtin: string-contains? expects two strings, got #(1)` (a Vector is not a string — `format` renders `#(1)`) |
+| builtin | `env.get('vector-map')([env.get('abs')])` | `builtin: vector-map expects 2 arguments, got 1` |
+| builtin | `env.get('vector-map')([env.get('abs'), new Vector([1]), 5])` | `builtin: vector-map expects 2 arguments, got 3` |
+| builtin | `env.get('vector-map')([])` | `builtin: vector-map expects 2 arguments, got 0` |
+| builtin | `env.get('vector-map')([5, new Vector([1])])` | `builtin: vector-map expects a function, got 5` (`f` checked BEFORE `v` — the v0.32 `vector-index` precedent; the vector check never runs) |
+| builtin | `env.get('vector-map')([5, 5])` | `builtin: vector-map expects a function, got 5` (both args bad — `f`'s error wins; the `checkCallableB` wording is `a function`, never `a callable`) |
+| builtin | `env.get('vector-map')([env.get('abs'), 5])` | `builtin: vector-map expects a vector, got 5` |
+| builtin | `env.get('vector-map')([env.get('abs'), [1]])` | `builtin: vector-map expects a vector, got (1)` (a list is not a Vector — `format` renders `(1)`) |
+| builtin | `env.get('vector-for-each')([env.get('number?')])` | `builtin: vector-for-each expects 2 arguments, got 1` |
+| builtin | `env.get('vector-for-each')([env.get('number?'), new Vector([1]), 5])` | `builtin: vector-for-each expects 2 arguments, got 3` |
+| builtin | `env.get('vector-for-each')([])` | `builtin: vector-for-each expects 2 arguments, got 0` |
+| builtin | `env.get('vector-for-each')([5, new Vector()])` | `builtin: vector-for-each expects a function, got 5` (`f` checked BEFORE `v`; the vector check never runs) |
+| builtin | `env.get('vector-for-each')([5, 5])` | `builtin: vector-for-each expects a function, got 5` (both args bad — `f`'s error wins) |
+| builtin | `env.get('vector-for-each')([env.get('number?'), 5])` | `builtin: vector-for-each expects a vector, got 5` |
+| builtin | `env.get('vector-for-each')([env.get('number?'), [1]])` | `builtin: vector-for-each expects a vector, got (1)` (a list is not a Vector — `format` renders `(1)`) |
+
+(All v0.33 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(string-contains? 5 "a")`, `(vector-map 5 5)` or `(vector-for-each number? 5)` reach the table entries and produce the same messages as the direct calls above. `string-contains?` inherits both messages from the §v0.13 `strCompare` factory with the name replaced — the a-else-b reporting rule pinned at line 182; `vector-map`/`vector-for-each` compose the vector family's inline arity (the `vectorRefFn` line 243 shape) + `checkCallableB` (f before v) + `checkVectorArg` — zero new wording anywhere. The arity rows the tests pin are `0`, `1` and `3` args for all three names, per the v0.33 brief.)
+
+### v0.33.5 `examples/v33.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.33 brief — do not alter it. File content (pinned):
+
+```
+; v33.sxpr — v0.33 feature tour (SPEC.md §v0.33)
+; Run: node bin/sxpr.js examples/v33.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #t
+; #f
+; #(1 2)
+; #()
+; #f
+; #f
+
+(display (string-contains? "banana" "nan"))
+(display (string-contains? "banana" "xyz"))
+(display (string-contains? "" ""))
+(display (string-contains? "HELLO" "hello"))
+(display (vector-map abs (vector -1 -2)))
+(display (vector-map abs (vector)))
+(display (vector-for-each number? (vector 1 2)))
+(display (vector-for-each number? (vector)))
+(define v33 (vector 1 2))
+```
+
+Derivation notes: line 1 `"banana".includes("nan")` → true → `#t`; line 2 `"banana".includes("xyz")` → false → `#f`; line 3 `"".includes("")` → true (the pinned JS quirk) → `#t`; line 4 `"HELLO".includes("hello")` → false (case-sensitive) → `#f`; line 5 `new Vector([1, 2])` → `#(1 2)`; line 6 the `v.items === undefined` guard → `new Vector([])` → `#()`; line 7 `false` → `#f`; line 8 `false` → `#f`; line 9 `(define v33 (vector 1 2))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.33 brief was pre-grounded against the shipped code and every pinned row above was re-derived against `src/builtins.js`: the eight `string-contains?` rows reproduce under the §v0.13 `strCompare` factory (line 177) with `a.includes(b)`; the four `vector-map` rows reproduce under the `vectorIndexFn` check stack (line 1346) + `vectorCopyFn`'s new-`Vector` construction (line 885) + the §v0.2.7 `apply` path; the two `vector-for-each` rows reproduce under the same check stack + the inline `for-each` lambda's loop and `return false` (table lines 1562/1564); and the 8-line stdout matches the brief's pinned block exactly. **Zero corrections this round** (the §v0.28/§v0.31/§v0.32 precedent) — no brief claim contradicted the shipped code. The one JS quirk the brief pins is the shipped truth: `("","")` → `#t` because JS `"".includes("")` is true (the same family as §v0.30 `("abc","")` → `2` and §v0.26 `("","")` → `0`). The prior open discrepancies (the §v0.30 `("banana","a")` → `3`-vs-`2` arithmetic slip, §v0.29 `(list-tail (quote (a b)) 5)` → `()`-vs-`(a b)`, §v0.27 `("HELLO","LO")` → `#f`-vs-`#t`, §v0.26 `("ababab","b")` → `3`-vs-`5`) are unchanged and none of them touches v0.33.
+
+### v0.33.6 v0.1–v0.32 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.32 precedent); `strCompare`, `checkCallableB`, `checkVectorArg`, `Vector` and the `apply` import are reused with their exact templates, not refactored.
+- `test/contains.test.js` / `test/vectormap.test.js`: created in v0.33 — the §v0.33.1–§v0.33.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.32 `test/index.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/startswith.test.js` / `test/strings.test.js` / `test/stringext.test.js` / `test/stringcount.test.js` / `test/stringempty.test.js`: `strCompare` gains a new caller, not a change (the §v0.32 `checkCallableB`-gains-new-callers precedent); `stringStartsWithFn`/`stringEndsWithFn` and the four comparator entries are byte-identical → pass.
+- `test/vector.test.js` / `test/vext.test.js` / `test/index.test.js` / `test/collectionempty.test.js`: the vector family (`vector`/`vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?`/`vector-index`) is byte-identical → pass; `checkVectorArg`/`checkCallableB` and the `v.items === undefined` guard pattern each gain new callers, not a change.
+- `test/foreach.test.js`: the inline `'for-each'` lambda (table line 1554) stays byte-identical — `vector-for-each` is a new named const that copies its loop body and `return false`, not a refactor of the lambda → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string-contains?`, `vector-map`, `vector-for-each` in sorted position (the §v0.12–§v0.32 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector`/`Sym` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` import precedent) — no barrel change.

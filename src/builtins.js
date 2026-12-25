@@ -1355,6 +1355,48 @@ const vectorIndexFn = (args) => {
   return false; // none → #f
 };
 
+// v0.33 — substring predicate (the §v0.27 string-starts-with?/string-ends-with?
+// contains sibling; the named form of the (not (eq? -1 (string-indexof s sub)))
+// idiom). A NEW call of the §v0.13 strCompare factory (line 177 — the helper
+// behind stringStartsWithFn/stringEndsWithFn): the factory supplies BOTH error
+// messages verbatim with the name replaced — arity and two-string (reports a when
+// a is not a string, else b) — zero new wording:
+const stringContainsQFn = strCompare('string-contains?', (a, b) => a.includes(b));
+
+// v0.33 — vector-map (the vector sibling of §v0.1 map). The vector family's
+// inline-arity shape — vectorIndexFn's wording (line 1346) with the name replaced:
+// `vector-map expects 2 arguments, got <n>` — then checkCallableB('vector-map', f)
+// (f BEFORE v — the v0.32 vector-index precedent, line 532), then
+// checkVectorArg('vector-map', v) (the §v0.10 helper at line 197), then the v0.32
+// v.items === undefined guard, then vectorCopyFn's new-Vector construction (line
+// 885) with the items mapped through the §v0.2.7 apply path mapFn uses (line 1454):
+const vectorMapFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-map expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-map', f); // f BEFORE v — the v0.32 vector-index precedent (line 532); `vector-map expects a function, got <format(f)>`
+  checkVectorArg('vector-map', v); // `vector-map expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent (the ast.js constructor takes no default and stays byte-identical to v0.32)
+  return new Vector(items.map((x) => apply(f, [x]))); // vectorCopyFn's new-Vector construction (line 885) + mapFn's apply path (line 1454); f's errors propagate
+};
+
+// v0.33 — vector-for-each (the vector sibling of the table's inline for-each
+// lambda at line 1554). The same check stack as vectorMapFn — inline arity
+// `vector-for-each expects 2 arguments, got <n>` + checkCallableB('vector-for-each',
+// f) (f first — the v0.32 vector-index precedent) + checkVectorArg('vector-for-each',
+// v) + the v0.32 v.items === undefined guard — then the inline for-each lambda's
+// loop (apply each, discard returns) and its `return false` (table line 1564):
+const vectorForEachFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-for-each expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-for-each', f); // f BEFORE v — the v0.32 vector-index precedent (line 532); `vector-for-each expects a function, got <format(f)>`
+  checkVectorArg('vector-for-each', v); // `vector-for-each expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent (the ast.js constructor takes no default and stays byte-identical to v0.32)
+  for (const x of items) {
+    apply(f, [x]); // f's return values are discarded; errors propagate (the inline for-each lambda's body, table line 1562)
+  }
+  return false; // the inline for-each lambda's return (table line 1564) — renders #f
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1678,6 +1720,9 @@ export const BUILTIN_TABLE = {
   'memq': memqFn,
   'list-index': listIndexFn,
   'vector-index': vectorIndexFn,
+  'string-contains?': stringContainsQFn,
+  'vector-map': vectorMapFn,
+  'vector-for-each': vectorForEachFn,
 };
 
 export function installGlobals(opts = {}) {

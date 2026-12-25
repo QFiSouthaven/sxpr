@@ -1,0 +1,21 @@
+; v33.sxpr — v0.33 feature tour (SPEC.md §v0.33)
+; Run: node bin/sxpr.js examples/v33.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #t
+; #f
+; #(1 2)
+; #()
+; #f
+; #f
+
+(display (string-contains? "banana" "nan"))
+(display (string-contains? "banana" "xyz"))
+(display (string-contains? "" ""))
+(display (string-contains? "HELLO" "hello"))
+(display (vector-map abs (vector -1 -2)))
+(display (vector-map abs (vector)))
+(display (vector-for-each number? (vector 1 2)))
+(display (vector-for-each number? (vector)))
+(define v33 (vector 1 2))
