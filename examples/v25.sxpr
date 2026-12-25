@@ -1,0 +1,21 @@
+; v25.sxpr — v0.25 feature tour (SPEC.md §v0.25)
+; Run: node bin/sxpr.js examples/v25.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #f
+; (a b)
+; ()
+; ab   
+; ab-*-*-
+; x000
+
+(display (pair? (quote (1 2))))
+(display (pair? (quote ())))
+(display (pair? 5))
+(display (butlast (quote (a b c))))
+(display (butlast (quote ())))
+(display (string-pad "ab" 5))
+(display (string-pad "ab" 7 "-*"))
+(define s (string-pad "x" 4 "0"))
+(display s)

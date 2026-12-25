@@ -1033,6 +1033,44 @@ const octalNumberFn = (args) => {
   return parseInt(s, 8); // "10" → 8; "0" → 0; "7" → 7; "377" → 255
 };
 
+// v0.25 — non-empty-list predicate (the §v0.14 predicateQ family's newest member —
+// pair? is the last missing predicate; the dialect has no improper lists, so pair? =
+// non-empty list. listQFn's entry stays byte-identical; pairQFn is a new entry).
+const pairQFn = predicateQ('pair?', (v) => Array.isArray(v) && v.length > 0); // #t iff v is a non-empty list
+
+// v0.25 — the list without its last element (the §v0.12 last sibling). Arity via the
+// §v0.13 strArity helper — last's inline arity wording matches it byte-for-byte; the
+// list check via the §v0.2 checkListArg helper — last's `last expects a list, got …`
+// wording with the name replaced (a Vector arg reports `got #(1 2)` via format). NO
+// empty-list error — the deliberate last-divergence: last throws `last: empty list`
+// because it has no value to return; butlast's empty result is well-defined.
+const butlastFn = (args) => {
+  strArity('butlast', args, 1); // `butlast expects 1 argument, got <n>` — the v0.13 helper; last's inline wording matches it exactly
+  const [lst] = args;
+  checkListArg('butlast', '', lst); // `butlast expects a list, got ${format(lst)}` — the v0.2 helper, last's wording with the name replaced
+  return lst.slice(0, -1); // (a b c) → (a b); (a) → (); () → () — NEW array; input never mutated
+};
+
+// v0.25 — pad a string out to width n (the §v0.23 str-repeat string sibling). Arity is
+// a custom range — the §v0.13 range precedent (`range expects 1 to 3 arguments,
+// got <n>`) — `string-pad expects 2 to 3 arguments, got <n>`; strArity cannot express
+// a range. s checked FIRST via the §v0.13 checkString helper; n via the §v0.22
+// replicate inline non-negative-integer check (the §v0.23 strRepeatFn wording, name
+// replaced); pad — only when a third arg is given — via checkString. Default pad: a
+// single space.
+const stringPadFn = (args) => {
+  if (args.length < 2 || args.length > 3) throw new SxprError('builtin', `string-pad expects 2 to 3 arguments, got ${args.length}`); // custom range arity — the v0.13 range pattern, name and range replaced
+  const [s, n, pad] = args;
+  checkString('string-pad', s); // s BEFORE n — the v0.13 helper, str-upcase's wording with the name replaced
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `string-pad expects a non-negative integer, got ${format(n)}`); // one inline check — the v0.22 replicate wording, name replaced
+  if (args.length === 3) checkString('string-pad', pad); // pad AFTER s and n — checked only when supplied
+  if (s.length >= n) return s; // never truncates — ("ab", 2) → "ab"; ("abcdef", 4) → "abcdef"
+  const need = n - s.length;
+  const p = args.length === 3 ? pad : ' '; // default pad: a single space
+  if (p === '') return s; // empty pad with need > 0 → s unchanged (documented no-op — no new error wording)
+  return s + p.repeat(Math.ceil(need / p.length)).slice(0, need); // default reduces to s + " ".repeat(need); ("ab", 7, "-*") → need 5 → "-*-*-*".slice(0, 5) → "ab-*-*-"
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1332,6 +1370,9 @@ export const BUILTIN_TABLE = {
   'binary->number': binaryNumberFn,
   'number->octal': numberOctalFn,
   'octal->number': octalNumberFn,
+  'pair?': pairQFn,
+  'butlast': butlastFn,
+  'string-pad': stringPadFn,
 };
 
 export function installGlobals(opts = {}) {

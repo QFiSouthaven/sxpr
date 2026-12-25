@@ -5586,3 +5586,220 @@ Derivation notes: line 1 `(number->binary 5)` → `101`; line 2 `(binary->number
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `number->binary`, `binary->number`, `number->octal`, `octal->number` in sorted position (the §v0.12–§v0.23 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`) — no barrel change (the §v0.20–§v0.23 precedent).
+
+## v0.25 — pair?, butlast, string-pad
+
+**Scope.** v0.25 adds exactly three features — **`pair?`** (a new `BUILTIN_TABLE` entry, 153 → 156: the predicate family's last missing member — `#t` iff its argument is a **non-empty list**; the dialect has no improper lists, so `pair?` = non-empty list, with the `pair?`/`list?`/`null?` truth table pinned in §v0.25.1), **`butlast`** (a new entry: the list without its last element — the natural sibling of §v0.12 `last`, with one documented divergence: no empty-list error), and **`string-pad`** (a new entry: pad a string out to width `n` with an optional pad string — the §v0.23 `str-repeat` string sibling, never truncating) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.24 remain in force verbatim; this section extends §3.10 (builtin table: 153 → 156 entries); it adds no new value class, no new `format` case, no new error phase (every v0.25 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.24.
+
+**Files touched by v0.25** (every other path in the tree stays byte-identical to v0.24):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (153 → 156: `'pair?'`, `'butlast'`, `'string-pad'`); the 153 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.24 named-const precedent — `pairQFn` (the §v0.14 `predicateQ` factory called with `test = (v) => Array.isArray(v) && v.length > 0`), `butlastFn` (the §v0.13 `strArity` helper — `last`'s inline arity wording matches it byte-for-byte — plus the §v0.2 `checkListArg` helper, `last`'s wording with the name replaced), `stringPadFn` (custom range-style arity — the §v0.13 `range` precedent — then the §v0.13 `checkString` helper for `s`, the §v0.22 `replicate` inline non-negative-integer check for `n`, and `checkString` again for a supplied `pad`); **no import changes** — `SxprError` and `format` are already imported from `./errors.js`/`./ast.js` |
+| `test/pair.test.js` | create — the §v0.25.1 battery: `pair?` value rows (`(quote (1 2))` → `#t`, `(quote ())` → `#f`, `5` → `#f`, `(quote a)` → `#f`, `(vector 1 2)` → `#f`, `#t` → `#f`, `#f` → `#f`, a `Closure`/`Macro`/`HashMap` value → `#f`) and the arity rows (`0` and `2` args — the `predicateQ` wording), via direct + `runSource` (the §v0.23 `test/hex.test.js` shape) |
+| `test/butlast.test.js` | create — the §v0.25.2 battery: `butlast` value rows (`(quote (a b c))` → `(a b)`, `(quote (a))` → `()`, `(quote ())` → `()`, `(quote (1 2 3 4))` → `(1 2 3)`) and error rows (`5` → `butlast expects a list, got 5`; `(vector 1 2)` → `...got #(1 2)`; a `Sym` → `...got a`; arity rows `0`/`2` args), via direct + `runSource` |
+| `test/pad.test.js` | create — the §v0.25.3 battery: `string-pad` value rows (`("ab", 5)` → `"ab␣␣␣"` trailing spaces, `("ab", 2)` → `"ab"`, `("abcdef", 4)` → `"abcdef"`, `("ab", 7, "-*")` → `"ab-*-*-"`, `("x", 4, "0")` → `"x000"`, `("", 3)` → `"␣␣␣"`, `("", 0)` → `""`, `("ab", 3, "")` → `"ab"` empty-pad no-op) and error rows (`(5, 3)` → `string-pad expects a string, got 5`; `("ab", -1)` → `...got -1`; `("ab", 1.5)` → `...got 1.5`; `("ab", 3, 5)` → `...got 5` — pad checked after `s` and `n`; arity rows `1` arg → `...got 1`, `4` args → `...got 4`), via direct + `runSource` |
+| `examples/v25.sxpr` | create — the §v0.25.5 program; header comment pins the 8-line expected stdout (the `ab   ` line keeps its three trailing spaces byte-exact) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.24 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.24 precedent) |
+
+**Name-collision check (re-verified against the current 153-key table).** All three names — `pair?`, `butlast`, `string-pad` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 153 keys: the predicate family is exactly `list?`/`vector?`/`hash?`/`string?`/`number?`/`symbol?`/`boolean?`/`procedure?`/`closure?`/`macro?`/`fiber?`/`watcher?` (twelve keys — the eleven §v0.14 `predicateQ`-derived entries plus `vector?`'s v0.11 inline entry) with **no `pair?`**; the list family carries `last`/`take`/`drop`/`list-ref`/`list-copy` (plus `car`/`cdr`/`cons`/`append`/`reverse`/`length`/`member`/`member?`/`remove`/`dedupe`/`flatten`) with **no `butlast`**; the string family is `str`/`strlen`/`str-append`/`str-ref`/`str-substr`/`str-upcase`/`str-downcase`/`str-repeat`/`string=?`/`string<?`/`string>?`/`string<=?`/`string>=?`/`string-reverse`/`string-trim`/`string-split`/`string-join`/`string-indexof`/`string-replace`/`string->symbol`/`string->number`/`string?`/`string-upcase`/`string-downcase` with **no pad form** — confirming the orchestrator's check of the 153-key table (the predicate family has no `pair?`; the list family has no `butlast`; the string family has no pad form). The three new keys add no aliasing and change no existing lookup. Table count: 153 → 156.
+
+**ALIAS CONVENTION.** v0.25 ships exactly three keys — `pair?`, `butlast`, `string-pad` — with no `str-pad`/`string-pad` twin pair, following the §v0.23 `str-repeat` and §v0.24 `number->hex` single-key precedent (those shipped without `str-`/`string-` twins; the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.14 — shared predicate factory (pairQFn is a new call of it; the body is quoted
+//   verbatim — predicateQ('pair?', test) composes `builtin: pair? expects 1 argument,
+//   got <n>` with wording byte-identical to listQFn's `list? expects 1 argument, …`):
+function predicateQ(name, test) {
+  return (args) => {
+    if (args.length !== 1) throw new SxprError('builtin', `${name} expects 1 argument, got ${args.length}`);
+    return test(args[0]);
+  };
+}
+
+// v0.13 — string-family arity helper (butlast calls it with n = 1; last's inline arity
+//   wording `last expects 1 argument, got <n>` matches strArity's output exactly):
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.13 — string type check (string-pad calls it twice — for s, and for pad only when
+//   a third arg is given):
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+
+// v0.2 — list type check (butlast calls it with pos = '' — `butlast expects a list,
+//   got <format(v)>`, last's wording with the name replaced; a Vector arg renders
+//   `#(1 2)` via format):
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.13 — the range custom-arity pattern (string-pad's two-or-three arity cannot be
+//   expressed by strArity's exact-count template; the range precedent supplies the
+//   range wording — `range expects 1 to 3 arguments, got <n>` becomes
+//   `string-pad expects 2 to 3 arguments, got <n>`):
+if (args.length < 1 || args.length > 3) throw new SxprError('builtin', `range expects 1 to 3 arguments, got ${args.length}`);
+```
+
+### v0.25.1 `pair?` — the predicate family's last member (src/builtins.js)
+
+`(pair? v)` — exactly one argument (else `builtin: pair? expects 1 argument, got <n>` — the §v0.14 `predicateQ` wording, byte-identical to `list?`'s). Returns `#t` iff `v` is a **non-empty list**: `predicateQ('pair?', (v) => Array.isArray(v) && v.length > 0)`. The dialect has no improper lists — pairs are only ever represented as lists (the §v0.1 value model: `cons` builds arrays, `set-car!`/`set-cdr!` mutate arrays, there is no dotted-pair value) — so `pair?` is exactly *non-empty list*, and this section pins the equivalence `pair? v ≡ (and (list? v) (not (null? v)))`. This completes the predicate family: `list?`/`vector?`/`hash?`/`string?`/`number?`/`symbol?`/`boolean?`/`procedure?`/`closure?`/`macro?`/`fiber?`/`watcher?` all shipped (§v0.11/§v0.14) — `pair?` is the last missing one. A `Vector` is NOT a list (the §v0.14 `listQFn` rule), so `(pair? (vector 1 2))` → `#f`.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'octal->number': octalNumberFn,`; the §v0.20–§v0.24 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.25 — non-empty-list predicate (the §v0.14 predicateQ family's newest member —
+// pair? is the last missing predicate; the dialect has no improper lists, so pair? =
+// non-empty list. listQFn's entry stays byte-identical; pairQFn is a new entry).
+const pairQFn = predicateQ('pair?', (v) => Array.isArray(v) && v.length > 0); // #t iff v is a non-empty list
+```
+
+**Pinned value rows.** `(pair? (quote (1 2)))` → `#t` · `(pair? (quote ()))` → `#f` · `(pair? 5)` → `#f` · `(pair? (quote a))` → `#f` · `(pair? (vector 1 2))` → `#f` · `(pair? #t)` → `#f` · `(pair? #f)` → `#f` · a `Closure`/`Macro`/`HashMap` value → `#f` · `(display (pair? (quote (1 2))))` prints `#t`.
+
+**pair?/list?/null? truth table (the documented equivalence `pair? v ≡ (and (list? v) (not (null? v)))`).**
+
+| value `v` | `(pair? v)` | `(list? v)` | `(null? v)` |
+|---|---|---|---|
+| `(quote (1 2))` | `#t` | `#t` | `#f` |
+| `(quote ())` | `#f` | `#t` | `#t` |
+| `5` | `#f` | `#f` | `#f` |
+| `(quote a)` | `#f` | `#f` | `#f` |
+| `(vector 1 2)` | `#f` | `#f` | `#f` (`vector?` → `#t`) |
+| `#t` | `#f` | `#f` | `#f` |
+
+### v0.25.2 `butlast` — the sibling of `last` (src/builtins.js)
+
+`(butlast lst)` — exactly one argument (else `builtin: butlast expects 1 argument, got <n>` — the §v0.13 `strArity` wording; `last`'s inline arity wording matches it exactly); then `checkListArg('butlast', '', lst)` — else `builtin: butlast expects a list, got <formatted value>` (the §v0.2 helper, `last`'s wording with the name replaced; a `Vector` arg reports `got #(1 2)` via `format`, a `Sym` arg `got a`, a number `got 5`, a boolean `got #t`). Returns `lst.slice(0, -1)` — the list without its last element, always a **new** array (the §v0.21 `remove`/`list-copy` never-alias-the-input precedent; JS `slice` returns a fresh array). **No empty-list error** — the deliberate `last` divergence: `last` throws `builtin: last: empty list` because it has no value to return; `butlast`'s empty result is well-defined (`(butlast (quote ()))` → `()`). Check order pinned: arity → list type.
+
+**Reference implementation:**
+
+```js
+// v0.25 — the list without its last element (the §v0.12 last sibling). Arity via the
+// §v0.13 strArity helper — last's inline arity wording matches it byte-for-byte; the
+// list check via the §v0.2 checkListArg helper — last's `last expects a list, got …`
+// wording with the name replaced (a Vector arg reports `got #(1 2)` via format). NO
+// empty-list error — the deliberate last-divergence: last throws `last: empty list`
+// because it has no value to return; butlast's empty result is well-defined.
+const butlastFn = (args) => {
+  strArity('butlast', args, 1); // `butlast expects 1 argument, got <n>` — the v0.13 helper; last's inline wording matches it exactly
+  const [lst] = args;
+  checkListArg('butlast', '', lst); // `butlast expects a list, got ${format(lst)}` — the v0.2 helper, last's wording with the name replaced
+  return lst.slice(0, -1); // (a b c) → (a b); (a) → (); () → () — NEW array; input never mutated
+};
+```
+
+**Pinned value rows.** `(butlast (quote (a b c)))` → `(a b)` · `(butlast (quote (a)))` → `()` · `(butlast (quote ()))` → `()` (no error — the documented `last` divergence) · `(butlast (quote (1 2 3 4)))` → `(1 2 3)` · `(display (butlast (quote (a b c))))` prints `(a b)` · `(display (butlast (quote ())))` prints `()`.
+
+### v0.25.3 `string-pad` — pad a string out to width n (src/builtins.js)
+
+`(string-pad s n [pad])` — **two or three arguments**: the arity error uses the custom range wording (the §v0.13 `range` precedent `range expects 1 to 3 arguments, got <n>` — `strArity`'s exact-count template cannot express a range): else `builtin: string-pad expects 2 to 3 arguments, got <n>`. `s` is checked **FIRST** via the §v0.13 `checkString` helper (else `builtin: string-pad expects a string, got <formatted value>` — `str-upcase`'s wording with the name replaced), then `n` via the §v0.22 `replicate` inline non-negative-integer check — one check covering non-integers AND negatives, so `1.5` and `-1` share the message shape (else `builtin: string-pad expects a non-negative integer, got <formatted value>`), then `pad` — **only when a third arg is given** — via `checkString` (else `builtin: string-pad expects a string, got <formatted value>`). Check order pinned: arity → `s` → `n` → `pad`.
+
+Default pad is a single space. Returns `s` **unchanged** when `s.length >= n` (never truncates); otherwise `s` plus padding to exactly `n` characters: default pad → `s + " ".repeat(n - s.length)`; custom pad → the pad repeated cyclically and sliced to the needed length (`pad.repeat(Math.ceil(need / pad.length)).slice(0, need)`). An **empty pad with `need > 0` → `s` unchanged** (documented no-op — no new error wording; the guard is required because `''.repeat(Infinity)` throws `RangeError`).
+
+**Reference implementation:**
+
+```js
+// v0.25 — pad a string out to width n (the §v0.23 str-repeat string sibling). Arity is
+// a custom range — the §v0.13 range precedent (`range expects 1 to 3 arguments,
+// got <n>`) — `string-pad expects 2 to 3 arguments, got <n>`; strArity cannot express
+// a range. s checked FIRST via the §v0.13 checkString helper; n via the §v0.22
+// replicate inline non-negative-integer check (the §v0.23 strRepeatFn wording, name
+// replaced); pad — only when a third arg is given — via checkString. Default pad: a
+// single space.
+const stringPadFn = (args) => {
+  if (args.length < 2 || args.length > 3) throw new SxprError('builtin', `string-pad expects 2 to 3 arguments, got ${args.length}`); // custom range arity — the v0.13 range pattern, name and range replaced
+  const [s, n, pad] = args;
+  checkString('string-pad', s); // s BEFORE n — the v0.13 helper, str-upcase's wording with the name replaced
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `string-pad expects a non-negative integer, got ${format(n)}`); // one inline check — the v0.22 replicate wording, name replaced
+  if (args.length === 3) checkString('string-pad', pad); // pad AFTER s and n — checked only when supplied
+  if (s.length >= n) return s; // never truncates — ("ab", 2) → "ab"; ("abcdef", 4) → "abcdef"
+  const need = n - s.length;
+  const p = args.length === 3 ? pad : ' '; // default pad: a single space
+  if (p === '') return s; // empty pad with need > 0 → s unchanged (documented no-op — no new error wording)
+  return s + p.repeat(Math.ceil(need / p.length)).slice(0, need); // default reduces to s + " ".repeat(need); ("ab", 7, "-*") → need 5 → "-*-*-*".slice(0, 5) → "ab-*-*-"
+};
+```
+
+**Pinned value rows.** `(string-pad "ab" 5)` → `"ab   "` (three trailing spaces — `display` renders them raw) · `(string-pad "ab" 2)` → `"ab"` · `(string-pad "abcdef" 4)` → `"abcdef"` · `(string-pad "ab" 7 "-*")` → `"ab-*-*-"` (need 5 from pad `"-*"`: `"-*-*-*"` sliced to 5) · `(string-pad "x" 4 "0")` → `"x000"` · `(string-pad "" 3)` → `"   "` · `(string-pad "" 0)` → `""` · `(string-pad "ab" 3 "")` → `"ab"` (empty-pad no-op) · `(display (string-pad "ab" 7 "-*"))` prints `ab-*-*-`.
+
+Table entries (appended after `'octal->number': octalNumberFn,`): `'pair?': pairQFn,` · `'butlast': butlastFn,` · `'string-pad': stringPadFn,`
+
+### v0.25.4 Exact-errors table (every v0.25 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('pair?')([])` | `builtin: pair? expects 1 argument, got 0` |
+| builtin | `env.get('pair?')([1, 2])` | `builtin: pair? expects 1 argument, got 2` |
+| builtin | `env.get('butlast')([])` | `builtin: butlast expects 1 argument, got 0` |
+| builtin | `env.get('butlast')([1, 2])` | `builtin: butlast expects 1 argument, got 2` |
+| builtin | `env.get('butlast')([5])` | `builtin: butlast expects a list, got 5` |
+| builtin | `env.get('butlast')([new Vector([1, 2])])` | `builtin: butlast expects a list, got #(1 2)` (a `Vector` arg renders via `format`) |
+| builtin | `env.get('butlast')([new Sym('a')])` | `builtin: butlast expects a list, got a` |
+| builtin | `env.get('butlast')([true])` | `builtin: butlast expects a list, got #t` |
+| builtin | `env.get('string-pad')([])` | `builtin: string-pad expects 2 to 3 arguments, got 0` |
+| builtin | `env.get('string-pad')(['ab'])` | `builtin: string-pad expects 2 to 3 arguments, got 1` |
+| builtin | `env.get('string-pad')(['ab', 5, '-', 'x'])` | `builtin: string-pad expects 2 to 3 arguments, got 4` |
+| builtin | `env.get('string-pad')([5, 3])` | `builtin: string-pad expects a string, got 5` (`s` checked FIRST — before `n`) |
+| builtin | `env.get('string-pad')([new Sym('a'), 3])` | `builtin: string-pad expects a string, got a` |
+| builtin | `env.get('string-pad')([true, 3])` | `builtin: string-pad expects a string, got #t` |
+| builtin | `env.get('string-pad')(['ab', -1])` | `builtin: string-pad expects a non-negative integer, got -1` |
+| builtin | `env.get('string-pad')(['ab', 1.5])` | `builtin: string-pad expects a non-negative integer, got 1.5` |
+| builtin | `env.get('string-pad')(['ab', NaN])` | `builtin: string-pad expects a non-negative integer, got NaN` |
+| builtin | `env.get('string-pad')(['ab', Infinity])` | `builtin: string-pad expects a non-negative integer, got Infinity` |
+| builtin | `env.get('string-pad')(['ab', 3, 5])` | `builtin: string-pad expects a string, got 5` (`pad` checked after `s` and `n`) |
+| builtin | `env.get('string-pad')(['ab', 3, new Sym('x')])` | `builtin: string-pad expects a string, got x` |
+
+(All v0.25 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(pair? 1 2)` or `(string-pad "ab")` reach the table entries and produce the same messages as the direct calls above. `pair?` validates only arity — a predicate accepts any value; `butlast` folds its single argument's type into `checkListArg`; `string-pad` checks `s` → `n` → `pad` in that order, so `("ab", 3, 5)` reports the `pad` value only after `s` and `n` pass.)
+
+### v0.25.5 `examples/v25.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty — the sixth line is `ab` followed by THREE trailing spaces, the raw rendering of `(string-pad "ab" 5)`, preserved byte-exact in the header comment). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v25.sxpr — v0.25 feature tour (SPEC.md §v0.25)
+; Run: node bin/sxpr.js examples/v25.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #f
+; (a b)
+; ()
+; ab   
+; ab-*-*-
+; x000
+
+(display (pair? (quote (1 2))))
+(display (pair? (quote ())))
+(display (pair? 5))
+(display (butlast (quote (a b c))))
+(display (butlast (quote ())))
+(display (string-pad "ab" 5))
+(display (string-pad "ab" 7 "-*"))
+(define s (string-pad "x" 4 "0"))
+(display s)
+```
+
+Derivation notes: line 1 `(pair? (quote (1 2)))` → `#t`; line 2 `(pair? (quote ()))` → `#f`; line 3 `(pair? 5)` → `#f`; line 4 `(butlast (quote (a b c)))` → `(a b)`; line 5 `(butlast (quote ()))` → `()`; line 6 `(string-pad "ab" 5)` → `ab   ` (`ab` + three spaces — `display` writes `format(v) + '\n'` and `format` of a string is the raw string); line 7 `(string-pad "ab" 7 "-*")` → `ab-*-*` + `-` (7 characters: `a`,`b`,`-`,`*`,`-`,`*`,`-` — need 5 from pad `"-*"`: `"-*-*-*"` sliced to 5); line 8 `(define s (string-pad "x" 4 "0"))` prints nothing (the §5 echo rule silences `define`); line 9 `(display s)` → `x000`.
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.25 brief pins exactly this 8-line stdout for the fixed 9-form program (8 `display` forms + 1 silent `define`) — the brief and the codebase agree this round, so no correction is needed; the v0.24 round's correction (the brief's "9 lines" vs the program's 8 displays, documented in §v0.24.6) does not recur. The v0.25 brief's two other codebase-grounded divergences are documented where they live: `last` throws `last: empty list` while `butlast` returns `()` (§v0.25.2), and `pair?` = non-empty list because the dialect has no improper lists (§v0.25.1).
+
+### v0.25.6 v0.1–v0.24 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.24 precedent); `predicateQ`, `strArity`, `checkString` and `checkListArg` are reused with their exact templates, not refactored.
+- `test/pair.test.js` / `test/butlast.test.js` / `test/pad.test.js`: created in v0.25 — the §v0.25.1–§v0.25.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.23/§v0.24 test shape).
+- `test/predicates.test.js`: the v0.14 predicate-family tests pass — `pairQFn` is a new `predicateQ` call; the eleven existing `predicateQ`-derived entries and `vector?`'s v0.11 entry are byte-identical.
+- `test/listext.test.js` / `test/listmut.test.js` / `test/stdlib.test.js`: `last`/`take`/`drop`/`list-ref`/`list-copy`/`car`/`cdr`/`cons` byte-identical → pass; `butlast` is a distinct new key.
+- `test/hex.test.js` / `test/binary.test.js` / `test/octal.test.js` / `test/conversions.test.js` / `test/strings.test.js` / `test/stringext.test.js` / `test/casing.test.js` / `test/repeat.test.js` / `test/parseint.test.js`: every existing string/conversion entry byte-identical → pass; `string-pad` is a distinct new key (no `str-pad`/`string-pad` twin pair — the §v0.23/§v0.24 single-key precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `pair?`, `butlast`, `string-pad` in sorted position (the §v0.12–§v0.24 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`, `Closure`); `Vector`, `Macro` and `HashMap` are imported from `../src/ast.js` directly (the §v0.14 `test/predicates.test.js` import precedent) — no barrel change.
