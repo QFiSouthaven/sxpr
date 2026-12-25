@@ -1813,6 +1813,70 @@ const stringTitlecaseFn = (args) => {
   return args[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
+// v0.44 — caar (Racket's caar — (car (car x))). carFn's exact stack (lines 54–65) with
+// the name swapped + the inner car's check on the element v[0] (same wording, different
+// subject, both naming caar — the §v0.19.1 alias pattern):
+function caarFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'caar: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `caar expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `caar expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'caar: empty list');
+  if (!Array.isArray(v[0])) throw new SxprError('eval', `caar expects a list, got ${format(v[0])}`);
+  return v[0][0];
+}
+
+// v0.44 — cdar (Racket's cdar — (cdr (car x))). Same check stack as caarFn, naming
+// cdar in every message (the §v0.19.1 alias pattern) + return v[0].slice(1):
+function cdarFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cdar: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cdar expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cdar expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'cdar: empty list');
+  if (!Array.isArray(v[0])) throw new SxprError('eval', `cdar expects a list, got ${format(v[0])}`);
+  return v[0].slice(1);
+}
+
+// v0.44 — cadddr (Racket's cadddr — (car (cdr (cdr (cdr x))))). carFn's exact stack with
+// the name swapped + the composed check (v.length < 4 — the v0.42 cddr lesson applied:
+// exact merged condition, single return expression, correct for ALL lengths):
+function cadddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cadddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cadddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cadddr expects a list, got ${format(v)}`);
+  if (v.length < 4) throw new SxprError('eval', 'cadddr: empty list');
+  return v[3];
+}
+
+// v0.44 — cdddr (Racket's cdddr — (cdr (cdr (cdr x)))). cdrFn's exact stack with the
+// name swapped + the composed check (v.length < 4) + return v.slice(3):
+function cdddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cdddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cdddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cdddr expects a list, got ${format(v)}`);
+  if (v.length < 4) throw new SxprError('eval', 'cdddr: empty list');
+  return v.slice(3);
+}
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2167,6 +2231,10 @@ export const BUILTIN_TABLE = {
   'add1': add1Fn,
   'sub1': sub1Fn,
   'string-titlecase': stringTitlecaseFn,
+  'caar': caarFn,
+  'cdar': cdarFn,
+  'cadddr': cadddrFn,
+  'cdddr': cdddrFn,
 };
 
 export function installGlobals(opts = {}) {

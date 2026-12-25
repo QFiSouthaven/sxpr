@@ -1,0 +1,21 @@
+; v44.sxpr — v0.44 feature tour (SPEC.md §v0.44)
+; Run: node bin/sxpr.js examples/v44.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; a
+; (b)
+; d
+; (d)
+; a
+; ()
+; 4
+; (4 5)
+
+(display (caar (quote ((a b) c))))
+(display (cdar (quote ((a b) c))))
+(display (cadddr (quote (a b c d))))
+(display (cdddr (quote (a b c d))))
+(display (caar (quote ((a) (b)))))
+(display (cdar (quote ((a) (b)))))
+(display (cadddr (quote (1 2 3 4 5))))
+(display (cdddr (quote (1 2 3 4 5))))
+(define v44 (caar (quote ((x y)))))

@@ -9827,3 +9827,291 @@ Abc
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `add1`, `sub1`, `string-titlecase` in sorted position (the §v0.12–§v0.42 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.
+
+## v0.44 — caar, cdar, cadddr, cdddr
+
+**Scope.** v0.44 adds exactly four features — **`caar`** (Racket's `caar` — `(car (car x))`; `carFn`'s exact stack (lines 54–65 — the v0.1 function-declaration style, error type `'eval'`) with the name swapped into every message per the §v0.19.1 alias pattern, plus the inner `car`'s check on the element: `args.length === 0` → `caar: empty list` (the v0.1 zero-args quirk — car's own quirk, NOT an arity message), `args.length !== 1` → `caar expects 1 argument, got <n>`, `!Array.isArray(v)` → `caar expects a list, got <format(v)>` (the outer check — `format` renders strings RAW, the v0.40 wording lesson), `v.length === 0` → `caar: empty list`, `!Array.isArray(v[0])` → `caar expects a list, got <format(v[0])>` (the inner `car`'s check on the element — same wording, different subject, both naming `caar`) + `return v[0][0]`), **`cdar`** (Racket's `cdar` — `(cdr (car x))`; the same check stack naming `cdar` + `return v[0].slice(1)`), **`cadddr`** (Racket's `cadddr` — `(car (cdr (cdr (cdr x))))`; `carFn`'s stack with the name swapped + the composed check `v.length < 4` → `cadddr: empty list` — the v0.42 cddr lesson applied: exact merged condition, single return expression, correct for ALL lengths — + `return v[3]`), and **`cdddr`** (Racket's `cdddr` — `(cdr (cdr (cdr x))`; `cdrFn`'s stack with the name swapped + `v.length < 4` → `cdddr: empty list` + `return v.slice(3)`; the brief's pin row `(cdddr (quote (1 2 3 4 5)))` → `(5)` contradicts its own prose `v.slice(3)` — the executed truth is `(4 5)`, pinned here per the v0.41 lesson; §v0.44.4) — four new `BUILTIN_TABLE` entries and nothing else. All four complete Racket's documented `c...r` accessor set alongside the shipped `car`/`cdr`/`cadr`/`cddr`/`caddr` — the family becomes {car, cdr, cadr, cddr, caddr, cadddr, cdddr, cdar, caar}. Table count: 208 → 212 (`'caar': caarFn,` · `'cdar': cdarFn,` · `'cadddr': cadddrFn,` · `'cdddr': cdddrFn,` — quoted keys, appended after `'string-titlecase': stringTitlecaseFn,` at line 2169 — the v0.34–v0.43 quoted-key table style). §1–§7 and §v0.2–§v0.43 remain in force verbatim; this section extends §3.10 (builtin table: 208 → 212 entries); it adds no new value class, no new `format` case, no new error phase (every v0.44 builtin error uses the existing `'eval'` phase — the v0.1 `car`/`cdr` phase, the v0.41 accessor family's convention, unlike the v0.12+ `'builtin'`-phase majority), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.43.
+
+**Files touched by v0.44** (every other path in the tree stays byte-identical to v0.43):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four new consts `caarFn` / `cdarFn` / `cadddrFn` / `cdddrFn` appended after `stringTitlecaseFn` (line 1814) per the §v0.19–§v0.43 named-const precedent, written in the v0.1 function-declaration style of their sources (`function caarFn(args) {`, not an arrow const — the brief pins the v0.41 style; `cadrFn` (lines 1719–1730) and `caddrFn` (lines 1753–1764) are the v0.41 pattern — every message names the new const with the composed length check merged into one condition — and `cddrFn` (lines 1737–1748) is the v0.42-corrected shape — exact composed condition + single return expression, the v0.41 lesson: never a conditional-return hack); four entries appended to `BUILTIN_TABLE` (208 → 212: `'caar': caarFn,` · `'cdar': cdarFn,` · `'cadddr': cadddrFn,` · `'cdddr': cdddrFn,` after `'string-titlecase': stringTitlecaseFn,` at line 2169); the 208 existing entries and every existing module helper byte-identical (the §v0.13–§v0.43 precedent) — `carFn` (lines 54–65) and `cdrFn` (lines 67–78) are copied with the name swapped, NOT refactored and NOT shared references (the §v0.19.1 alias pattern); **no import changes** — `SxprError` (line 1) and `format` (line 2) are already imported |
+| `test/deepaccessors.test.js` | create — the §v0.44.1–§v0.44.5 batteries in one file (per the brief's fixed work-item list): `caar` value rows (`(quote ((a b) c))` → `a`; `(quote ((a) (b)))` → `a`) + `caar` error rows (`(caar)` → `eval: caar: empty list` — the zero-args quirk; `(caar 1 2)` → `caar expects 1 argument, got 2`; `(caar 5)` → `caar expects a list, got 5`; `(caar (quote ()))` → `caar: empty list`; `(caar (quote (5 6)))` → `caar expects a list, got 5` — the inner element check; `(caar "ab")` → `caar expects a list, got ab` — the v0.41 string-row precedent) AND `cdar` value rows (`(quote ((a b) c))` → `(b)`; `(quote ((a) (b)))` → `()`) + `cdar` error rows (same shape, `cdar`-named) AND `cadddr` value rows (`(quote (a b c d))` → `d`; `(quote (1 2 3 4 5))` → `4`) + `cadddr` error rows (`(cadddr)` → `eval: cadddr: empty list`; `(cadddr 1 2)` → `cadddr expects 1 argument, got 2`; `(cadddr 5)` → `cadddr expects a list, got 5`; `(cadddr (quote (a b c)))` → `cadddr: empty list` — the composed check; plus the `(cadddr (quote ()))`/`(quote (a))`/`(quote (a b))` and string rows of the §v0.44.5 table) AND `cdddr` value rows (`(quote (a b c d))` → `(d)`; `(quote (1 2 3 4 5))` → `(4 5)` — the corrected row, §v0.44.4) + `cdddr` error rows (same shape) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'eval'` and the exact message |
+| `examples/v44.sxpr` | create — the §v0.44.6 program (FIXED by the brief); header comment pins the 8-line expected stdout (line 8 pinned `(4 5)` — the executed truth; the brief's `(5)` is a v0.41-class pin-row error, §v0.44.4) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.43 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no barrel or bin change (the §v0.13–§v0.43 precedent) |
+
+**Name-collision check (re-verified against the current 208-key table).** All four names — `caar`, `cdar`, `cadddr`, `cdddr` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26–§v0.43 method — the FULL `BUILTIN_TABLE` extraction, the §v0.40 near-miss lesson): a live `import('./src/builtins.js')` this session counts exactly **208** keys and finds zero occurrences of the keys `caar`, `cdar`, `cadddr` or `cdddr`; a `caar|cdar|cadddr|cdddr` text search over the whole module (and over `SPEC.md`) also returns **no matches**, so the const names `caarFn`/`cdarFn`/`cadddrFn`/`cdddrFn` are free too. The accessor family carries `car`/`cdr` (the named consts at lines 54–78) and `cadr`/`cddr`/`caddr` (the v0.41 consts at lines 1719–1764, `cddr` fixed in v0.42) — but no `caar`, no `cdar`, no `cadddr`, no `cdddr`. This confirms the orchestrator's check of the current 208-key table. The four new keys add no aliasing conflict and change no existing lookup. Table count: 208 → 212 (verified by execution this session — `Object.keys(BUILTIN_TABLE).length` is 212 with the four candidate consts added).
+
+**ACCESSOR-FAMILY CONVENTION.** v0.44 ships exactly four keys — `caar`, `cdar`, `cadddr`, `cdddr` — following the §v0.37–§v0.43 multi-key precedent (v0.43 shipped three; v0.42 shipped two; v0.41 shipped three). Each is a separate const whose stack is its source (`carFn` or `cdrFn`) with the name swapped into every message, NOT a shared reference (the §v0.19.1 `stringDowncaseFn` alias pattern — the pattern v0.41 reused for `cadr`/`caddr` and v0.43 reused for `sub1`), and `carFn`/`cdrFn` themselves stay byte-identical. The family completes Racket's documented `c...r` naming over the dialect's list model: `car`/`cdr` (v0.1) + `cadr`/`cddr`/`caddr` (v0.41, `cddr` fixed v0.42) + `cadddr`/`cdddr`/`cdar`/`caar` (v0.44) — the set {car, cdr, cadr, cddr, caddr, cadddr, cdddr, cdar, caar}. The composed-length rule (the v0.42 cddr lesson applied): `cadddr`'s and `cdddr`'s checks are the single exact condition `v.length < 4` with a single return expression (`v[3]` / `v.slice(3)`) — every length below 4 (empty, 1, 2, 3 elements) shares the ONE message `<name>: empty list`, and there is no conditional-return branch (v0.41's `cddrFn` shipped `return v.length > 2 ? v.slice(1) : [];` — a conditional-return hack v0.42 replaced with `return v.slice(2);`; v0.44's consts are authored in the corrected shape from the start). The inner-element rule (`caar`/`cdar`): the outer check `!Array.isArray(v)` and the inner check `!Array.isArray(v[0])` share the wording `<name> expects a list, got <format(...)>` with different subjects (`v` vs `v[0]`), both naming the new const per the alias pattern — `(caar (quote (5 6)))` reports `caar expects a list, got 5` because the element `5` is not a list.
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (neither is refactored):**
+
+```js
+// v0.1 — carFn (lines 54–65) — the v0.1 function-declaration style, error type 'eval',
+//   the zero-args quirk ((car) throws 'car: empty list', NOT an arity message), then
+//   'car expects 1 argument, got <n>', then 'car expects a list, got <format(v)>',
+//   then 'car: empty list', return v[0]. Stays byte-identical; caarFn and cadddrFn
+//   copy this stack with the name swapped:
+function carFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'car: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `car expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `car expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'car: empty list');
+  return v[0];
+}
+
+// v0.1 — cdrFn (lines 67–78) — same shape, return v.slice(1). Stays byte-identical;
+//   cdarFn and cdddrFn copy this stack with the name swapped:
+function cdrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cdr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cdr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cdr expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'cdr: empty list');
+  return v.slice(1);
+}
+
+// v0.41 — cadrFn (lines 1719–1730) — the v0.41 pattern cadddrFn copies: every message
+//   names the new const (the §v0.19.1 alias pattern) with the composed length check
+//   merged into ONE condition (v.length < 2 → 'cadr: empty list') and a single return
+//   expression:
+function cadrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cadr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cadr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cadr expects a list, got ${format(v)}`);
+  if (v.length < 2) throw new SxprError('eval', 'cadr: empty list');
+  return v[1];
+}
+
+// v0.41/v0.42 — cddrFn (lines 1737–1748) — the v0.42-corrected shape cdddrFn copies:
+//   exact composed condition + single return expression `return v.slice(2);` — the
+//   v0.41 lesson: never a conditional-return hack (v0.41 shipped
+//   `return v.length > 2 ? v.slice(1) : [];`; v0.42 replaced it with `v.slice(2)`):
+function cddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cddr expects a list, got ${format(v)}`);
+  if (v.length < 2) throw new SxprError('eval', 'cddr: empty list');
+  return v.slice(2); // v0.42 fix — was `return v.length > 2 ? v.slice(1) : [];`
+}
+```
+
+### v0.44.1 `caar` — Racket's caar: `(car (car x))` as its own const (src/builtins.js)
+
+The new const, appended after `stringTitlecaseFn` (line 1814) — `carFn`'s exact stack (lines 54–65) with the name swapped, plus the inner `car`'s check on the element `v[0]`:
+
+```js
+// v0.44 — caar (Racket's caar — (car (car x))). carFn's exact stack (lines 54–65) with
+// the name swapped + the inner car's check on the element v[0] (same wording, different
+// subject, both naming caar — the §v0.19.1 alias pattern):
+function caarFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'caar: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `caar expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `caar expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'caar: empty list');
+  if (!Array.isArray(v[0])) throw new SxprError('eval', `caar expects a list, got ${format(v[0])}`);
+  return v[0][0];
+}
+```
+
+Table entry: `'caar': caarFn,` appended after `'string-titlecase': stringTitlecaseFn,` (line 2169).
+
+| call | result | note |
+|---|---|---|
+| `(caar (quote ((a b) c)))` | `a` | `car` of `car` — the element `(a b)`'s `car` |
+| `(caar (quote ((a) (b))))` | `a` | |
+
+Non-error note: `(caar (quote (5 6)))` is an ERROR (`caar expects a list, got 5`) — the inner check on the element `5` (§v0.44.5), not a value row.
+
+### v0.44.2 `cdar` — Racket's cdar: `(cdr (car x))` as its own const (src/builtins.js)
+
+The new const, appended after `caarFn` — the same check stack naming `cdar` + `return v[0].slice(1)`:
+
+```js
+// v0.44 — cdar (Racket's cdar — (cdr (car x))). Same check stack as caarFn, naming
+// cdar in every message (the §v0.19.1 alias pattern) + return v[0].slice(1):
+function cdarFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cdar: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cdar expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cdar expects a list, got ${format(v)}`);
+  if (v.length === 0) throw new SxprError('eval', 'cdar: empty list');
+  if (!Array.isArray(v[0])) throw new SxprError('eval', `cdar expects a list, got ${format(v[0])}`);
+  return v[0].slice(1);
+}
+```
+
+Table entry: `'cdar': cdarFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(cdar (quote ((a b) c)))` | `(b)` | `cdr` of `car` — `['a','b'].slice(1)` → `['b']` → `format` → `(b)` |
+| `(cdar (quote ((a) (b))))` | `()` | `['a'].slice(1)` → `[]` → `format` renders the empty list as `()` (src/ast.js line 74 — the v0.34 pin precedent) |
+
+### v0.44.3 `cadddr` — Racket's cadddr: `(car (cdr (cdr (cdr x))))` as its own const (src/builtins.js)
+
+The new const, appended after `cdarFn` — `carFn`'s exact stack with the name swapped + the composed check (the v0.42 cddr lesson applied: exact merged condition, single return expression, correct for ALL lengths):
+
+```js
+// v0.44 — cadddr (Racket's cadddr — (car (cdr (cdr (cdr x))))). carFn's exact stack with
+// the name swapped + the composed check (v.length < 4 — the v0.42 cddr lesson applied:
+// exact merged condition, single return expression, correct for ALL lengths):
+function cadddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cadddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cadddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cadddr expects a list, got ${format(v)}`);
+  if (v.length < 4) throw new SxprError('eval', 'cadddr: empty list');
+  return v[3];
+}
+```
+
+Table entry: `'cadddr': cadddrFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(cadddr (quote (a b c d)))` | `d` | the fourth element |
+| `(cadddr (quote (1 2 3 4 5)))` | `4` | |
+
+The composed check `v.length < 4` merges every short case (empty, 1, 2, 3 elements) into the ONE message `cadddr: empty list` — the same wording the zero-args quirk uses, documented as merged rather than split (the §v0.41 composed-length rule).
+
+### v0.44.4 `cdddr` — Racket's cdddr: `(cdr (cdr (cdr x)))` as its own const (src/builtins.js)
+
+The new const, appended after `cadddrFn` — `cdrFn`'s exact stack with the name swapped + the composed check + `return v.slice(3)` (the v0.42-corrected shape: exact composed condition + single return expression, never a conditional-return hack):
+
+```js
+// v0.44 — cdddr (Racket's cdddr — (cdr (cdr (cdr x)))). cdrFn's exact stack with the
+// name swapped + the composed check (v.length < 4) + return v.slice(3):
+function cdddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cdddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cdddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cdddr expects a list, got ${format(v)}`);
+  if (v.length < 4) throw new SxprError('eval', 'cdddr: empty list');
+  return v.slice(3);
+}
+```
+
+Table entry: `'cdddr': cdddrFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(cdddr (quote (a b c d)))` | `(d)` | `['a','b','c','d'].slice(3)` → `['d']` → `format` → `(d)` |
+| `(cdddr (quote (1 2 3 4 5)))` | `(4 5)` | **corrected** — `v.slice(3)` → `[4,5]` → `format` → `(4 5)` (Racket's answer; the brief's row said `(5)` — see the correction note below) |
+| `(cdddr (quote (a b c)))` | error `cdddr: empty list` | the composed check (`v.length < 4`) |
+
+**Correction note (the cdddr row — the v0.41 lesson applied at authoring time).** The brief pinned `(cdddr (quote (1 2 3 4 5)))` → `(5)` in both its feature list and the example's 8-line stdout, but its own prose says `return v.slice(3)` — `[1,2,3,4,5].slice(3)` is `[4,5]` → `format` → `(4 5)`, which is also Racket's answer (`(cdddr '(1 2 3 4 5))` → `(4 5)`). The `(5)` row matches `v.slice(4)` — an off-by-one transcribed beside the prose, the same class of error as v0.41's cddr rows (the v0.41 brief's prose said `v.slice(2)` — correct — but its rows said `(b c)` — wrong; the fix shipped in v0.42). This brief's own standing rule — "derive the pin rows FROM the prose, never beside it" — resolves it: the spec pins `(4 5)`, the test's cdddr value row asserts `"(4 5)"`, and `examples/v44.sxpr`'s header pin line 8 reads `(4 5)` (program lines byte-identical to the brief's). Unlike v0.41→v0.42 (where the wrong code shipped and needed a fix version), v0.44 authors the correct code and the correct pin in the same version — no separate fix round is needed.
+
+### v0.44.5 Exact-errors table (every v0.44 error case)
+
+All rows below; every message is `carFn`'s or `cdrFn`'s exact wording with the name swapped (the originals quoted above) — every message names the new const (the §v0.19.1 alias pattern). All are `'eval'` phase — the v0.1 `car`/`cdr` phase (the v0.41 accessor family's convention).
+
+| builtin | call | message |
+|---|---|---|
+| `caar` | `(caar)` | `caar: empty list` — the v0.1 zero-args quirk (car's own quirk: `(car)` throws `car: empty list`, not `car expects 1 argument, got 0`; `caar` copies it, NOT an arity message) |
+| `caar` | `(caar 1 2)` | `caar expects 1 argument, got 2` |
+| `caar` | `(caar 5)` | `caar expects a list, got 5` — the outer check |
+| `caar` | `(caar "ab")` | `caar expects a list, got ab` — strings render RAW via `format` (the v0.40 wording lesson — no JSON quotes, unlike `checkNumbers` rows) |
+| `caar` | `(caar (quote ()))` | `caar: empty list` |
+| `caar` | `(caar (quote (5 6)))` | `caar expects a list, got 5` — the inner `car`'s check on the element `5` (same wording as the outer check, different subject, both naming `caar`) |
+| `cdar` | `(cdar)` | `cdar: empty list` — the zero-args quirk |
+| `cdar` | `(cdar 1 2)` | `cdar expects 1 argument, got 2` |
+| `cdar` | `(cdar 5)` | `cdar expects a list, got 5` — the outer check |
+| `cdar` | `(cdar "ab")` | `cdar expects a list, got ab` |
+| `cdar` | `(cdar (quote ()))` | `cdar: empty list` |
+| `cdar` | `(cdar (quote (5 6)))` | `cdar expects a list, got 5` — the inner check on the element |
+| `cadddr` | `(cadddr)` | `cadddr: empty list` — the zero-args quirk |
+| `cadddr` | `(cadddr 1 2)` | `cadddr expects 1 argument, got 2` |
+| `cadddr` | `(cadddr 5)` | `cadddr expects a list, got 5` |
+| `cadddr` | `(cadddr "ab")` | `cadddr expects a list, got ab` |
+| `cadddr` | `(cadddr (quote ()))` | `cadddr: empty list` |
+| `cadddr` | `(cadddr (quote (a)))` | `cadddr: empty list` — the composed check (`v.length < 4`) |
+| `cadddr` | `(cadddr (quote (a b)))` | `cadddr: empty list` — the composed check |
+| `cadddr` | `(cadddr (quote (a b c)))` | `cadddr: empty list` — the composed check |
+| `cdddr` | `(cdddr)` | `cdddr: empty list` — the zero-args quirk |
+| `cdddr` | `(cdddr 1 2)` | `cdddr expects 1 argument, got 2` |
+| `cdddr` | `(cdddr 5)` | `cdddr expects a list, got 5` |
+| `cdddr` | `(cdddr "ab")` | `cdddr expects a list, got ab` |
+| `cdddr` | `(cdddr (quote ()))` | `cdddr: empty list` |
+| `cdddr` | `(cdddr (quote (a)))` | `cdddr: empty list` — the composed check (`v.length < 4`) |
+| `cdddr` | `(cdddr (quote (a b)))` | `cdddr: empty list` — the composed check |
+| `cdddr` | `(cdddr (quote (a b c)))` | `cdddr: empty list` — the composed check |
+
+All twenty-eight rows verified by execution this session (the four candidate consts were added to a copy of the shipped module and every message reproduced character-for-character; the `(caar (quote (5 6)))` row reproduces the inner-check wording).
+
+### v0.44.6 `examples/v44.sxpr` — feature tour with pinned stdout + brief-vs-shipped notes
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing — `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (caar (quote ((a b) c))))
+(display (cdar (quote ((a b) c))))
+(display (cadddr (quote (a b c d))))
+(display (cdddr (quote (a b c d))))
+(display (caar (quote ((a) (b)))))
+(display (cdar (quote ((a) (b)))))
+(display (cadddr (quote (1 2 3 4 5))))
+(display (cdddr (quote (1 2 3 4 5))))
+(define v44 (caar (quote ((x y)))))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+a
+(b)
+d
+(d)
+a
+()
+4
+(4 5)
+```
+
+**Brief-vs-shipped notes.** Every pinned value was re-derived by execution this session (the v0.41 lesson — verify pins by EXECUTING the shipped semantics, never by transcribing): the four candidate consts were added to a copy of the shipped module and the program was run through `runSource`; the captured stdout is `a\n(b)\nd\n(d)\na\n()\n4\n(4 5)\n`. Seven of the brief's eight pinned lines match exactly; line 8 diverges — the brief pinned `(5)` but the prose (`return v.slice(3)`) and Racket both yield `(4 5)` (the brief's own rule: "derive the pin rows FROM the prose, never beside it"; the same class of error as v0.41's cddr rows, corrected here at authoring time rather than in a follow-up version — §v0.44.4). The `define` row `caarFn([[['x','y']]])` → `x`, printed by nothing. The v0.44 brief was pre-grounded against the shipped code this session: `car`/`cdr` live at lines 54–78 in the v0.1 function-declaration style with error type `'eval'` and the zero-args quirk; `cadr`/`caddr` at lines 1719–1730/1753–1764 are the v0.41 pattern (every message names the new const, composed length check merged into one condition); `cddr` at lines 1737–1748 is the v0.42-corrected shape (exact composed condition + single return expression — never a conditional-return hack). The four new consts copy that exact style with the name swapped (the §v0.19.1 alias pattern). The v0.40 near-miss lesson (the full `BUILTIN_TABLE` extraction is the only authoritative collision source) is applied: the full table was extracted and searched this session (208 keys; `caar`/`cdar`/`cadddr`/`cdddr` absent; 212 with the four candidates added).
+
+### v0.44.7 v0.1–v0.43 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.43 precedent); `carFn` (lines 54–65) and `cdrFn` (lines 67–78) are copied with the name swapped as separate consts, NOT refactored or shared (the §v0.19.1 alias precedent) → their existing rows pass unchanged.
+- `test/deepaccessors.test.js`: created in v0.44 — the §v0.44.1–§v0.44.5 batteries in one file (all four builtins' value + error rows, per the brief's fixed work-item list), direct + `runSource` shape (the §v0.41 `test/pairaccessors.test.js` / §v0.42 `test/predicatevariants.test.js` / §v0.43 `test/successors.test.js` multi-feature-in-one-file precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('caar')([5])`-style (the args array wraps the single argument — `(caar (quote ((a b) c)))` is `env.get('caar')([[['a','b'],'c']])`); the `(caar)` zero-args row is `env.get('caar')([])`; error rows assert `err.phase === 'eval'` and the exact message; the string-arg rows pass JS strings and assert the RAW rendering (`got ab`, no quotes — the v0.40 wording lesson).
+- `test/pairaccessors.test.js` (v0.41 `cadr`/`cddr`/`caddr`), `test/pair.test.js` (v0.25 `pair?`), `test/tail.test.js` (v0.29 `list-tail`), `test/listext.test.js` (v0.16 `list-set!`/`list-copy`), `test/mutate.test.js` (`set-car!`/`set-cdr!`), `test/successors.test.js` and `test/titlecase.test.js` (v0.43): every copied original stays byte-identical → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `caar`, `cdar`, `cadddr`, `cdddr` in sorted position (the §v0.12–§v0.43 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.
