@@ -1786,6 +1786,33 @@ const asspFn = higherOrder('assp', (f, lst) => {
   return false; // no match → #f
 });
 
+// v0.43 — add1 (Racket's add1 — the numeric successor; floorFn's exact stack (line 307)
+// with the name swapped — inline arity + checkNumberB (the v0.12 builtin-phase checker,
+// line 300, whose message uses format(v) directly: strings render RAW, unlike
+// checkNumbers's renderArg) + args[0] + 1):
+const add1Fn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `add1 expects 1 argument, got ${args.length}`);
+  checkNumberB('add1', args[0]);
+  return args[0] + 1;
+};
+
+// v0.43 — sub1 (Racket's sub1 — floorFn's exact stack (line 307) with the name swapped
+// + args[0] - 1):
+const sub1Fn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sub1 expects 1 argument, got ${args.length}`);
+  checkNumberB('sub1', args[0]);
+  return args[0] - 1;
+};
+
+// v0.43 — string-titlecase (Racket's string-titlecase — the casing family's last member;
+// stringUpcaseFn's exact stack (line 807) with the name swapped — strArity + checkString,
+// both messages copied verbatim with the name swapped — + the toLowerCase-first idiom):
+const stringTitlecaseFn = (args) => {
+  strArity('string-titlecase', args, 1); // `string-titlecase expects 1 argument, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-titlecase', args[0]); // `string-titlecase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2137,6 +2164,9 @@ export const BUILTIN_TABLE = {
   'caddr': caddrFn,
   'memp': mempFn,
   'assp': asspFn,
+  'add1': add1Fn,
+  'sub1': sub1Fn,
+  'string-titlecase': stringTitlecaseFn,
 };
 
 export function installGlobals(opts = {}) {

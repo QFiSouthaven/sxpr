@@ -9637,3 +9637,193 @@ a
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `memp`, `assp` in sorted position (the §v0.12–§v0.41 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `Sym`) — no barrel change.
+
+## v0.43 — add1, sub1, string-titlecase
+
+**Scope.** v0.43 adds exactly three features and corrects nothing — **`add1`** (Racket's `add1` — the numeric successor; stack copied from `floorFn` (line 307 — the const arrow style: inline arity `add1 expects 1 argument, got <n>` + `checkNumberB('add1', args[0])` → `add1 expects a number, got <format(v)>` — the v0.12 builtin-phase checker at line 300, whose message uses `format(v)` directly so strings render RAW, unlike `checkNumbers`'s `renderArg`) + `return args[0] + 1`), **`sub1`** (Racket's `sub1` — `floorFn`'s exact stack with the name swapped + `return args[0] - 1`) and **`string-titlecase`** (Racket's `string-titlecase` — the casing family's last member: `string-upcase` at line 807 and `string-downcase` at line 813 plus the `str-*` aliases exist; titlecase is the only Racket casing operation missing. Stack copied from `stringUpcaseFn` (line 807 — `strArity('string-titlecase', args, 1)` + `checkString('string-titlecase', args[0])` — both messages copied verbatim with the name swapped) + `return args[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())` — the toLowerCase-first idiom matches Racket's rule (uppercase word-initial letters, lowercase the rest) except on apostrophe-internal word starts (`"it's"` → JS `"It'S"` vs Racket `"It's"` — documented divergence, §v0.43.3; the example program avoids apostrophe inputs)). All three are Racket-authentic completions: the numeric successors alongside the existing unary numeric family (abs/floor/ceil/round/truncate/sqrt) and the last casing operation alongside upcase/downcase. Three new `BUILTIN_TABLE` entries and nothing else: 205 → 208 (`'add1': add1Fn,` · `'sub1': sub1Fn,` · `'string-titlecase': stringTitlecaseFn,` appended after `'assp': asspFn,` at line 2139 — the v0.34–v0.42 quoted-key table style). §1–§7 and §v0.2–§v0.42 remain in force verbatim; this section extends §3.10 (builtin table: 205 → 208 entries); it adds no new value class, no new `format` case, no new error phase (every v0.43 builtin error uses the existing `'builtin'` phase — `floorFn`'s inline arity throw and `checkNumberB` (line 300) are `'builtin'`-phase, as are `strArity` (line 94) and `checkString` (line 106)), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.42.
+
+**Files touched by v0.43** (every other path in the tree stays byte-identical to v0.42):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three new consts `add1Fn` / `sub1Fn` / `stringTitlecaseFn` appended after `asspFn` (line 1787) per the §v0.19–§v0.42 named-const precedent: `add1Fn` and `sub1Fn` copy `floorFn`'s EXACT stack (line 307 — inline arity + `checkNumberB('add1'/'sub1', args[0])`, the v0.12 builtin-phase checker whose message uses `format(v)` directly so strings render RAW) with the name swapped and `args[0] + 1` / `args[0] - 1` as the arithmetic (the §v0.40 quotient/remainder/modulo sibling pattern — separate consts copying a source stack, NOT shared references); `stringTitlecaseFn` copies `stringUpcaseFn`'s EXACT stack (line 807 — `strArity` + `checkString`, both messages copied verbatim with the name swapped) with `args[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())` as the body (the §v0.19.1 alias pattern — a separate named const, NOT a shared reference); three entries appended to `BUILTIN_TABLE` (205 → 208: `'add1': add1Fn,` · `'sub1': sub1Fn,` · `'string-titlecase': stringTitlecaseFn,` after `'assp': asspFn,` at line 2139 — the v0.34–v0.42 quoted-key table style); the 205 existing entries and every existing module helper byte-identical (the §v0.13–§v0.42 precedent) — `floorFn` (lines 307–311) and `stringUpcaseFn` (lines 807–811) are copied with the name swapped, NOT refactored; **no import changes** — `SxprError` (line 1) and `format` (line 2) are already imported and `checkNumberB` (line 300) / `strArity` (line 94) / `checkString` (line 106) are module-local |
+| `test/successors.test.js` | create — the §v0.43.1–§v0.43.2 add1 + sub1 batteries in one file (per the brief's fixed work-item list): add1 value rows (`5` → `6`; `-3` → `-2`; `0` → `1`) + add1 error rows (`(add1)` → `builtin: add1 expects 1 argument, got 0`; `(add1 1 2)` → `builtin: add1 expects 1 argument, got 2`; `(add1 "a")` → `builtin: add1 expects a number, got a`) AND sub1 value rows (`5` → `4`; `-3` → `-4`; `0` → `-1`) + sub1 error rows (same shape, `sub1`-named) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message with the `builtin: ` prefix that `SxprError`'s constructor prepends (src/errors.js line 6) |
+| `test/titlecase.test.js` | create — the §v0.43.3 battery: value rows (`"hello world"` → `Hello World`; `"ABC"` → `Abc`; `"hELLO"` → `Hello`; `""` → the empty string renders as an empty line — the v0.15/v0.28 display convention) + error rows (`(string-titlecase)` → `builtin: string-titlecase expects 1 argument, got 0`; `(string-titlecase "a" "b")` → `builtin: string-titlecase expects 1 argument, got 2`; `(string-titlecase 5)` → `builtin: string-titlecase expects a string, got 5`) — via direct + `runSource` (the §v0.42 `test/predicatevariants.test.js` multi-feature-in-one-file precedent; direct rows are `env.get('string-titlecase')(['ABC'])`-style) |
+| `examples/v43.sxpr` | create — the §v0.43.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.42 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.42 precedent) |
+
+**Name-collision check (re-verified against the current 205-key table).** All three names — `add1`, `sub1`, `string-titlecase` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26–§v0.42 method — the FULL `BUILTIN_TABLE` extraction, the §v0.40 near-miss lesson): a full depth-1 `BUILTIN_TABLE` extraction this session counts exactly **205** keys and finds zero occurrences of the keys `add1`, `sub1` or `string-titlecase`; the unary numeric family carries `abs` (line 1906), `floor` (line 2008), `ceil` (line 2009), `round` (line 2010), `sqrt` (line 2011) and `truncate` (line 2096) — but no `add1`, no `sub1`; the casing family carries `string-upcase` (line 2069), `string-downcase` (line 2070), `str-upcase` (line 1850) and `str-downcase` (line 1855) — but no `string-titlecase`. The const names `add1Fn`/`sub1Fn`/`stringTitlecaseFn` are free too (none of the three identifiers exists in the module). This confirms the orchestrator's check of the current 205-key table. The three new keys add no aliasing conflict and change no existing lookup. Table count: 205 → 208 (verified by execution this session — `Object.keys(BUILTIN_TABLE).length` is 208 with the three candidate consts added).
+
+**FAMILY CONVENTION.** v0.43 ships exactly three keys — `add1`, `sub1`, `string-titlecase` — following the §v0.37–§v0.42 multi-key precedent (v0.42 shipped two; v0.37, v0.38, v0.40 and v0.41 each shipped three). `add1Fn`/`sub1Fn` are separate consts copying `floorFn`'s stack (line 307) with the name swapped, NOT shared references (the §v0.40 `quotient`/`remainder`/`modulo` sibling pattern — each const copies a source stack with the name swapped); `stringTitlecaseFn` copies `stringUpcaseFn`'s stack (line 807) with the name swapped (the §v0.19.1 alias pattern — a separate named const, NOT a shared reference). The numeric family: `abs` (v0.1) + `floor`/`ceil`/`round`/`sqrt` (v0.12) + `truncate` (v0.27) + `add1`/`sub1` (v0.43 — Racket's numeric successors). The casing family: `str-upcase`/`str-downcase` (v0.1) + `string-upcase`/`string-downcase` (v0.19) + `string-titlecase` (v0.43 — Racket's last casing operation).
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (neither is refactored):**
+
+```js
+// v0.12 — checkNumberB (line 300) + floorFn (line 307) — add1's/sub1's stack source,
+//   stays byte-identical; the message uses format(v) directly, so strings render RAW
+//   (unlike checkNumbers's renderArg, which JSON.stringify-quotes them):
+function checkNumberB(name, v) { // builtin-phase number check (v0.12; the v0.1 checkNumber is eval-phase and stays untouched)
+  if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects a number, got ${format(v)}`);
+}
+
+const floorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `floor expects 1 argument, got ${args.length}`);
+  checkNumberB('floor', args[0]);
+  return Math.floor(args[0]);
+};
+
+// v0.13 — strArity (line 94) + checkString (line 106) + stringUpcaseFn (line 807) —
+//   stringTitlecaseFn's stack source, stays byte-identical:
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+
+const stringUpcaseFn = (args) => {
+  strArity('string-upcase', args, 1); // `string-upcase expects 1 argument, got <n>` — the v0.13 helper, exact match
+  checkString('string-upcase', args[0]); // `string-upcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toUpperCase(); // JS toUpperCase — ASCII case flip; digits/spaces/punctuation untouched
+};
+```
+
+### v0.43.1 `add1` — Racket's add1: the numeric successor (src/builtins.js)
+
+The new const, appended after `asspFn` (line 1787) — `floorFn`'s EXACT stack (line 307) with the name swapped + `args[0] + 1`:
+
+```js
+// v0.43 — add1 (Racket's add1 — the numeric successor; floorFn's exact stack (line 307)
+// with the name swapped — inline arity + checkNumberB (the v0.12 builtin-phase checker,
+// line 300, whose message uses format(v) directly: strings render RAW, unlike
+// checkNumbers's renderArg) + args[0] + 1):
+const add1Fn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `add1 expects 1 argument, got ${args.length}`);
+  checkNumberB('add1', args[0]);
+  return args[0] + 1;
+};
+```
+
+Table entry: `'add1': add1Fn,` appended after `'assp': asspFn,` (line 2139).
+
+| call | result | note |
+|---|---|---|
+| `(add1 5)` | `6` | `5 + 1` — JS addition; `format` renders `6` |
+| `(add1 -3)` | `-2` | `-3 + 1` → `-2` |
+| `(add1 0)` | `1` | |
+
+Non-error row (documented so the coder adds no new wording): `checkNumberB` accepts any JS number, so `(add1 1.5)` → `2.5` — no integer check (the `floorFn` precedent; `checkIntegerB` is NOT used).
+
+### v0.43.2 `sub1` — Racket's sub1: the numeric predecessor (src/builtins.js)
+
+The new const, appended after `add1Fn` — `floorFn`'s EXACT stack (line 307) with the name swapped + `args[0] - 1`:
+
+```js
+// v0.43 — sub1 (Racket's sub1 — floorFn's exact stack (line 307) with the name swapped
+// + args[0] - 1):
+const sub1Fn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sub1 expects 1 argument, got ${args.length}`);
+  checkNumberB('sub1', args[0]);
+  return args[0] - 1;
+};
+```
+
+Table entry: `'sub1': sub1Fn,`.
+
+| call | result | note |
+|---|---|---|
+| `(sub1 5)` | `4` | `5 - 1` |
+| `(sub1 -3)` | `-4` | `-3 - 1` → `-4` |
+| `(sub1 0)` | `-1` | |
+
+Non-error row: `(sub1 1.5)` → `0.5` — same any-number acceptance as `add1`.
+
+### v0.43.3 `string-titlecase` — Racket's string-titlecase: the casing family's last member (src/builtins.js)
+
+The new const, appended after `sub1Fn` — `stringUpcaseFn`'s EXACT stack (line 807) with the name swapped + the toLowerCase-then-replace idiom:
+
+```js
+// v0.43 — string-titlecase (Racket's string-titlecase — the casing family's last member;
+// stringUpcaseFn's exact stack (line 807) with the name swapped — strArity + checkString,
+// both messages copied verbatim with the name swapped — + the toLowerCase-first idiom):
+const stringTitlecaseFn = (args) => {
+  strArity('string-titlecase', args, 1); // `string-titlecase expects 1 argument, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-titlecase', args[0]); // `string-titlecase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+};
+```
+
+Table entry: `'string-titlecase': stringTitlecaseFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(string-titlecase "hello world")` | `Hello World` | both word-initial letters uppercased; `format` renders the string RAW |
+| `(string-titlecase "ABC")` | `Abc` | the toLowerCase-first idiom lowercases the rest — matches Racket's rule |
+| `(string-titlecase "hELLO")` | `Hello` | |
+| `(string-titlecase "")` | `` (empty string) | display renders it as an empty line (the v0.15/v0.28 convention) |
+
+**Apostrophe divergence (documented).** The `\b\w` idiom treats an apostrophe as a word boundary, so `"it's"` → JS `"It'S"` where Racket's `string-titlecase` yields `"It's"`. The divergence is documented here and the example program avoids apostrophe inputs.
+
+### v0.43.4 Exact-errors table (every v0.43 error case)
+
+All messages come from the copied stacks with the name swapped — `add1`/`sub1` from `floorFn`'s inline arity + `checkNumberB` (line 300); `string-titlecase` from `strArity` (line 94) + `checkString` (line 106). All are `'builtin'` phase. Tests assert `err.message` in full — i.e. with the `builtin: ` prefix that `SxprError`'s constructor prepends (src/errors.js line 6).
+
+| builtin | call | message |
+|---|---|---|
+| `add1` | `(add1)` | `add1 expects 1 argument, got 0` |
+| `add1` | `(add1 1 2)` | `add1 expects 1 argument, got 2` |
+| `add1` | `(add1 "a")` | `add1 expects a number, got a` — `format(v)` renders the string RAW (the v0.12 `checkNumberB` behavior, unlike `checkNumbers`'s `renderArg`) |
+| `sub1` | `(sub1)` | `sub1 expects 1 argument, got 0` |
+| `sub1` | `(sub1 1 2)` | `sub1 expects 1 argument, got 2` |
+| `sub1` | `(sub1 "a")` | `sub1 expects a number, got a` |
+| `string-titlecase` | `(string-titlecase)` | `string-titlecase expects 1 argument, got 0` |
+| `string-titlecase` | `(string-titlecase "a" "b")` | `string-titlecase expects 1 argument, got 2` |
+| `string-titlecase` | `(string-titlecase 5)` | `string-titlecase expects a string, got 5` |
+
+All nine rows verified by execution this session (each message reproduced character-for-character from the copied stacks with the name swapped).
+
+### v0.43.5 `examples/v43.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing — `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (add1 5))
+(display (add1 -3))
+(display (sub1 5))
+(display (sub1 -3))
+(display (add1 0))
+(display (sub1 0))
+(display (string-titlecase "hello world"))
+(display (string-titlecase "ABC"))
+(define v43 (add1 41))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+6
+-2
+4
+-4
+1
+-1
+Hello World
+Abc
+```
+
+**Brief-vs-shipped notes.** Every pinned value was re-derived by execution this session (the v0.41 lesson — verify pins by EXECUTING the shipped semantics, never by transcribing): the three candidate consts were added to the live `BUILTIN_TABLE` and the program was run through `runSource`; the captured stdout is `6\n-2\n4\n-4\n1\n-1\nHello World\nAbc\n` — all eight lines match the pins exactly (the `define` row `add1Fn([41])` → `42`, printed by nothing). v0.43 ships with ZERO divergences — no shipped function is corrected and no brief row needed fixing (the v0.28/v0.31/v0.32/v0.33/v0.34/v0.35/v0.39/v0.40/v0.42 zero-correction precedent). The v0.43 brief was pre-grounded against the shipped code this session: `floorFn`'s exact stack at line 307 (the template for `add1Fn`/`sub1Fn` — inline arity + `checkNumberB` + the arithmetic) and `stringUpcaseFn` at line 807 (the template for `stringTitlecaseFn` — `strArity` + `checkString`) were both copied from the shipped file; the titlecase idiom's apostrophe divergence from Racket (`"it's"` → JS `"It'S"`) is documented in §v0.43.3 and the example program avoids apostrophe inputs. The v0.40 near-miss lesson (the full `BUILTIN_TABLE` extraction is the only authoritative collision source) is applied: the full table was extracted and searched this session (205 keys; `add1`/`sub1`/`string-titlecase` absent; 208 with the three candidates added).
+
+### v0.43.6 v0.1–v0.42 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.42 precedent).
+- `test/successors.test.js`: created in v0.43 — the §v0.43.1–§v0.43.2 add1 + sub1 batteries in one file (per the brief's fixed work-item list), direct + `runSource` shape (the §v0.42 `test/predicatevariants.test.js` multi-feature-in-one-file precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('add1')([5])`-style; error rows assert `err.phase === 'builtin'` and the exact message with the `builtin: ` prefix.
+- `test/titlecase.test.js`: created in v0.43 — the §v0.43.3 battery (value rows incl. the empty-string row + error rows), direct + `runSource` shape; direct rows are `env.get('string-titlecase')(['ABC'])`-style.
+- `test/intmath.test.js` (v0.12 `floor`/`ceil`/`round`/`sqrt`/`expt`/…), `test/truncate.test.js` (v0.27 `truncate`), `test/casing.test.js` (v0.19 `string-upcase`/`string-downcase`), `test/stringaliases.test.js` (v0.37 `string-append`/`string-ref`/`string-length`): `floorFn` (lines 307–311), `stringUpcaseFn` (lines 807–811) and every other copied original stay byte-identical → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `add1`, `sub1`, `string-titlecase` in sorted position (the §v0.12–§v0.42 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.

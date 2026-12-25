@@ -1,0 +1,21 @@
+; v43.sxpr — v0.43 feature tour (SPEC.md §v0.43)
+; Run: node bin/sxpr.js examples/v43.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 6
+; -2
+; 4
+; -4
+; 1
+; -1
+; Hello World
+; Abc
+
+(display (add1 5))
+(display (add1 -3))
+(display (sub1 5))
+(display (sub1 -3))
+(display (add1 0))
+(display (sub1 0))
+(display (string-titlecase "hello world"))
+(display (string-titlecase "ABC"))
+(define v43 (add1 41))
