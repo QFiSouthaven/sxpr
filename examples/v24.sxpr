@@ -1,0 +1,21 @@
+; v24.sxpr — v0.24 feature tour (SPEC.md §v0.24)
+; Run: node bin/sxpr.js examples/v24.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 101
+; 5
+; 10
+; 8
+; 0
+; 377
+; 11111111
+; 42
+
+(display (number->binary 5))
+(display (binary->number "101"))
+(display (number->octal 8))
+(display (octal->number "10"))
+(display (number->binary 0))
+(display (number->octal 255))
+(define b (number->binary 255))
+(display b)
+(display (binary->number (number->binary 42)))

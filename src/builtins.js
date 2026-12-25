@@ -988,6 +988,51 @@ const hexNumberFn = (args) => {
   return parseInt(s, 16); // "ff" → 255; "FF" → 255; "0" → 0; "10" → 16; "deadbeef" → 3735928559
 };
 
+// v0.24 — base-2 rendering (the §v0.23 number->hex radix sibling — toString(2) where
+// number->hex uses toString(16) and number->string uses String(n)). n is validated by
+// ONE inline check covering non-integers AND negatives — the §v0.23 numberHexFn
+// inline-check wording with the name replaced (a string arg reports `got 101`, format's raw form).
+const numberBinaryFn = (args) => {
+  strArity('number->binary', args, 1); // `number->binary expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->binary expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.23 numberHexFn pattern, name replaced
+  return n.toString(2); // base-2 — 5 → "101"; 0 → "0"; 1 → "1"; 255 → "11111111"; 42 → "101010"
+};
+
+// v0.24 — base-2 parsing (the exact inverse of number->binary; the §v0.23 hex->number
+// inline-check sibling). ONE inline check validates type AND content together — the
+// typeof clause is required because a bare regex test coerces (test(5) sees "5" and
+// would pass).
+const binaryNumberFn = (args) => {
+  strArity('binary->number', args, 1); // `binary->number expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  if (typeof s !== 'string' || !/^[01]+$/.test(s)) throw new SxprError('builtin', `binary->number expects a binary string, got ${format(s)}`); // "102" → got 102; "0b101" → got 0b101 (prefix rejected); 5 → got 5; "" → `got ` (empty)
+  return parseInt(s, 2); // "101" → 5; "0" → 0; "1" → 1; "11111111" → 255
+};
+
+// v0.24 — base-8 rendering (the §v0.23 number->hex radix sibling — toString(8) where
+// number->hex uses toString(16) and number->string uses String(n)). n is validated by
+// ONE inline check covering non-integers AND negatives — the §v0.23 numberHexFn
+// inline-check wording with the name replaced (a string arg reports `got 17`, format's raw form).
+const numberOctalFn = (args) => {
+  strArity('number->octal', args, 1); // `number->octal expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->octal expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.23 numberHexFn pattern, name replaced
+  return n.toString(8); // base-8 — 8 → "10"; 0 → "0"; 1 → "1"; 7 → "7"; 255 → "377"
+};
+
+// v0.24 — base-8 parsing (the exact inverse of number->octal; the §v0.23 hex->number
+// inline-check sibling). ONE inline check validates type AND content together — the
+// typeof clause is required because a bare regex test coerces (test(5) sees "5" and
+// would pass). The article is "an": `octal->number expects an octal string`, never
+// `a octal string`.
+const octalNumberFn = (args) => {
+  strArity('octal->number', args, 1); // `octal->number expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  if (typeof s !== 'string' || !/^[0-7]+$/.test(s)) throw new SxprError('builtin', `octal->number expects an octal string, got ${format(s)}`); // "8" → got 8; "0o17" → got 0o17 (prefix rejected); 5 → got 5; "" → `got ` (empty)
+  return parseInt(s, 8); // "10" → 8; "0" → 0; "7" → 7; "377" → 255
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1283,6 +1328,10 @@ export const BUILTIN_TABLE = {
   'str-repeat': strRepeatFn,
   'number->hex': numberHexFn,
   'hex->number': hexNumberFn,
+  'number->binary': numberBinaryFn,
+  'binary->number': binaryNumberFn,
+  'number->octal': numberOctalFn,
+  'octal->number': octalNumberFn,
 };
 
 export function installGlobals(opts = {}) {

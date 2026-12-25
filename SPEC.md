@@ -5360,3 +5360,229 @@ Derivation notes: line 1 `(str-repeat "ab" 3)` → `ababab`; line 2 `(number->he
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `str-repeat`, `number->hex`, `hex->number` in sorted position (the §v0.12–§v0.22 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`) — no barrel change (the §v0.20–§v0.22 precedent).
+
+## v0.24 — number->binary, binary->number, number->octal, octal->number
+
+**Scope.** v0.24 adds exactly four features — **`number->binary`** (a new `BUILTIN_TABLE` entry, 149 → 153: base-2 rendering — the §v0.23 `number->hex` radix sibling, `toString(2)` where `number->hex` uses `toString(16)` and §v0.8.1 `number->string` uses `String(n)`), **`binary->number`** (a new entry: base-2 parsing — the exact inverse of `number->binary` and the §v0.23 `hex->number` inline-check sibling), **`number->octal`** (a new entry: base-8 rendering — the §v0.23 `number->hex` radix sibling, `toString(8)`), and **`octal->number`** (a new entry: base-8 parsing — the exact inverse of `number->octal` and the §v0.23 `hex->number` inline-check sibling) — four new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.23 remain in force verbatim; this section extends §3.10 (builtin table: 149 → 153 entries); it adds no new value class, no new `format` case, no new error phase (every v0.24 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.23.
+
+**Files touched by v0.24** (every other path in the tree stays byte-identical to v0.23):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four entries appended to `BUILTIN_TABLE` (149 → 153: `'number->binary'`, `'binary->number'`, `'number->octal'`, `'octal->number'`); the 149 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.23 named-const precedent — `numberBinaryFn` (the §v0.13 `strArity` helper + one inline non-negative-integer check — the §v0.23 `numberHexFn` inline-check wording, name replaced), `binaryNumberFn` (the §v0.13 `strArity` helper + ONE inline `/^[01]+$/` validity check that subsumes the type check — the §v0.23 `hexNumberFn` precedent), `numberOctalFn` (the §v0.13 `strArity` helper + one inline non-negative-integer check — the §v0.23 `numberHexFn` inline-check wording, name replaced), `octalNumberFn` (the §v0.13 `strArity` helper + ONE inline `/^[0-7]+$/` validity check that subsumes the type check — the §v0.23 `hexNumberFn` precedent, article `an`: `expects an octal string`); **no import changes** — `SxprError` and `format` are already imported from `./errors.js`/`./ast.js` |
+| `test/binary.test.js` | create — the §v0.24.1/§v0.24.2 battery: `number->binary` value + error rows and `binary->number` value + error rows incl. the invalid-binary rows (`"102"`, `"0b101"` — prefix rejected), the empty-string row (`""` → `got `), the non-string row (`5` → `got 5`), the arity rows for both names, and the round-trip rows `(binary->number (number->binary 42))` → `42` / `(number->binary (binary->number "101"))` → `"101"`, via direct + `runSource` (the §v0.23 `test/hex.test.js` shape) |
+| `test/octal.test.js` | create — the §v0.24.3/§v0.24.4 battery: `number->octal` value + error rows and `octal->number` value + error rows incl. the invalid-octal rows (`"8"`, `"0o17"` — prefix rejected), the empty-string row (`""` → `got `), the non-string row (`5` → `got 5`), the arity rows for both names, and the round-trip rows `(octal->number (number->octal 255))` → `255` / `(number->octal (octal->number "377"))` → `"377"`, via direct + `runSource` |
+| `examples/v24.sxpr` | create — the §v0.24.6 program; header comment pins the 8-line expected stdout (the brief-vs-shipped note in §v0.24.6 documents why the pin is 8 lines, not the brief's 9) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.23 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no barrel or bin change (the §v0.13–§v0.23 precedent) |
+
+**Name-collision check (re-verified against the current 149-key table).** All four names — `number->binary`, `binary->number`, `number->octal`, `octal->number` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 149 keys: the keys matching `binary` or `octal` (any case) number zero, and the conversion set is exactly `parse-int`/`number->string`/`string->symbol`/`symbol->string`/`string->number`/`number->hex`/`hex->number` (plus the structural `hash->list`/`vector->list`/`list->vector`) with no binary or octal forms — confirming the orchestrator's check of the 149-key table (`number->hex`/`hex->number` exist as the v0.23 pair; no binary or octal sibling does). The four new keys add no aliasing and change no existing lookup. Table count: 149 → 153.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.13 — string-family arity helper (all four v0.24 entries call it with n = 1; its
+//   body is byte-identical to listArity's — the two helpers are the same template kept
+//   separate per the §v0.22 "none is refactored" rule; number->hex's and hex->number's
+//   v0.23 entries call it the same way):
+//   strArity('number->binary', args, 1) → `builtin: number->binary expects 1 argument, got <n>`
+//   strArity('binary->number', args, 1) → `builtin: binary->number expects 1 argument, got <n>`
+//   strArity('number->octal', args, 1)  → `builtin: number->octal expects 1 argument, got <n>`
+//   strArity('octal->number', args, 1)  → `builtin: octal->number expects 1 argument, got <n>`
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+```
+
+The two v0.23 inline-check shapes the four entries copy with the name replaced (quoted from `src/builtins.js`):
+
+```js
+// number->hex (v0.23) — the non-negative-integer inline check, copied verbatim into
+//   number->binary and number->octal with the name replaced:
+if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->hex expects a non-negative integer, got ${format(n)}`);
+
+// hex->number (v0.23) — the ONE inline check validating type AND content together,
+//   copied into binary->number (/^[01]+$/) and octal->number (/^[0-7]+$/) with the
+//   name and pattern replaced (the typeof clause is required — a bare regex test coerces):
+if (typeof s !== 'string' || !/^[0-9a-fA-F]+$/.test(s)) throw new SxprError('builtin', `hex->number expects a hex string, got ${format(s)}`);
+```
+
+### v0.24.1 `number->binary` — base-2 rendering (src/builtins.js)
+
+`(number->binary n)` — exactly one argument (else `builtin: number->binary expects 1 argument, got <n>` — the §v0.13 `strArity` wording, `number->hex`'s exact pattern); `n` must be a non-negative integer — **one inline check** covering both non-integers and negatives, the §v0.23 `number->hex` inline-check wording with the name replaced: non-integer **or** negative → `builtin: number->binary expects a non-negative integer, got <formatted value>` (a string argument reports `builtin: number->binary expects a non-negative integer, got 101` — `format`'s raw string rendering, the §v0.23 `env.get('number->hex')(['ff'])` → `got ff` row shape). Check order pinned: arity → `n`.
+
+Returns the base-2 form via JS `Number.prototype.toString(2)`: `(number->binary 5)` → `"101"`; `(number->binary 0)` → `"0"`; `(number->binary 1)` → `"1"`; `(number->binary 255)` → `"11111111"`; `(number->binary 42)` → `"101010"`. The radix sibling of §v0.23 `number->hex` (`toString(16)`) and §v0.8.1 `number->string` (decimal `String(n)`) — same one-argument conversion shape, different radix.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'hex->number': hexNumberFn,`; the §v0.20–§v0.23 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.24 — base-2 rendering (the §v0.23 number->hex radix sibling — toString(2) where
+// number->hex uses toString(16) and number->string uses String(n)). n is validated by
+// ONE inline check covering non-integers AND negatives — the §v0.23 numberHexFn
+// inline-check wording with the name replaced (a string arg reports `got 101`, format's raw form).
+const numberBinaryFn = (args) => {
+  strArity('number->binary', args, 1); // `number->binary expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->binary expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.23 numberHexFn pattern, name replaced
+  return n.toString(2); // base-2 — 5 → "101"; 0 → "0"; 1 → "1"; 255 → "11111111"; 42 → "101010"
+};
+```
+
+**Pinned value rows.** `(number->binary 5)` → `"101"` · `(number->binary 0)` → `"0"` · `(number->binary 1)` → `"1"` · `(number->binary 255)` → `"11111111"` · `(number->binary 42)` → `"101010"` · `(display (number->binary 5))` prints `101`.
+
+### v0.24.2 `binary->number` — base-2 parsing (src/builtins.js)
+
+`(binary->number s)` — exactly one argument (else `builtin: binary->number expects 1 argument, got <n>` — the §v0.13 `strArity` wording); `s` must be a valid binary string — **ONE inline check**, the `typeof s === 'string' && /^[01]+$/` pattern (the §v0.23 `hex->number` precedent — the `typeof` clause is required because a bare regex test coerces: `test(5)` sees `"5"` and would pass): else `builtin: binary->number expects a binary string, got <formatted value>` — so `(binary->number "102")` → `...got 102` raw, `(binary->number "0b101")` → `...got 0b101` (the `0b` prefix is **not** accepted), `(binary->number 5)` → `...got 5`, `(binary->number "")` → `...got ` (the `+` quantifier rejects the empty string). Check order pinned: arity → `s`.
+
+Returns the number via `parseInt(s, 2)`: `(binary->number "101")` → `5`; `(binary->number "0")` → `0`; `(binary->number "1")` → `1`; `(binary->number "11111111")` → `255`. The exact inverse of `number->binary` — round-trips pin: `(binary->number (number->binary 42))` → `42` and `(number->binary (binary->number "101"))` → `"101"`. The radix sibling of §v0.23 `hex->number` (`parseInt(s, 16)`).
+
+**Reference implementation:**
+
+```js
+// v0.24 — base-2 parsing (the exact inverse of number->binary; the §v0.23 hex->number
+// inline-check sibling). ONE inline check validates type AND content together — the
+// typeof clause is required because a bare regex test coerces (test(5) sees "5" and
+// would pass).
+const binaryNumberFn = (args) => {
+  strArity('binary->number', args, 1); // `binary->number expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  if (typeof s !== 'string' || !/^[01]+$/.test(s)) throw new SxprError('builtin', `binary->number expects a binary string, got ${format(s)}`); // "102" → got 102; "0b101" → got 0b101 (prefix rejected); 5 → got 5; "" → `got ` (empty)
+  return parseInt(s, 2); // "101" → 5; "0" → 0; "1" → 1; "11111111" → 255
+};
+```
+
+**Pinned value rows.** `(binary->number "101")` → `5` · `(binary->number "0")` → `0` · `(binary->number "1")` → `1` · `(binary->number "11111111")` → `255` · `(binary->number (number->binary 42))` → `42` (round-trip row 1) · `(number->binary (binary->number "101"))` → `"101"` (round-trip row 2) · `(display (binary->number "101"))` prints `5`.
+
+### v0.24.3 `number->octal` — base-8 rendering (src/builtins.js)
+
+`(number->octal n)` — exactly one argument (else `builtin: number->octal expects 1 argument, got <n>` — the §v0.13 `strArity` wording, `number->hex`'s exact pattern); `n` must be a non-negative integer — **one inline check** covering both non-integers and negatives, the §v0.23 `number->hex` inline-check wording with the name replaced: non-integer **or** negative → `builtin: number->octal expects a non-negative integer, got <formatted value>` (a string argument reports `builtin: number->octal expects a non-negative integer, got 17` — `format`'s raw string rendering, the §v0.23 `env.get('number->hex')(['ff'])` → `got ff` row shape). Check order pinned: arity → `n`.
+
+Returns the base-8 form via JS `Number.prototype.toString(8)`: `(number->octal 8)` → `"10"`; `(number->octal 0)` → `"0"`; `(number->octal 1)` → `"1"`; `(number->octal 7)` → `"7"`; `(number->octal 255)` → `"377"`. The radix sibling of §v0.23 `number->hex` (`toString(16)`) and §v0.8.1 `number->string` (decimal `String(n)`) — same one-argument conversion shape, different radix.
+
+**Reference implementation:**
+
+```js
+// v0.24 — base-8 rendering (the §v0.23 number->hex radix sibling — toString(8) where
+// number->hex uses toString(16) and number->string uses String(n)). n is validated by
+// ONE inline check covering non-integers AND negatives — the §v0.23 numberHexFn
+// inline-check wording with the name replaced (a string arg reports `got 17`, format's raw form).
+const numberOctalFn = (args) => {
+  strArity('number->octal', args, 1); // `number->octal expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `number->octal expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.23 numberHexFn pattern, name replaced
+  return n.toString(8); // base-8 — 8 → "10"; 0 → "0"; 1 → "1"; 7 → "7"; 255 → "377"
+};
+```
+
+**Pinned value rows.** `(number->octal 8)` → `"10"` · `(number->octal 0)` → `"0"` · `(number->octal 1)` → `"1"` · `(number->octal 7)` → `"7"` · `(number->octal 255)` → `"377"` · `(display (number->octal 8))` prints `10`.
+
+### v0.24.4 `octal->number` — base-8 parsing (src/builtins.js)
+
+`(octal->number s)` — exactly one argument (else `builtin: octal->number expects 1 argument, got <n>` — the §v0.13 `strArity` wording); `s` must be a valid octal string — **ONE inline check**, the `typeof s === 'string' && /^[0-7]+$/` pattern (the §v0.23 `hex->number` precedent): else `builtin: octal->number expects an octal string, got <formatted value>` — **the article is `an`**: the message is `expects an octal string`, never `a octal string` (the only article change across the four entries — `number->hex`, `hex->number` and `binary->number` all use `a`). So `(octal->number "8")` → `...got 8` raw, `(octal->number "0o17")` → `...got 0o17` (the `0o` prefix is **not** accepted), `(octal->number 5)` → `...got 5`, `(octal->number "")` → `...got ` (the `+` quantifier rejects the empty string). Check order pinned: arity → `s`.
+
+Returns the number via `parseInt(s, 8)`: `(octal->number "10")` → `8`; `(octal->number "0")` → `0`; `(octal->number "7")` → `7`; `(octal->number "377")` → `255`. The exact inverse of `number->octal` — round-trips pin: `(octal->number (number->octal 255))` → `255` and `(number->octal (octal->number "377"))` → `"377"`. The radix sibling of §v0.23 `hex->number` (`parseInt(s, 16)`).
+
+**Reference implementation:**
+
+```js
+// v0.24 — base-8 parsing (the exact inverse of number->octal; the §v0.23 hex->number
+// inline-check sibling). ONE inline check validates type AND content together — the
+// typeof clause is required because a bare regex test coerces (test(5) sees "5" and
+// would pass). The article is "an": `octal->number expects an octal string`, never
+// `a octal string`.
+const octalNumberFn = (args) => {
+  strArity('octal->number', args, 1); // `octal->number expects 1 argument, got <n>` — the v0.13 helper, exact match
+  const [s] = args;
+  if (typeof s !== 'string' || !/^[0-7]+$/.test(s)) throw new SxprError('builtin', `octal->number expects an octal string, got ${format(s)}`); // "8" → got 8; "0o17" → got 0o17 (prefix rejected); 5 → got 5; "" → `got ` (empty)
+  return parseInt(s, 8); // "10" → 8; "0" → 0; "7" → 7; "377" → 255
+};
+```
+
+**Pinned value rows.** `(octal->number "10")` → `8` · `(octal->number "0")` → `0` · `(octal->number "7")` → `7` · `(octal->number "377")` → `255` · `(octal->number (number->octal 255))` → `255` (round-trip row 1) · `(number->octal (octal->number "377"))` → `"377"` (round-trip row 2) · `(display (octal->number "10"))` prints `8`.
+
+Table entries (appended after `'hex->number': hexNumberFn,`): `'number->binary': numberBinaryFn,` · `'binary->number': binaryNumberFn,` · `'number->octal': numberOctalFn,` · `'octal->number': octalNumberFn,`
+
+### v0.24.5 Exact-errors table (every v0.24 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('number->binary')([])` | `builtin: number->binary expects 1 argument, got 0` |
+| builtin | `env.get('number->binary')([1, 2])` | `builtin: number->binary expects 1 argument, got 2` |
+| builtin | `env.get('number->binary')([-1])` | `builtin: number->binary expects a non-negative integer, got -1` |
+| builtin | `env.get('number->binary')([1.5])` | `builtin: number->binary expects a non-negative integer, got 1.5` |
+| builtin | `env.get('number->binary')([NaN])` | `builtin: number->binary expects a non-negative integer, got NaN` |
+| builtin | `env.get('number->binary')([Infinity])` | `builtin: number->binary expects a non-negative integer, got Infinity` |
+| builtin | `env.get('number->binary')(['101'])` | `builtin: number->binary expects a non-negative integer, got 101` (string arg — the inline check subsumes the type check) |
+| builtin | `env.get('number->binary')([new Sym('a')])` | `builtin: number->binary expects a non-negative integer, got a` |
+| builtin | `env.get('number->binary')([true])` | `builtin: number->binary expects a non-negative integer, got #t` |
+| builtin | `env.get('binary->number')([])` | `builtin: binary->number expects 1 argument, got 0` |
+| builtin | `env.get('binary->number')(['101', '101'])` | `builtin: binary->number expects 1 argument, got 2` |
+| builtin | `env.get('binary->number')(['102'])` | `builtin: binary->number expects a binary string, got 102` |
+| builtin | `env.get('binary->number')(['0b101'])` | `builtin: binary->number expects a binary string, got 0b101` (the `0b` prefix is NOT accepted) |
+| builtin | `env.get('binary->number')([''])` | `builtin: binary->number expects a binary string, got ` (the `+` quantifier rejects the empty string — the message ends `got ` with nothing after it) |
+| builtin | `env.get('binary->number')([5])` | `builtin: binary->number expects a binary string, got 5` (the `typeof` clause is required — a bare regex test would coerce `5` → `"5"` and pass) |
+| builtin | `env.get('binary->number')([new Sym('101')])` | `builtin: binary->number expects a binary string, got 101` |
+| builtin | `env.get('binary->number')([true])` | `builtin: binary->number expects a binary string, got #t` |
+| builtin | `env.get('binary->number')([[1]])` | `builtin: binary->number expects a binary string, got (1)` |
+| builtin | `env.get('number->octal')([])` | `builtin: number->octal expects 1 argument, got 0` |
+| builtin | `env.get('number->octal')([1, 2])` | `builtin: number->octal expects 1 argument, got 2` |
+| builtin | `env.get('number->octal')([-1])` | `builtin: number->octal expects a non-negative integer, got -1` |
+| builtin | `env.get('number->octal')([1.5])` | `builtin: number->octal expects a non-negative integer, got 1.5` |
+| builtin | `env.get('number->octal')([NaN])` | `builtin: number->octal expects a non-negative integer, got NaN` |
+| builtin | `env.get('number->octal')([Infinity])` | `builtin: number->octal expects a non-negative integer, got Infinity` |
+| builtin | `env.get('number->octal')(['17'])` | `builtin: number->octal expects a non-negative integer, got 17` (string arg — the inline check subsumes the type check) |
+| builtin | `env.get('number->octal')([new Sym('a')])` | `builtin: number->octal expects a non-negative integer, got a` |
+| builtin | `env.get('number->octal')([true])` | `builtin: number->octal expects a non-negative integer, got #t` |
+| builtin | `env.get('octal->number')([])` | `builtin: octal->number expects 1 argument, got 0` |
+| builtin | `env.get('octal->number')(['17', '17'])` | `builtin: octal->number expects 1 argument, got 2` |
+| builtin | `env.get('octal->number')(['8'])` | `builtin: octal->number expects an octal string, got 8` (article `an` — never `a octal string`) |
+| builtin | `env.get('octal->number')(['0o17'])` | `builtin: octal->number expects an octal string, got 0o17` (the `0o` prefix is NOT accepted) |
+| builtin | `env.get('octal->number')([''])` | `builtin: octal->number expects an octal string, got ` (the `+` quantifier rejects the empty string — the message ends `got ` with nothing after it) |
+| builtin | `env.get('octal->number')([5])` | `builtin: octal->number expects an octal string, got 5` (the `typeof` clause is required — a bare regex test would coerce `5` → `"5"` and pass) |
+| builtin | `env.get('octal->number')([new Sym('17')])` | `builtin: octal->number expects an octal string, got 17` |
+| builtin | `env.get('octal->number')([true])` | `builtin: octal->number expects an octal string, got #t` |
+| builtin | `env.get('octal->number')([[1]])` | `builtin: octal->number expects an octal string, got (1)` |
+
+(All v0.24 rows are `builtin` phase — none of the four names is a special form, so source-form calls like `(number->binary 1 2)` reach the table entries and produce the same messages as the direct calls above. `number->binary` and `number->octal` each validate their single argument with one inline check, so no second type-check message exists for either name; `binary->number` and `octal->number` each fold type and content into one regex-shaped check, likewise.)
+
+### v0.24.6 `examples/v24.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-line program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty, so unlike §v0.23.5 no blank line appears). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v24.sxpr — v0.24 feature tour (SPEC.md §v0.24)
+; Run: node bin/sxpr.js examples/v24.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 101
+; 5
+; 10
+; 8
+; 0
+; 377
+; 11111111
+; 42
+
+(display (number->binary 5))
+(display (binary->number "101"))
+(display (number->octal 8))
+(display (octal->number "10"))
+(display (number->binary 0))
+(display (number->octal 255))
+(define b (number->binary 255))
+(display b)
+(display (binary->number (number->binary 42)))
+```
+
+Derivation notes: line 1 `(number->binary 5)` → `101`; line 2 `(binary->number "101")` → `5`; line 3 `(number->octal 8)` → `10`; line 4 `(octal->number "10")` → `8`; line 5 `(number->binary 0)` → `0`; line 6 `(number->octal 255)` → `377`; line 7 `(define b (number->binary 255))` prints nothing (the §5 echo rule silences `define`); line 8 `(display b)` → `11111111`; line 9 `(display (binary->number (number->binary 42)))` → `42`.
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.24 brief pins a 9-line stdout (`101 / 5 / 10 / 8 / 0 / 377 / 11111111 / 11111111 / 42`) for the fixed 9-line program while also stating the `define` line prints nothing. Eight `display` forms plus one silent `define` yield exactly 8 stdout lines (`display` writes one line per call — `write(format(v) + '\n')`, §v0.1); the brief's list double-counts the `define` line's value (`11111111` appears twice). The shipped pin is the 8 lines above — the same class of correction §v0.23.5 documented for its brief's attribution error (the v0.21/v0.22 rounds established the rule: when the codebase contradicts the brief, the codebase wins and the spec section documents the truth). The program itself is reproduced verbatim from the brief; only the stdout line count is corrected.
+
+### v0.24.7 v0.1–v0.23 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.23 precedent); `strArity` is reused with its exact template, not refactored.
+- `test/binary.test.js` / `test/octal.test.js`: created in v0.24 — the §v0.24.1–§v0.24.4 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows incl. the round-trip rows — the §v0.23 `test/hex.test.js` shape).
+- `test/hex.test.js` / `test/conversions.test.js` / `test/strings.test.js` / `test/stringext.test.js` / `test/casing.test.js` / `test/parseint.test.js`: `number->hex`/`hex->number`/`number->string`/`string->number`/`parse-int`/`symbol->string`/`string->symbol` byte-identical → pass; the four new names are distinct new keys.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `number->binary`, `binary->number`, `number->octal`, `octal->number` in sorted position (the §v0.12–§v0.23 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`) — no barrel change (the §v0.20–§v0.23 precedent).
