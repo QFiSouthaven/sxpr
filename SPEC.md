@@ -9047,3 +9047,181 @@ The prior open discrepancies (the §v0.36 `fold` value, §v0.30 `("banana","a")`
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `symbol=?`, `boolean=?` in sorted position (the §v0.12–§v0.38 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`) — no barrel change.
+
+## v0.40 — quotient, remainder, modulo
+
+**Scope.** v0.40 adds exactly three features — **`quotient`** (Racket's `quotient` — integer division truncating toward zero; stack: `mod`'s exact inline-arity builtin stack (table entry, line 1807) with the name swapped — `if (args.length !== 2) throw new SxprError('builtin', \`quotient expects 2 arguments, got ${args.length}\`)` + `checkNumbers('quotient', args)` (the v0.1 helper at line 126 — its exact message form with the name swapped) + `return Math.trunc(args[0] / args[1])` (Racket truncates toward zero — `(quotient -7 2)` → `-3`, not `-4`)), **`remainder`** (the modern alias of §v0.1 `mod` — Racket's `remainder`, sign of the dividend; `mod`'s exact stack with the name swapped — inline arity `remainder expects 2 arguments, got <n>` + `checkNumbers('remainder', args)` — + `return args[0] % args[1]`, the identical body: JS `%` already equals Racket's `remainder`; `mod` itself stays byte-identical), and **`modulo`** (Racket's `modulo` — sign of the divisor; `mod`'s exact stack with the name swapped + `return ((args[0] % args[1]) + args[1]) % args[1]` — the standard JS idiom for floor-modulo) — three new `BUILTIN_TABLE` entries and nothing else. All three complete the integer-division family alongside the existing `/` (§v0.1 exact division — `'/': (args) => fold('/', args),` at line 1698) and `mod` (§v0.1 — JS `%`, which IS Racket's remainder). Table count: 197 → 200. §1–§7 and §v0.2–§v0.39 remain in force verbatim; this section extends §3.10 (builtin table: 197 → 200 entries); it adds no new value class, no new `format` case, no new error phase (every v0.40 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.39.
+
+**Files touched by v0.40** (every other path in the tree stays byte-identical to v0.39):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three named consts `quotientFn` / `remainderFn` / `moduloFn` appended after `booleanEqQFn` (line 1689) per the §v0.19–§v0.39 named-const precedent, and three entries appended to `BUILTIN_TABLE` (197 → 200: `'quotient': quotientFn,` · `'remainder': remainderFn,` · `'modulo': moduloFn,` after `'boolean=?': booleanEqQFn,` at line 2033); the 197 existing entries and every existing module helper byte-identical (the §v0.13–§v0.39 precedent) — `mod` (line 1807), `checkNumbers` (line 126), `renderArg` (line 125), `fold` (lines 20–29) and `'/'` (line 1698) are reused with their exact wording, not refactored; **no import changes** — `SxprError` is already imported (line 1) and `checkNumbers` is this module's own helper |
+| `test/integerdiv.test.js` | create — the §v0.40.1–§v0.40.4 batteries in one file (per the brief's fixed work-item list): `quotient` value rows (`(7 2)` → `3`; `(-7 2)` → `-3` — truncation toward zero, the Racket rule; `(6 3)` → `2`; `(10 3)` → `3`; `(1 0)` → `Infinity` — the division-by-zero row, the same rendering as `(/ 1 0)`) + `remainder` value rows (`(7 2)` → `1`; `(-7 2)` → `-1` — sign of the dividend, the contrast with `modulo`; `(7 -2)` → `1`) + the `mod` cross-check (`remainder` and `mod` agree on every pair tested) + `modulo` value rows (`(-7 2)` → `1`; `(7 2)` → `1`; `(7 -2)` → `-1`; `(-7 -2)` → `-1`) + arity/type error rows for all three (one-arg and three-arg arity rows per builtin with the name-swapped messages; a string-arg row per builtin using the `checkNumbers` wording — the string renders JSON-quoted, `got "a"`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `examples/v40.sxpr` | create — the §v0.40.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.39 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.39 precedent) |
+
+**Name-collision check (re-verified against the current 197-key table).** All three names — `quotient`, `remainder`, `modulo` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26–§v0.39 method): `Object.keys(BUILTIN_TABLE)` via `node` counts exactly **197** keys and finds zero occurrences of the keys `quotient`, `remainder` or `modulo` — and zero of the camelCase const names `quotientFn`/`remainderFn`/`moduloFn` — anywhere in the module; `runSource('(display (quotient 1 0))')` on the v0.39 code raises `eval: unbound symbol: quotient`. The numeric family carries `*`/`+`/`-`/`/`/`<`/`<=`/`=`/`>`/`>=`/`abs`/`expt`/`gcd`/`lcm`/`max`/`min`/`mod` (plus the v0.12 `floor`/`ceil`/`round`/`sqrt` and the v0.27 `truncate`) — but no `quotient`, no `remainder`, no `modulo`. This confirms the orchestrator's check of the current 197-key table. The three new keys add no aliasing conflict and change no existing lookup. Table count: 197 → 200.
+
+**INTEGER-DIVISION FAMILY CONVENTION.** v0.40 ships exactly three keys — `quotient`, `remainder`, `modulo` — following the §v0.23–§v0.39 single-key precedent. `remainder` is the modern alias of §v0.1 `mod` — Racket's `remainder` (sign of the dividend) — and `mod` itself stays byte-identical (the §v0.37 `string-append`/`string-ref`/`string-length` and §v0.38 `assv`/`string-copy`/`substring` alias pattern — a separate named const whose body is the original's body with the name swapped into every message, NOT a shared reference). The three Racket integer-division operators complete the family alongside `/` (§v0.1 exact division) and `mod` (§v0.1): `quotient` truncates toward zero (`Math.trunc(args[0] / args[1])`), `remainder` takes the sign of the dividend (JS `%` already matches it — `(-7) % 2` → `-1`), `modulo` takes the sign of the divisor (`((a % b) + b) % b` — `((-7 % 2) + 2) % 2` → `1`). The family's defining contrast is pinned in the example program: `(remainder -7 2)` → `-1` vs `(modulo -7 2)` → `1`.
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.1 — mod (table entry, line 1807) — the inline-arity builtin whose exact stack all
+//   three v0.40 consts copy with the name swapped; it stays byte-identical:
+  mod: (args) => { if (args.length !== 2) throw new SxprError('builtin', `mod expects 2 arguments, got ${args.length}`); checkNumbers('mod', args); return args[0] % args[1]; },
+//   → `quotient expects 2 arguments, got <n>` · `remainder expects 2 arguments, got <n>` · `modulo expects 2 arguments, got <n>` (the inline template, name swapped)
+
+// v0.1 — checkNumbers (line 126) + renderArg (line 125) — the arithmetic-family number
+//   check shared by min/max/mod/abs; it stays byte-identical and is called with each
+//   new name. Its exact message form is `<name> expects numbers, got <renderArg(v)>`:
+function renderArg(v) { return typeof v === 'string' ? JSON.stringify(v) : format(v); }
+function checkNumbers(name, args) { for (const v of args) { if (typeof v !== 'number') throw new SxprError('builtin', `${name} expects numbers, got ${renderArg(v)}`); } }
+//   renderArg JSON-quotes strings (`"a"`) and formats everything else — so a string arg
+//   reports `got "a"` WITH QUOTES (unlike the v0.39 symbol=? rows, which use format and
+//   report `got a` raw):
+//   → `quotient expects numbers, got "a"` · `remainder expects numbers, got "a"` · `modulo expects numbers, got "a"`
+
+// v0.1 — / (table entry, line 1698) + fold (lines 20–29) — the exact-division sibling;
+//   both stay byte-identical. fold reduces a/b (single arg → 1/args[0]), so (/ 1 0)
+//   evaluates 1/0 → Infinity, and format renders numbers via String(v) (src/ast.js
+//   line 70) → `Infinity` (verified this session: runSource('(display (/ 1 0))') → "Infinity\n"):
+  '/': (args) => fold('/', args),
+//   (quotient 1 0) → Math.trunc(Infinity) → Infinity → renders `Infinity` — the SAME
+//   rendering as (/ 1 0); v0.40 adds NO new error for division by zero (§v0.40.1).
+```
+
+### v0.40.1 `quotient` — Racket's quotient: integer division truncating toward zero (src/builtins.js)
+
+The new const, appended after `booleanEqQFn` (line 1689) — `mod`'s exact stack (line 1807) with the name swapped, plus the truncating division:
+
+```js
+// v0.40 — quotient (Racket's quotient — integer division truncating toward zero).
+// mod's exact stack (table line 1807) with the name swapped + Math.trunc:
+const quotientFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `quotient expects 2 arguments, got ${args.length}`);
+  checkNumbers('quotient', args);
+  return Math.trunc(args[0] / args[1]);
+};
+```
+
+Table entry: `'quotient': quotientFn,` appended after `'boolean=?': booleanEqQFn,` (line 2033).
+
+| call | result | note |
+|---|---|---|
+| `(quotient 7 2)` | `3` | positive operands — truncation and floor agree |
+| `(quotient -7 2)` | `-3` | truncation toward zero — the Racket rule (`floor(-3.5)` would give `-4`); the lexer parses negative literals (verified this session via `test/casing.test.js` running `(number->string -3.5)` → `-3.5`) |
+| `(quotient 6 3)` | `2` | exact division |
+| `(quotient 10 3)` | `3` | |
+| `(quotient 1 0)` | `Infinity` | `Math.trunc(Infinity)` → `Infinity` — matches the existing `(/ 1 0)` rendering (`fold` → `1/0` → `Infinity` → `format` → `String(Infinity)` → `Infinity`); NO new error is added |
+
+### v0.40.2 `remainder` — the modern alias of §v0.1 `mod` (Racket's remainder — sign of the dividend) (src/builtins.js)
+
+The new const — `mod`'s exact stack with the name swapped and the identical body (JS `%` already equals Racket's `remainder`; `mod` itself stays byte-identical, the §v0.37/§v0.38 alias pattern):
+
+```js
+// v0.40 — remainder (the modern alias of §v0.1 mod — Racket's remainder, sign of the
+// dividend). mod's exact stack with the name swapped + the identical body (JS % already
+// equals Racket's remainder; mod itself stays byte-identical):
+const remainderFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remainder expects 2 arguments, got ${args.length}`);
+  checkNumbers('remainder', args);
+  return args[0] % args[1];
+};
+```
+
+Table entry: `'remainder': remainderFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(remainder 7 2)` | `1` | |
+| `(remainder -7 2)` | `-1` | sign of the dividend — the contrast with `modulo` |
+| `(remainder 7 -2)` | `1` | |
+| cross-check | — | every `remainder` result must equal `mod`'s for the same arguments (JS `%` is the same expression in both consts — the test asserts agreement on every pair) |
+
+`(remainder 1 0)` → `NaN` (`1 % 0` is JS `NaN`, rendered `NaN` by `format`) — the same value `mod` produces today; no new error.
+
+### v0.40.3 `modulo` — Racket's modulo (sign of the divisor) (src/builtins.js)
+
+The new const — `mod`'s exact stack with the name swapped, plus the standard JS floor-modulo idiom:
+
+```js
+// v0.40 — modulo (Racket's modulo — sign of the divisor). mod's exact stack with the
+// name swapped + the standard JS idiom for floor-modulo:
+const moduloFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `modulo expects 2 arguments, got ${args.length}`);
+  checkNumbers('modulo', args);
+  return ((args[0] % args[1]) + args[1]) % args[1];
+};
+```
+
+Table entry: `'modulo': moduloFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(modulo -7 2)` | `1` | vs `(remainder -7 2)` → `-1` — the family's defining contrast |
+| `(modulo 7 2)` | `1` | |
+| `(modulo 7 -2)` | `-1` | sign follows the divisor |
+| `(modulo -7 -2)` | `-1` | |
+
+`(modulo 1 0)` → `NaN` (`((1 % 0) + 0) % 0` → `NaN`) — same as `mod`'s JS `%` behavior; no new error.
+
+### v0.40.4 Exact-errors table (every v0.40 error case)
+
+All rows below; every message is `mod`'s inline arity template or `checkNumbers`'s message form with the name swapped (the originals quoted above). All are `'builtin'` phase.
+
+| builtin | call | message |
+|---|---|---|
+| `quotient` | `(quotient 7)` | `quotient expects 2 arguments, got 1` |
+| `quotient` | `(quotient 7 2 3)` | `quotient expects 2 arguments, got 3` |
+| `quotient` | `(quotient 1 "a")` | `quotient expects numbers, got "a"` |
+| `quotient` | `(quotient "a" 1)` | `quotient expects numbers, got "a"` (checkNumbers scans args in order — the first non-number wins) |
+| `remainder` | `(remainder 7)` | `remainder expects 2 arguments, got 1` |
+| `remainder` | `(remainder 7 2 3)` | `remainder expects 2 arguments, got 3` |
+| `remainder` | `(remainder 1 "a")` | `remainder expects numbers, got "a"` |
+| `modulo` | `(modulo 7)` | `modulo expects 2 arguments, got 1` |
+| `modulo` | `(modulo 7 2 3)` | `modulo expects 2 arguments, got 3` |
+| `modulo` | `(modulo 1 "a")` | `modulo expects numbers, got "a"` |
+
+Non-error rows (documented so the coder adds no new wording): `(quotient 1 0)` → `Infinity` (not an error — §v0.40.1); `(remainder 1 0)` / `(modulo 1 0)` → `NaN` (JS `%` by zero — the value `mod` already produces; no error).
+
+### v0.40.5 `examples/v40.sxpr` — feature tour with pinned stdout + brief-vs-shipped notes
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing — `bin/sxpr.js` is not touched):
+
+```
+(display (quotient 7 2))
+(display (quotient -7 2))
+(display (remainder -7 2))
+(display (modulo -7 2))
+(display (quotient 6 3))
+(display (remainder 7 2))
+(display (modulo 7 -2))
+(display (mod 7 2))
+(define v40 (quotient 10 3))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+3
+-3
+-1
+1
+2
+1
+-1
+1
+```
+
+**Brief-vs-shipped notes.** The brief's pinned stdout matches the shipped computation on all eight lines — each value re-derived this session from the exact const bodies (`Math.trunc(-7/2)` → `-3`; `-7 % 2` → `-1`; `((-7 % 2) + 2) % 2` → `1`; `7 % 2` → `1`; `(7 % -2)` → `1`; `((7 % -2) + -2) % -2` → `-1`; `7 % 2` → `1` for the `mod` row; `Math.trunc(10/3)` → `3` for the `define` row). v0.40 ships with ZERO corrections — the brief's stacks, rows and messages all match the shipped file (the §v0.28/v0.31–v0.35/v0.38/v0.39 zero-correction precedent). The standing lesson from v0.19–v0.22/v0.24/v0.26/v0.27/v0.29/v0.30/v0.36/v0.37 (when the codebase contradicts the brief, the codebase wins and the spec documents the truth) is applied here by re-deriving every pinned value from the code rather than trusting the brief's table — and the two agree, so there is nothing to document as a divergence (the v0.37 lesson — the workflow text listed line 7 as `ABC` where the shipped example correctly renders `ABc`, the file's own header being right — is the precedent for why the derivation, not the brief, is authoritative).
+
+### v0.40.6 v0.1–v0.39 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.39 precedent); `mod` (line 1807), `checkNumbers` (line 126), `renderArg` (line 125), `fold` (lines 20–29) and `'/'` (line 1698) are reused with their exact templates, not refactored.
+- `test/integerdiv.test.js`: created in v0.40 — the §v0.40.1–§v0.40.4 batteries in one file (all three builtins' rows, per the brief's fixed work-item list), direct + `runSource` shape (the §v0.32 `test/index.test.js` / §v0.38 `test/stringcopy.test.js` / §v0.39 `test/symbolequality.test.js` multi-feature-in-one-file precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('quotient')([7, 2])`-style; the string-arg rows pass JS strings and assert the JSON-quoted rendering (`got "a"`).
+- `test/builtins.test.js` / `test/numlib.test.js` / `test/intmath.test.js` / `test/numext.test.js`: the `mod`, `/`, `+`, `-`, `*`, `abs`, `min`, `max`, `expt`, `floor`/`ceil`/`round`/`sqrt`/`truncate` entries stay byte-identical → pass; `remainder` copies `mod`'s body with the name swapped as a separate const, NOT a shared reference (the §v0.37/§v0.38 alias precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `quotient`, `remainder`, `modulo` in sorted position (the §v0.12–§v0.39 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.

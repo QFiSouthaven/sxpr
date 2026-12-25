@@ -1688,6 +1688,31 @@ const booleanEqQFn = (args) => {
   return a === b; // JS identity on the two-value domain
 };
 
+// v0.40 — quotient (Racket's quotient — integer division truncating toward zero).
+// mod's exact stack (table line 1807) with the name swapped + Math.trunc:
+const quotientFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `quotient expects 2 arguments, got ${args.length}`);
+  checkNumbers('quotient', args);
+  return Math.trunc(args[0] / args[1]);
+};
+
+// v0.40 — remainder (the modern alias of §v0.1 mod — Racket's remainder, sign of the
+// dividend). mod's exact stack with the name swapped + the identical body (JS % already
+// equals Racket's remainder; mod itself stays byte-identical):
+const remainderFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remainder expects 2 arguments, got ${args.length}`);
+  checkNumbers('remainder', args);
+  return args[0] % args[1];
+};
+
+// v0.40 — modulo (Racket's modulo — sign of the divisor). mod's exact stack with the
+// name swapped + the standard JS idiom for floor-modulo:
+const moduloFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `modulo expects 2 arguments, got ${args.length}`);
+  checkNumbers('modulo', args);
+  return ((args[0] % args[1]) + args[1]) % args[1];
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2031,6 +2056,9 @@ export const BUILTIN_TABLE = {
   'substring': substringFn,
   'symbol=?': symbolEqQFn,
   'boolean=?': booleanEqQFn,
+  'quotient': quotientFn,
+  'remainder': remainderFn,
+  'modulo': moduloFn,
 };
 
 export function installGlobals(opts = {}) {

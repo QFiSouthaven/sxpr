@@ -1,0 +1,21 @@
+; v40.sxpr — v0.40 feature tour (SPEC.md §v0.40)
+; Run: node bin/sxpr.js examples/v40.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 3
+; -3
+; -1
+; 1
+; 2
+; 1
+; -1
+; 1
+
+(display (quotient 7 2))
+(display (quotient -7 2))
+(display (remainder -7 2))
+(display (modulo -7 2))
+(display (quotient 6 3))
+(display (remainder 7 2))
+(display (modulo 7 -2))
+(display (mod 7 2))
+(define v40 (quotient 10 3))
