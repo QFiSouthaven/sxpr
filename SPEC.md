@@ -10115,3 +10115,145 @@ a
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `caar`, `cdar`, `cadddr`, `cdddr` in sorted position (the §v0.12–§v0.43 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.
+
+## v0.45 — format (the template builtin)
+
+**Scope.** v0.45 adds exactly one feature — **`format`** (Racket's `format` — string templating; the dialect's first variadic builtin) — one new `BUILTIN_TABLE` entry and nothing else. The new const is `formatFn` (the §v0.19.1 named-const pattern), written in the v0.12+ arrow-const style (`const formatFn = (args) => {` — the `stringAppendFn`/`quotientFn`/`add1Fn` style, not a v0.1 `function` declaration, since the const's stack is the v0.12+ builtin family's, not the v0.1 accessor family's), reusing the module's existing helpers (`SxprError` line 1, `format` line 2, `checkString` line 106, `renderArg` line 125) and the inline-arity precedent (the `quotientFn`/`floorFn`/`add1Fn` family — custom inline arity checks, not `strArity`, since `format` is variadic and `strArity` is exact-N). Table count: 212 → 213 (`'format': formatFn,` appended after `'cdddr': cdddrFn,` at line 2237 — the v0.34–v0.44 quoted-key table style). §1–§7 and §v0.2–§v0.44 remain in force verbatim; this section extends §3.10 (builtin table: 212 → 213 entries); it adds no new value class (the return value is a plain JS string — `format`'s own renderer already handles strings), no new `format` case, no new error phase (every v0.45 error uses the existing `'builtin'` phase — the v0.12+ majority; `checkString` throws `'builtin'`, and the v0.1 accessor family's `'eval'` exception does not apply to string builtins), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.44. `format` RETURNS the built string — it does NOT print (`display` prints; the example idiom is `(display (format ...))`).
+
+**Files touched by v0.45** (every other path in the tree stays byte-identical to v0.44):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — one new const `formatFn` appended after `cdddrFn` (line 1878) per the §v0.19–§v0.44 named-const precedent; one entry appended to `BUILTIN_TABLE` (212 → 213: `'format': formatFn,` after `'cdddr': cdddrFn,` at line 2237); the 212 existing entries and every existing module helper byte-identical (the §v0.13–§v0.44 precedent) — `checkString` (line 106) and `renderArg` (line 125) are CALLED, not refactored; **no import changes** — `SxprError` (line 1) and `format` (line 2) are already imported and `formatFn` reuses BOTH (the const MUST be named `formatFn`, NEVER `format` — see the name-collision check below) |
+| `test/format.test.js` | create — the §v0.45.1 value battery (the seven example calls + `(format "")` → `''` + `(format "~n")` → `'\n'` + `(format "~~")` → `'~'` + `(format "~s" 42)` → `'42'` + `(format "~a" (quote (1 2)))` → `'(1 2)'` + `(format "~a~s~n" 1 2)` → `'12\n'`) + the six §v0.45.2 error rows the brief pins — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v45.sxpr` | create — the §v0.45.3 program (FIXED by the brief); header comment pins the 7-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.44 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the new name is auto-defined with no barrel or bin change (the §v0.13–§v0.44 precedent) |
+
+**Name-collision check (re-verified against the current 212-key table).** `format` is **NOT** an existing `BUILTIN_TABLE` key — re-verified here by a live `import('./src/builtins.js')` this session (the §v0.26–§v0.44 method, the §v0.40 near-miss lesson): `Object.keys(BUILTIN_TABLE).length` is exactly **212**, and the key list contains `write-file` but **no `format`, `write` or `print` key** — confirming the orchestrator's check. The module-level collision is the sharper half of the check: `src/builtins.js` **already imports a function named `format` from `./ast.js` at line 2** (`import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector } from './ast.js';` — the value renderer every error message in the file uses, from `checkNumber` at line 9 through `cdddrFn` at line 1875). A module-scope `const format = ...` would **shadow that import** — every `format(v)` call in the module (inside `checkString`, `checkNumber`, `carFn`, …) would then reference the new const (a string, not a function) instead of the import, breaking the whole module. The new const is therefore named **`formatFn`** and the table entry is **`'format': formatFn`** (the §v0.19.1 named-const pattern — the table speaks the quoted key; the JS identifier carries the `Fn` suffix). Table count: 212 → 213.
+
+### v0.45.1 `format` — Racket's format: string templating, the dialect's first variadic builtin (src/builtins.js)
+
+The new const, appended after `cdddrFn` (line 1878):
+
+```js
+// v0.45 — format (Racket's format — string templating; the dialect's first variadic
+// builtin). The const is named formatFn, NEVER format — line 2 already imports format
+// from ./ast.js (the value renderer every error message in this file uses), so a const
+// named format would shadow the import and break the whole module; the table entry is
+// 'format': formatFn (the §v0.19.1 named-const pattern). ARITY: inline at-least-1 check
+// (the quotientFn (line 1693)/floorFn (line 307)/add1Fn (line 1793) inline-arity
+// precedent — strArity is exact-N and stringAppendFn (line 1576) is strArity-2, so
+// format's at-least-1 check is a new inline form; the wording is the curryFn
+// (line 799)/min (line 1994)/max (line 1995) at-least-1 template at the 'builtin'
+// phase) + checkString (line 106) + the ~a/~s/~n/~~ directive engine reusing the
+// imported format and the module's renderArg (line 125):
+const formatFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'format expects at least 1 argument, got 0');
+  checkString('format', args[0]); // `format expects a string, got <format(v)>` — the v0.13 helper, exact wording name-swapped; strings render RAW (the v0.40 lesson)
+  const fmt = args[0];
+  let out = '';
+  let i = 0;
+  let ai = 1; // the next argument to consume — args[1..]
+  while (i < fmt.length) {
+    const ch = fmt[i];
+    if (ch !== '~') { out += ch; i += 1; continue; } // literal text copies through
+    if (i === fmt.length - 1) throw new SxprError('builtin', 'format: incomplete directive'); // a ~ as the final character
+    const d = fmt[i + 1];
+    if (d === 'a' || d === 's') {
+      if (ai >= args.length) throw new SxprError('builtin', 'format: too few arguments');
+      out += d === 'a' ? format(args[ai]) : renderArg(args[ai]); // the rendering split — §v0.45.1 below
+      ai += 1;
+      i += 2;
+    } else if (d === 'n') {
+      out += '\n'; i += 2; // consumes no argument
+    } else if (d === '~') {
+      out += '~'; i += 2; // consumes no argument
+    } else {
+      throw new SxprError('builtin', `format: unknown directive ~${d}`);
+    }
+  }
+  if (ai < args.length) throw new SxprError('builtin', 'format: too many arguments');
+  return out; // the built string — format does NOT print (display prints; the idiom is (display (format ...)))
+};
+```
+
+Table entry: `'format': formatFn,` appended after `'cdddr': cdddrFn,` (line 2237).
+
+**ARITY (inline, at-least-1).** The `quotientFn` (line 1693), `floorFn` (line 307) and `add1Fn` (line 1793) precedent is the custom inline arity check — `if (args.length !== N) throw new SxprError('builtin', ...)` written directly, not a `strArity` call. `strArity` (line 94) is exact-N and cannot express a variadic builtin (`stringAppendFn` at line 1576 is `strArity`-2 — NOT variadic, as the v0.45 brief's pre-grounding records), so `format`'s at-least-1 check is a new inline form worded per the `curryFn`/`min`/`max` at-least-1 template: `(format)` → `format expects at least 1 argument, got 0`, phase `'builtin'`.
+
+**TYPE.** `checkString('format', args[0])` — the line-106 helper, exact wording name-swapped: `` `${name} expects a string, got ${format(v)}` `` → `(format 5)` → `format expects a string, got 5`. The number renders via the imported `format` — the v0.40 lesson (strings render RAW via `format`, unlike `checkNumbers`'s `renderArg`) is here exercised through the helper itself.
+
+**DIRECTIVE ENGINE** (over `args[0]`, substituting `args[1..]` in order):
+
+| directive | effect | consumes an arg? | rendering |
+|---|---|---|---|
+| `~a` | append the next argument — **display** semantics | yes | `format(arg)` — the imported `./ast.js` renderer; strings RAW: `(format "~a" "hi")` → `hi` |
+| `~s` | append the next argument — **write** semantics | yes | `renderArg(arg)` (line 125, reused not reimplemented: `typeof v === 'string' ? JSON.stringify(v) : format(v)`) — strings quoted: `(format "~s" "hi")` → `"hi"`; `(format "~s" 42)` → `42` |
+| `~n` | append a newline `\n` | no | — |
+| `~~` | append a literal `~` | no | — |
+| `~<other>` | error `format: unknown directive ~<ch>` | — | — |
+| trailing `~` | error `format: incomplete directive` | — | — |
+
+**RENDERING SPLIT (the v0.40 lesson, now exercised by a builtin).** The dialect has always rendered values two ways — `format(v)` (display: strings RAW, `hi`) and `renderArg(v)` (write: strings JSON-quoted, `"hi"`; non-strings delegate to `format`). v0.45 is the first builtin that exposes BOTH sides in one call: `~a` takes the `format` path, `~s` takes the `renderArg` path, so `(format "~a" "hi")` → `hi` while `(format "~s" "hi")` → `"hi"` WITH quotes, and `(format "~s" 42)` → `42` (identical to the `~a` rendering — `renderArg` delegates to `format` for non-strings). The spec REUSES both helpers rather than reimplementing them (the §v0.37 `stringAppendFn` reuse precedent).
+
+**EDGE ROWS.**
+
+| call | result | note |
+|---|---|---|
+| `(format "")` | `''` | empty string — no args, no directives, nothing consumed |
+| `(format "~n")` | `'\n'` | one newline, no argument consumed |
+| `(format "no directives here")` | `no directives here` | the string unchanged — all literal text |
+| `(format "" 1)` | error `format: too many arguments` | the format string is consumed with `1` left over |
+
+### v0.45.2 Exact-errors table (every v0.45 error case)
+
+All rows below; every message is the §v0.45.1 engine's exact wording. All are `'builtin'` phase — the v0.12+ majority (`checkString` throws `'builtin'`; the v0.1 accessor family's `'eval'` exception does not apply to string builtins).
+
+| builtin | call | message |
+|---|---|---|
+| `format` | `(format)` | `format expects at least 1 argument, got 0` — the inline at-least-1 arity (the `curryFn`/`min`/`max` at-least-1 wording, phase `'builtin'`) |
+| `format` | `(format 5)` | `format expects a string, got 5` — `checkString('format', args[0])` (line 106), exact wording name-swapped; the number renders via `format` |
+| `format` | `(format "ab" 1)` | `format: too many arguments` — the format string fully consumed with `1` left over |
+| `format` | `(format "~a")` | `format: too few arguments` — `~a` with no argument left |
+| `format` | `(format "~a~a" 1)` | `format: too few arguments` — the second `~a` has no argument |
+| `format` | `(format "~x" 1)` | `format: unknown directive ~x` |
+| `format` | `(format "~")` | `format: incomplete directive` — a `~` as the final character |
+
+All seven rows verified by execution this session (the §v0.45.1 engine was run against every call above — each message reproduced character-for-character). The `test/format.test.js` battery pins the six rows the brief fixes (`(format)`, `(format 5)`, `(format "ab" 1)`, `(format "~a")`, `(format "~x" 1)`, `(format "~a~a" 1)`); the seventh wording (`incomplete directive`) is pinned here per the standing rule that the spec documents the engine's full error surface.
+
+### v0.45.3 `examples/v45.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these eight lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing — `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (format "hello ~a" "world"))
+(display (format "~a + ~a = ~a" 1 2 3))
+(display (format "~s says ~a" "hi" 42))
+(display (format "100~~"))
+(display (format "no directives here"))
+(display (format "~a~a~a" "a" "b" "c"))
+(display (format "~a items" (quote (1 2))))
+(define v45 (format "v~a" 45))
+```
+
+Pinned expected stdout — exactly 7 lines (the `define` line prints nothing):
+
+```
+hello world
+1 + 2 = 3
+"hi" says 42
+100~
+no directives here
+abc
+(1 2) items
+```
+
+**Pin derivation (the v0.44 lesson applied at brief-authoring time).** Every pinned line was re-derived by executing the §v0.45.1 algorithm on each example line this session: the eight calls yield `hello world`, `1 + 2 = 3`, `"hi" says 42`, `100~`, `no directives here`, `abc`, `(1 2) items`, and `v45` (bound by the `define`, printed by nothing) — the brief's seven pinned stdout lines match exactly, so there is no brief-vs-shipped divergence to document (unlike v0.44, whose brief row was corrected at authoring time; the v0.45 brief's pins were derived FROM the prose algorithm, per the standing rule). Line 3 pins `"hi" says 42` WITH quotes — the `~s`/`renderArg` side of the rendering split; line 7 pins `(1 2) items` — `format([1,2])` → `(1 2)` via the `~a` side.
+
+### v0.45.4 v0.1–v0.44 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending one key cannot break it (the §v0.13–§v0.44 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/format.test.js`: created in v0.45 — the §v0.45.1 value battery + the six §v0.45.2 error rows the brief pins, direct + `runSource` shape (the §v0.41 `test/pairaccessors.test.js` / §v0.44 `test/deepaccessors.test.js` precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('format')(['hello ~a', 'world'])`-style (the args array holds the format string and the values — `(format "~a + ~a = ~a" 1 2 3)` is `env.get('format')(['~a + ~a = ~a', 1, 2, 3])`); the `(format)` zero-args row is `env.get('format')([])`; error rows assert `err.phase === 'builtin'` and the exact message; value rows compare the returned JS string directly (`'hello world'`, `'"hi" says 42'` — quotes inside the string on the `~s` rows, `'\n'` on the `~n` rows).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `format` in sorted position (the §v0.12–§v0.44 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new test imports from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.

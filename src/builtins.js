@@ -1877,6 +1877,46 @@ function cdddrFn(args) {
   return v.slice(3);
 }
 
+// v0.45 — format (Racket's format — string templating; the dialect's first variadic
+// builtin). The const is named formatFn, NEVER format — line 2 already imports format
+// from ./ast.js (the value renderer every error message in this file uses), so a const
+// named format would shadow the import and break the whole module; the table entry is
+// 'format': formatFn (the §v0.19.1 named-const pattern). ARITY: inline at-least-1 check
+// (the quotientFn (line 1693)/floorFn (line 307)/add1Fn (line 1793) inline-arity
+// precedent — strArity is exact-N and stringAppendFn (line 1576) is strArity-2, so
+// format's at-least-1 check is a new inline form; the wording is the curryFn
+// (line 799)/min (line 1994)/max (line 1995) at-least-1 template at the 'builtin'
+// phase) + checkString (line 106) + the ~a/~s/~n/~~ directive engine reusing the
+// imported format and the module's renderArg (line 125):
+const formatFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'format expects at least 1 argument, got 0');
+  checkString('format', args[0]); // `format expects a string, got <format(v)>` — the v0.13 helper, exact wording name-swapped; strings render RAW (the v0.40 lesson)
+  const fmt = args[0];
+  let out = '';
+  let i = 0;
+  let ai = 1; // the next argument to consume — args[1..]
+  while (i < fmt.length) {
+    const ch = fmt[i];
+    if (ch !== '~') { out += ch; i += 1; continue; } // literal text copies through
+    if (i === fmt.length - 1) throw new SxprError('builtin', 'format: incomplete directive'); // a ~ as the final character
+    const d = fmt[i + 1];
+    if (d === 'a' || d === 's') {
+      if (ai >= args.length) throw new SxprError('builtin', 'format: too few arguments');
+      out += d === 'a' ? format(args[ai]) : renderArg(args[ai]); // the rendering split — §v0.45.1 below
+      ai += 1;
+      i += 2;
+    } else if (d === 'n') {
+      out += '\n'; i += 2; // consumes no argument
+    } else if (d === '~') {
+      out += '~'; i += 2; // consumes no argument
+    } else {
+      throw new SxprError('builtin', `format: unknown directive ~${d}`);
+    }
+  }
+  if (ai < args.length) throw new SxprError('builtin', 'format: too many arguments');
+  return out; // the built string — format does NOT print (display prints; the idiom is (display (format ...)))
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2235,6 +2275,7 @@ export const BUILTIN_TABLE = {
   'cdar': cdarFn,
   'cadddr': cadddrFn,
   'cdddr': cdddrFn,
+  'format': formatFn,
 };
 
 export function installGlobals(opts = {}) {

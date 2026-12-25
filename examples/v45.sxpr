@@ -1,0 +1,19 @@
+; v45.sxpr — v0.45 feature tour (SPEC.md §v0.45)
+; Run: node bin/sxpr.js examples/v45.sxpr
+; Pinned expected stdout — exactly the 7 lines after this comment block:
+; hello world
+; 1 + 2 = 3
+; "hi" says 42
+; 100~
+; no directives here
+; abc
+; (1 2) items
+
+(display (format "hello ~a" "world"))
+(display (format "~a + ~a = ~a" 1 2 3))
+(display (format "~s says ~a" "hi" 42))
+(display (format "100~~"))
+(display (format "no directives here"))
+(display (format "~a~a~a" "a" "b" "c"))
+(display (format "~a items" (quote (1 2))))
+(define v45 (format "v~a" 45))
