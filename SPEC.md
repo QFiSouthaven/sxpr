@@ -7044,3 +7044,242 @@ Derivation notes: line 1 `(union (quote (1 2 2 3)) (quote (2 3 4)))` → concat 
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `union`, `intersection`, `difference` in sorted position (the §v0.12–§v0.30 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` is imported from `../src/ast.js` directly (the §v0.29 `test/tail.test.js` import precedent) — no barrel change.
+
+## v0.32 — memq, list-index, vector-index
+
+**Scope.** v0.32 adds exactly three features — **`memq`** (a new `BUILTIN_TABLE` entry, 174 → 177: the `eq?`-matching sibling of §v0.12 `member` — `memberFn`'s exact shape (v0.12, line 681: `listArity('memq', args, 2)` → `checkListArg('memq', '', lst)`, `x` itself never type-checked) with the §v0.17.1 `assq` matching rule — the `eqValues` function at line 669 that `eqFn`/`assqFn` call, NOT `deepEqual` — in place of `member`'s `deepEqual` comparison, returning the first `eq?`-matching suffix), **`list-index`** (a new entry: the position-sibling of §v0.15 `find` — a new call of the existing §v0.15 `higherOrder` factory at line 538, returning the index of the first element where `f` returns non-false, else `#f`; index `0` renders as `0` because `0 !== false`) and **`vector-index`** (a new entry: the vector sibling of `list-index` — the `vectorRefFn` inline-arity shape at line 243 + `checkCallableB` at line 532 with `f` checked BEFORE `v` + `checkVectorArg` at line 197 + an `apply` loop over `v.items`) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.31 remain in force verbatim; this section extends §3.10 (builtin table: 174 → 177 entries); it adds no new value class, no new `format` case, no new error phase (every v0.32 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.31.
+
+**Files touched by v0.32** (every other path in the tree stays byte-identical to v0.31):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (174 → 177: `'memq'`, `'list-index'`, `'vector-index'`); the 174 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.31 named-const precedent — `memqFn` (`listArity('memq', args, 2)` → `memq expects 2 arguments, got <n>` — the v0.2 helper at line 100, exact match; then `checkListArg('memq', '', lst)` → `memq expects a list, got <formatted>` — the v0.2 helper at line 112; **`x` itself is NEVER type-checked** — the `memberFn` precedent; the loop body replaces `memberFn`'s `deepEqual(lst[i], x)` with `eqValues(x, lst[i])` — the §v0.17.1 `eq?` function at line 669 that `eqFn`/`assqFn` use, the `assq` matching rule, NOT `deepEqual`, `x`-first per `assqFn`'s `eqValues(k, el[0])` spelling), `listIndexFn` (a new call of the existing §v0.15 `higherOrder` factory at line 538 — the same helper that produces `existsFn`/`allFn`/`findFn`/`countFn`/`takeWhileFn`/`dropWhileFn`; the factory supplies ALL THREE error messages verbatim with the name replaced — arity `list-index expects 2 arguments, got <n>`, callable `list-index expects a function, got <formatted>` (`checkCallableB` at line 532 — `f` checked BEFORE `lst`, the factory's pinned order), list `list-index expects a list, got <formatted>` — zero new wording; the body is `findFn`'s scan (line 555) with the index returned instead of the element: `for (let i = 0; i < lst.length; i++) { if (apply(f, [lst[i]]) !== false) return i; } return false;`), `vectorIndexFn` (inline arity `vector-index expects 2 arguments, got <n>` — the `vectorRefFn` line 243 inline-arity precedent, the vector family uses inline arity, not `listArity` — + `checkCallableB('vector-index', f)` (the §v0.14 helper at line 532, `f` checked BEFORE `v` — the `higherOrder`/`sort-by`/`compose`/`curry`/`apply` f-first precedent) + `checkVectorArg('vector-index', v)` (the §v0.10 helper at line 197 → `vector-index expects a vector, got <formatted>`) + `for (let i = 0; i < v.items.length; i++) { if (apply(f, [v.items[i]]) !== false) return i; } return false;`); **no import changes** — `SxprError`, `format`, `Closure`, `Vector` and `apply` are all already imported (lines 1–4; `apply` is `export function apply(fn, args, label = 'closure')` at `src/eval.js` line 906) and `eqValues`/`checkCallableB`/`checkVectorArg`/`listArity`/`checkListArg`/`higherOrder` are this module's own helpers |
+| `test/memq.test.js` | create — the §v0.32.1 battery: value rows `((quote b)/(a b c b)` → `"(b c b)"` first-match suffix, `(quote z)/(a b c)` → `"#f"`, `(quote a)/(quote ())` → `"#f"`, `("a")/(a b)` → `"#f"` the string-vs-Sym row (a string is never `eq?` to a `Sym` — the `assq`/`assoc` cross-type distinction applied to member), `(1)/(1.5 1)` → `"(1)"`, `(1)/(1 2)` → `"(1 2)"`) + error rows (arity `1`/`3` → `memq expects 2 arguments, got <n>`; `(memq 5 5)` → `memq expects a list, got 5` — `x` never type-checked, the `lst` check is the only one; `(memq 5 (vector 1))` → `...got #(1)`) — all via direct + `runSource` (the §v0.31 `test/setops.test.js` shape; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `test/index.test.js` | create — the §v0.32.2/§v0.32.3 battery: `list-index` value rows (`(number?, (a 1 2))` → `"1"`, `(number?, (1 2))` → `"0"` — index 0 renders as `0`, `0 !== false`, `(number?, (a b))` → `"#f"`, `(number?, (quote ()))` → `"#f"`, `(even?, (1 3 4 5))` → `"2"`) + error rows (arity `1`/`3` → `list-index expects 2 arguments, got <n>`; `(list-index 5 (quote (1)))` → `list-index expects a function, got 5` — `f` checked FIRST; `(list-index 5 5)` → `...expects a function, got 5` — the function error wins, never the list error; `(list-index number? 5)` → `...expects a list, got 5`; `(list-index number? (vector 1))` → `...got #(1)`) AND `vector-index` value rows (`(number?, (vector (quote a) 1))` → `"1"`, `(number?, (vector 1 2))` → `"0"`, `(number?, (vector (quote a)))` → `"#f"`, `(number?, (vector))` → `"#f"`, `(number?, (vector 1 (quote a) 2))` → `"0"`) + error rows (arity `1`/`3` → `vector-index expects 2 arguments, got <n>`; `(vector-index 5 (vector))` → `vector-index expects a function, got 5` — `f` checked first; `(vector-index 5 5)` → `...expects a function, got 5`; `(vector-index number? 5)` → `...expects a vector, got 5`; `(vector-index number? (quote (1)))` → `...got (1)` — a list is not a Vector) — all via direct + `runSource` |
+| `examples/v32.sxpr` | create — the §v0.32.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.31 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.31 precedent) |
+
+**Name-collision check (re-verified against the current 174-key table).** All three names — `memq`, `list-index`, `vector-index` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 174 keys (the §v0.26/§v0.30 method): the list family carries `member`/`member?`/`assq`/`assoc`/`find`/`count` (plus `filter`/`remove`/`dedupe`/`append`/`zip`/`flatten`/`partition`/`group-by`/`take`/`drop`/`take-right`/`drop-right`/`list-tail`/`take-while`/`drop-while`/`reverse`/`length`/`list-ref`/`cons`/`list`/`last`/`butlast`/`sort`/`sort-by`/`union`/`intersection`/`difference` and the rest of the table) with **no `memq`** and **no `list-index`** — the only `eq?`-matching list lookup shipped is `assq` (line 1583), which takes an assoc list, not a flat list; the vector family carries `vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?` (plus `vector`/`list->vector`) with **no `vector-index`**. This confirms the orchestrator's check of the 174-key table (the list family has member/member?/assq/assoc/find/count but no memq and no list-index; the vector family has vector?/vector-length/vector-ref/vector-set!/vector-copy/vector-fill!/vector->list/vector-empty? but no vector-index). The three new keys add no aliasing and change no existing lookup. Table count: 174 → 177.
+
+**ALIAS CONVENTION.** v0.32 ships exactly three keys — `memq`, `list-index`, `vector-index` — with no alternate twins, following the §v0.23–§v0.31 single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). All three are plain lowercase keys, quoted in the table exactly as `'member': memberFn,` is spelled: `'memq': memqFn,` · `'list-index': listIndexFn,` · `'vector-index': vectorIndexFn,`. `memq` coexists with `member` the way `assq` coexists with `assoc` (v0.17) — a second lookup under a different matching rule, both entries byte-identical — and is **NOT** an alias of `member`: `member` matches via `deepEqual`, `memq` via `eqValues`, so the two differ on structural values (`(memq (quote (1)) (list (list 1)))` → `#f` where `(member (quote (1)) (list (list 1)))` → `((1))`). The brief's "assv in v0.25" citation is moot — no `assv` key exists anywhere in the repo (see the §v0.32.5 note). `list-index`/`vector-index` likewise coexist with `find`/`vector-ref` — the position-returning pair added beside the element-returning and index-taking operations, all existing entries byte-identical.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.12 — the member entry (line 681) whose exact shape memqFn copies with the
+//   name replaced — listArity 2, checkListArg on lst (x NEVER checked), the
+//   slice-on-first-match loop; memqFn swaps the comparison deepEqual → eqValues
+//   (the §v0.17.1 assq rule) and keeps everything else byte-identical:
+const memberFn = (args) => {
+  listArity('member', args, 2); // `member expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('member', '', lst); // `member expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(lst[i], x)) return lst.slice(i); // first equal? match — the §v0.12 member? matching rule
+  }
+  return false; // absent (or empty list) → #f
+};
+
+// v0.17 — the eq? rules (line 669 — the §v0.17.1 table; called by eqFn and
+//   assqFn; memqFn's comparison is THIS function, x-first per assqFn's
+//   `eqValues(k, el[0])` spelling — NOT deepEqual (the assq/assoc distinction
+//   applied to member: a string is never eq? to a Sym, 1 is never eq? to 1.5):
+function eqValues(a, b) {
+  if (typeof a === 'number' || typeof a === 'string' || typeof a === 'boolean') {
+    return typeof b === typeof a && a === b; // primitives match only within their own type — cross-type → false
+  }
+  if (a instanceof Sym) return b instanceof Sym && a.name === b.name; // value-identified by name (the parser/assoc/deepEqual rule)
+  return a === b; // Array/HashMap/Vector/Closure/Macro/Fiber/Watcher/builtin — reference identity; cross-type pairs → false
+}
+
+// v0.14 — the builtin-phase callable check (line 532 — the exact v0.11 handler-push!
+//   contract; NOT checkFunction — that helper's `expects a function as its first
+//   argument` shape belongs to map/filter/fold). higherOrder calls it with
+//   'list-index'; vectorIndexFn calls it directly with 'vector-index' — the name
+//   replaced, the wording `a function` verbatim, f checked BEFORE the container:
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+// v0.15 — the higher-order factory (line 538 — the same helper that produces
+//   existsFn/allFn/findFn/countFn/takeWhileFn/dropWhileFn; listIndexFn is a NEW
+//   CALL of it — the body is quoted verbatim — higherOrder('list-index', …)
+//   composes `builtin: list-index expects 2 arguments, got <n>`, `list-index
+//   expects a function, got <formatted>` and `list-index expects a list, got
+//   <formatted>` — all three byte-identical to exists?'s, with the name replaced;
+//   existsFn/allFn/findFn/countFn/takeWhileFn/dropWhileFn stay byte-identical):
+function higherOrder(name, fn) { // arity → f → lst → operation (the takeDrop factory shape)
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [f, lst] = args;
+    checkCallableB(name, f); // f checked BEFORE lst — pinned
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    return fn(f, lst);
+  };
+}
+
+// v0.15 — the find entry (line 555) whose scan listIndexFn/vectorIndexFn reuse
+//   with the INDEX returned instead of the element (the === false truthiness from
+//   allFn/existsFn — JS false is the only falsy value, so index 0 is truthy and
+//   renders as `0`):
+const findFn = higherOrder('find', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return x; } // the FIRST satisfying element, by identity
+  return false; // none → #f
+});
+
+// v0.10 — the vector type-check helper (line 197 — used by vector-ref/vector-set!/
+//   vector-length/vector->list/vector-copy/vector-fill!/vector-empty?):
+//   checkVectorArg('vector-index', v) composes `builtin: vector-index expects a
+//   vector, got <format(v)>` — a list arg renders `(1)` via format:
+function checkVectorArg(name, v) { if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`); }
+
+// v0.10 — the vector family's inline arity (vectorRefFn, line 243 — the vector
+//   family uses inline arity, not listArity/strArity; vectorIndexFn copies this
+//   wording with the name replaced — `vector-index expects 2 arguments, got <n>`):
+const vectorRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-ref expects 2 arguments, got ${args.length}`);
+```
+
+### v0.32.1 `memq` — eq?-based member (src/builtins.js)
+
+`(memq x lst)` — exactly two arguments (else `builtin: memq expects 2 arguments, got <n>` — `listArity`'s wording (v0.2, line 100) with the name replaced, byte-identical to `member`/`assq`/`remove`'s); then `lst` must be a list (else `builtin: memq expects a list, got <formatted value>` — `checkListArg`'s wording (v0.2, line 112) with the name replaced; **`x` itself is NEVER type-checked** — the `memberFn` precedent, so `(memq 5 5)` reports `got 5` from the `lst` check and `(memq 5 (vector 1))` reports `got #(1)` via `format`). The loop is `memberFn`'s exact shape (v0.12, line 681) with the comparison replaced: `if (eqValues(x, lst[i])) return lst.slice(i)` — `eqValues` is the §v0.17.1 `eq?` function at line 669 that `eqFn` and `assqFn` call (the `assq` matching rule, NOT `deepEqual`): primitives match only within their own type, `Sym`s match by name, everything else by reference identity; the `x`-first call order follows `assqFn`'s `eqValues(k, el[0])` spelling. Returns the first `eq?`-matching suffix; `#f` when absent or the list is empty. Unlike `assv`-style aliasing the brief cites (see the §v0.32.5 note), this is NOT an alias of `member` — `member` uses `deepEqual`, so the two differ on structural values: `(memq (quote (1)) (list (list 1)))` → `#f` (two distinct array references) where `(member (quote (1)) (list (list 1)))` → `((1))`.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'difference': differenceFn,`; the §v0.20–§v0.31 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.32 — eq?-based member (the §v0.12 member sibling with the §v0.17.1 assq
+// matching rule). memberFn's exact shape (v0.12, line 681) — listArity('memq',
+// args, 2) + checkListArg('memq','',lst) (x itself is NEVER type-checked — the
+// memberFn precedent) — with the loop's `deepEqual(lst[i], x)` replaced by
+// `eqValues(x, lst[i])` (the §v0.17.1 eq? function at line 669 that eqFn/assqFn
+// call — the assq rule, NOT deepEqual):
+const memqFn = (args) => {
+  listArity('memq', args, 2); // `memq expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('memq', '', lst); // `memq expects a list, got <format(lst)>` — the v0.2 helper, member's wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (eqValues(x, lst[i])) return lst.slice(i); // eq? rules (§v0.17.1) — the assq matching rule, NOT deepEqual (the member difference)
+  }
+  return false; // absent (or empty list) → #f
+};
+```
+
+**Pinned value rows.** `(memq (quote b) (quote (a b c b)))` → `(b c b)` (`eqValues(Sym b, Sym a)` false; `eqValues(Sym b, Sym b)` true at index 1 → `slice(1)` — the first-match suffix) · `(memq (quote z) (quote (a b c)))` → `#f` (absent) · `(memq (quote a) (quote ()))` → `#f` (empty list — the loop never runs) · `(memq "a" (quote (a b)))` → `#f` (a string is never `eq?` to a `Sym` — `eqValues("a", Sym("a"))` fails the `typeof b === typeof a` branch; the `assq`/`assoc` cross-type distinction applied to member) · `(memq 1 (quote (1.5 1)))` → `(1)` (`1 === 1.5` is false — numbers match only by value; the match at index 1 → `slice(1)`) · `(memq 1 (quote (1 2)))` → `(1 2)` (match at index 0 → `slice(0)`) · `(display (memq (quote b) (quote (a b c b))))` prints `(b c b)`.
+
+### v0.32.2 `list-index` — first true position (src/builtins.js)
+
+`(list-index f lst)` — exactly two arguments (else `builtin: list-index expects 2 arguments, got <n>` — the §v0.15 `higherOrder` arity wording at line 538, byte-identical to `exists?`/`all?`/`count`/`take-while`'s); then `f` must be callable (else `builtin: list-index expects a function, got <formatted value>` — `checkCallableB` at line 532, the v0.11 `handler-push!` contract wording with the name replaced; `f` is checked **BEFORE** `lst` — the factory's pinned order, so `(list-index 5 5)` reports the function error, never the list error); then `lst` must be a list (else `builtin: list-index expects a list, got <formatted value>` — a `Vector` arg reports `got #(1)` via `format`, a number `got 5`). The body is `findFn`'s scan (v0.15, line 555) with the **index** returned instead of the element: `for (let i = 0; i < lst.length; i++) { if (apply(f, [lst[i]]) !== false) return i; } return false;` — `f` applied via the §v0.2.7 `apply` path (`apply(f, [x])` — the same call `existsFn`/`allFn`/`findFn`/`countFn` make), truthiness the dialect's `=== false` convention (`allFn`/`existsFn`/`findFn`'s comparison — JS `false` is the only falsy value, so index `0` is truthy and `format` renders it as `0`), `f`'s errors propagate unchanged (the v0.20 `apply`/`hash-update!` precedent). Returns the index of the first element where `f` returns non-false, else `#f`. The position-sibling of `find` — `find` returns the element, `list-index` returns its position.
+
+**Reference implementation (appended after `'memq': memqFn,`; a new call of the existing §v0.15 factory — the §v0.30 `takeWhileFn`/`dropWhileFn` precedent):**
+
+```js
+// v0.32 — list-index (the position-sibling of §v0.15 find). A NEW call of the
+// existing §v0.15 higherOrder factory (line 538 — the same helper that produces
+// existsFn/allFn/findFn/countFn/takeWhileFn/dropWhileFn): the factory supplies
+// all three error messages verbatim with the name replaced — arity, callable
+// (checkCallableB line 532, f checked BEFORE lst) and list — zero new wording.
+// findFn's scan (line 555) with the index returned instead of the element:
+const listIndexFn = higherOrder('list-index', (f, lst) => {
+  for (let i = 0; i < lst.length; i++) {
+    if (apply(f, [lst[i]]) !== false) return i; // the FIRST index where f returns non-false — find's scan, index instead of element
+  }
+  return false; // none → #f; index 0 renders as `0` (0 !== false)
+});
+```
+
+**Pinned value rows.** `(list-index number? (quote (a 1 2)))` → `1` (`apply(number?, [Sym a])` false, `apply(number?, [1])` true at index 1) · `(list-index number? (quote (1 2)))` → `0` (index 0 renders as `0` — `0` is NOT `false` in the `=== false` convention) · `(list-index number? (quote (a b)))` → `#f` (no match) · `(list-index number? (quote ()))` → `#f` (empty list — the loop never runs) · `(list-index even? (quote (1 3 4 5)))` → `2` (`even?` false on 1 and 3, true on 4) · `(display (list-index number? (quote (a 1 2))))` prints `1`.
+
+### v0.32.3 `vector-index` — first true position in a vector (src/builtins.js)
+
+`(vector-index f v)` — exactly two arguments (else `builtin: vector-index expects 2 arguments, got <n>` — the **inline** arity of the vector family, `vectorRefFn`'s wording at line 243 with the name replaced; the vector family uses inline arity, not `listArity` — the `vector-ref`/`vector-set!`/`vector-length`/`vector-copy`/`vector-fill!`/`vector-empty?` precedent); then `f` must be callable (else `builtin: vector-index expects a function, got <formatted value>` — `checkCallableB` at line 532 with the name replaced; **`f` checked BEFORE `v`** — the `higherOrder`/`sort-by`/`compose`/`curry`/`apply` f-first precedent, so `(vector-index 5 5)` reports the function error, never the vector error); then `v` must be a `Vector` (else `builtin: vector-index expects a vector, got <formatted value>` — `checkVectorArg` at line 197 with the name replaced; a list arg reports `got (1)` via `format` — a list is not a `Vector`). The body is `listIndexFn`'s scan over `v.items`: `for (let i = 0; i < v.items.length; i++) { if (apply(f, [v.items[i]]) !== false) return i; } return false;` — `f` applied via the §v0.2.7 `apply` path, the `=== false` convention, `f`'s errors propagate. Returns the index of the first item where `f` returns non-false, else `#f`; index `0` renders as `0`. The vector sibling of `list-index` — the `vectorRefFn` inline-arity shape with the `higherOrder` check order (f before container).
+
+**Reference implementation (appended after `'list-index': listIndexFn,`):**
+
+```js
+// v0.32 — vector-index (the vector sibling of list-index). The vector family's
+// inline-arity shape — vectorRefFn's wording (line 243) with the name replaced:
+// `vector-index expects 2 arguments, got <n>` — then checkCallableB('vector-index',
+// f) (the §v0.14 helper at line 532, f checked BEFORE v — the higherOrder f-first
+// precedent), then checkVectorArg('vector-index', v) (the §v0.10 helper at line
+// 197), then listIndexFn's scan over v.items via the §v0.2.7 apply path:
+const vectorIndexFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-index expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-index', f); // f BEFORE v — the higherOrder precedent (line 532); `vector-index expects a function, got <format(f)>`
+  checkVectorArg('vector-index', v); // `vector-index expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  for (let i = 0; i < v.items.length; i++) {
+    if (apply(f, [v.items[i]]) !== false) return i; // first true index — the === false convention (allFn's comparison); 0 renders as `0`
+  }
+  return false; // none → #f
+};
+```
+
+**Pinned value rows.** `(vector-index number? (vector (quote a) 1))` → `1` (`apply(number?, [Sym a])` false, `apply(number?, [1])` true at index 1) · `(vector-index number? (vector 1 2))` → `0` (index 0 renders as `0`) · `(vector-index number? (vector (quote a)))` → `#f` · `(vector-index number? (vector))` → `#f` (empty vector — the loop never runs) · `(vector-index number? (vector 1 (quote a) 2))` → `0` (first item true) · `(display (vector-index number? (vector (quote a) 1)))` prints `1`.
+
+Table entries (appended after `'difference': differenceFn,`): `'memq': memqFn,` · `'list-index': listIndexFn,` · `'vector-index': vectorIndexFn,`
+
+### v0.32.4 Exact-errors table (every v0.32 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('memq')([new Sym('b')])` | `builtin: memq expects 2 arguments, got 1` |
+| builtin | `env.get('memq')([new Sym('b'), [1], 5])` | `builtin: memq expects 2 arguments, got 3` |
+| builtin | `env.get('memq')([5, 5])` | `builtin: memq expects a list, got 5` (`x` is NEVER type-checked — the `memberFn` precedent; `lst` is the only checked arg) |
+| builtin | `env.get('memq')([5, new Vector([1])])` | `builtin: memq expects a list, got #(1)` (a Vector is not an Array — `format` renders `#(1)`) |
+| builtin | `env.get('list-index')([env.get('number?')])` | `builtin: list-index expects 2 arguments, got 1` |
+| builtin | `env.get('list-index')([env.get('number?'), [1], 5])` | `builtin: list-index expects 2 arguments, got 3` |
+| builtin | `env.get('list-index')([5, [1]])` | `builtin: list-index expects a function, got 5` (`f` checked BEFORE `lst` — the factory's pinned order; the list check never runs) |
+| builtin | `env.get('list-index')([5, 5])` | `builtin: list-index expects a function, got 5` (both args bad — `f`'s error wins; the `checkCallableB` wording is `a function`, never `a callable`) |
+| builtin | `env.get('list-index')([env.get('number?'), 5])` | `builtin: list-index expects a list, got 5` |
+| builtin | `env.get('list-index')([env.get('number?'), new Vector([1])])` | `builtin: list-index expects a list, got #(1)` (a Vector is not an Array — `format` renders `#(1)`; the `take`/`list-tail` precedent) |
+| builtin | `env.get('vector-index')([env.get('number?')])` | `builtin: vector-index expects 2 arguments, got 1` |
+| builtin | `env.get('vector-index')([env.get('number?'), new Vector([1]), 5])` | `builtin: vector-index expects 2 arguments, got 3` |
+| builtin | `env.get('vector-index')([5, new Vector()])` | `builtin: vector-index expects a function, got 5` (`f` checked BEFORE `v` — the `higherOrder` precedent; the vector check never runs) |
+| builtin | `env.get('vector-index')([5, 5])` | `builtin: vector-index expects a function, got 5` (both args bad — `f`'s error wins) |
+| builtin | `env.get('vector-index')([env.get('number?'), 5])` | `builtin: vector-index expects a vector, got 5` |
+| builtin | `env.get('vector-index')([env.get('number?'), [1]])` | `builtin: vector-index expects a vector, got (1)` (a list is not a Vector — `format` renders `(1)`) |
+
+(All v0.32 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(memq 5 5)`, `(list-index 5 5)` or `(vector-index number? 5)` reach the table entries and produce the same messages as the direct calls above. `memq` inherits both messages from the §v0.2 `listArity`/`checkListArg` pair with the name replaced — `x` itself is never checked, the `memberFn` precedent; `list-index` inherits all three from the §v0.15 `higherOrder` factory with the name replaced — the check order (arity → f → lst) means `(list-index 5 5)` reports the function error, not the list error; `vector-index` composes the vector family's inline arity (the `vectorRefFn` line 243 shape) + `checkCallableB` (f before v) + `checkVectorArg` — zero new wording anywhere. The arity rows the tests pin are `1` and `3` args for all three names, per the v0.32 brief.)
+
+### v0.32.5 `examples/v32.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.32 brief — do not alter it. File content (pinned):
+
+```
+; v32.sxpr — v0.32 feature tour (SPEC.md §v0.32)
+; Run: node bin/sxpr.js examples/v32.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (b c b)
+; #f
+; #f
+; 1
+; 0
+; #f
+; 1
+; 0
+
+(display (memq (quote b) (quote (a b c b))))
+(display (memq (quote z) (quote (a b c))))
+(display (memq "a" (quote (a b))))
+(display (list-index number? (quote (a 1 2))))
+(display (list-index number? (quote (1 2))))
+(display (list-index number? (quote (a b))))
+(display (vector-index number? (vector (quote a) 1)))
+(display (vector-index number? (vector 1 2)))
+(define xs (quote (a b c)))
+```
+
+Derivation notes: line 1 `(memq (quote b) (quote (a b c b)))` → `eqValues(Sym b, Sym a)` false, `eqValues(Sym b, Sym b)` true at index 1 → `slice(1)` → `(b c b)`; line 2 `(memq (quote z) (quote (a b c)))` → no match → `false` → `#f`; line 3 `(memq "a" (quote (a b)))` → `eqValues("a", Sym("a"))` false (cross-type) and `eqValues("a", Sym("b"))` false → `#f`; line 4 `(list-index number? (quote (a 1 2)))` → `apply(number?, [Sym a])` false, `apply(number?, [1])` true → `1`; line 5 `(list-index number? (quote (1 2)))` → first element true → `0` (renders as `0` — `0 !== false`); line 6 `(list-index number? (quote (a b)))` → `#f`; line 7 `(vector-index number? (vector (quote a) 1))` → `apply(number?, [Sym a])` false, `apply(number?, [1])` true → `1`; line 8 `(vector-index number? (vector 1 2))` → `0`; line 9 `(define xs (quote (a b c)))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.32 brief was pre-grounded against the shipped code and every pinned row above was re-derived against `src/builtins.js`: the six `memq` rows reproduce under `memberFn`'s shape (line 681) with `eqValues` (line 669) in place of `deepEqual`; the five `list-index` rows reproduce under the §v0.15 `higherOrder` factory (line 538) + the §v0.2.7 `apply` path; the five `vector-index` rows reproduce under the `vectorRefFn` inline-arity shape (line 243) + `checkCallableB` (line 532) + `checkVectorArg` (line 197); and the 8-line stdout matches the brief's pinned block exactly. One citation slip, documented per the standing lesson: the brief cites "assv in v0.25" as an alias precedent for `memq`, but no `assv` key exists anywhere in the repo (the v0.25 round shipped `pair?`/`butlast`/`string-pad`; the table carries `assoc` and `assq` but never `assv`) — the comparison is moot, and `memq` stands as a genuine new entry, not an alias of `member` (the two differ on structural values: `(memq (quote (1)) (list (list 1)))` → `#f` vs `(member (quote (1)) (list (list 1)))` → `((1))`). The prior open discrepancies (the §v0.30 `("banana","a")` → `3`-vs-`2` arithmetic slip, §v0.29 `(list-tail (quote (a b)) 5)` → `()`-vs-`(a b)`, §v0.27 `("HELLO","LO")` → `#f`-vs-`#t`, §v0.26 `("ababab","b")` → `3`-vs-`5`) are unchanged and none of them touches v0.32.
+
+### v0.32.6 v0.1–v0.31 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.31 precedent); `listArity`, `checkListArg`, `higherOrder`, `checkCallableB`, `checkVectorArg`, `eqValues` and the `apply` import are reused with their exact templates, not refactored.
+- `test/memq.test.js` / `test/index.test.js`: created in v0.32 — the §v0.32.1–§v0.32.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.31 `test/setops.test.js` / §v0.30 `test/while.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/eq.test.js` / `test/assoc.test.js` / `test/higher.test.js` / `test/vector.test.js` / `test/vext.test.js` / `test/setops.test.js`: `eqValues`, `eqFn`, `assqFn`, `memberFn`, the `higherOrder` family (`exists?`/`all?`/`find`/`count`/`take-while`/`drop-while`) and the vector family are byte-identical → pass; `eqValues`/`checkCallableB`/`checkVectorArg`/`higherOrder`/`listArity`/`checkListArg` each gain new callers, not a change (the §v0.30 `higherOrder`-gains-two-calls / §v0.31 `listArity`-gains-three-callers precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `memq`, `list-index`, `vector-index` in sorted position (the §v0.12–§v0.31 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` is imported from `../src/ast.js` directly (the §v0.29 `test/tail.test.js` import precedent) — no barrel change.

@@ -1,0 +1,21 @@
+; v32.sxpr — v0.32 feature tour (SPEC.md §v0.32)
+; Run: node bin/sxpr.js examples/v32.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (b c b)
+; #f
+; #f
+; 1
+; 0
+; #f
+; 1
+; 0
+
+(display (memq (quote b) (quote (a b c b))))
+(display (memq (quote z) (quote (a b c))))
+(display (memq "a" (quote (a b))))
+(display (list-index number? (quote (a 1 2))))
+(display (list-index number? (quote (1 2))))
+(display (list-index number? (quote (a b))))
+(display (vector-index number? (vector (quote a) 1)))
+(display (vector-index number? (vector 1 2)))
+(define xs (quote (a b c)))

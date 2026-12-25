@@ -1308,6 +1308,53 @@ const differenceFn = (args) => {
   return deduped.filter((el) => !b.some((y) => deepEqual(el, y))); // NEW array
 };
 
+// v0.32 — eq?-based member (the §v0.12 member sibling with the §v0.17.1 assq
+// matching rule). memberFn's exact shape (v0.12, line 681) — listArity('memq',
+// args, 2) + checkListArg('memq','',lst) (x itself is NEVER type-checked — the
+// memberFn precedent) — with the loop's `deepEqual(lst[i], x)` replaced by
+// `eqValues(x, lst[i])` (the §v0.17.1 eq? function at line 669 that eqFn/assqFn
+// call — the assq rule, NOT deepEqual):
+const memqFn = (args) => {
+  listArity('memq', args, 2); // `memq expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('memq', '', lst); // `memq expects a list, got <format(lst)>` — the v0.2 helper, member's wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (eqValues(x, lst[i])) return lst.slice(i); // eq? rules (§v0.17.1) — the assq matching rule, NOT deepEqual (the member difference)
+  }
+  return false; // absent (or empty list) → #f
+};
+
+// v0.32 — list-index (the position-sibling of §v0.15 find). A NEW call of the
+// existing §v0.15 higherOrder factory (line 538 — the same helper that produces
+// existsFn/allFn/findFn/countFn/takeWhileFn/dropWhileFn): the factory supplies
+// all three error messages verbatim with the name replaced — arity, callable
+// (checkCallableB line 532, f checked BEFORE lst) and list — zero new wording.
+// findFn's scan (line 555) with the index returned instead of the element:
+const listIndexFn = higherOrder('list-index', (f, lst) => {
+  for (let i = 0; i < lst.length; i++) {
+    if (apply(f, [lst[i]]) !== false) return i; // the FIRST index where f returns non-false — find's scan, index instead of element
+  }
+  return false; // none → #f; index 0 renders as `0` (0 !== false)
+});
+
+// v0.32 — vector-index (the vector sibling of list-index). The vector family's
+// inline-arity shape — vectorRefFn's wording (line 243) with the name replaced:
+// `vector-index expects 2 arguments, got <n>` — then checkCallableB('vector-index',
+// f) (the §v0.14 helper at line 532, f checked BEFORE v — the higherOrder f-first
+// precedent), then checkVectorArg('vector-index', v) (the §v0.10 helper at line
+// 197), then listIndexFn's scan over v.items via the §v0.2.7 apply path:
+const vectorIndexFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-index expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-index', f); // f BEFORE v — the higherOrder precedent (line 532); `vector-index expects a function, got <format(f)>`
+  checkVectorArg('vector-index', v); // `vector-index expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 empty-vector row must return #f, not crash (the ast.js constructor takes no default and stays byte-identical to v0.31)
+  for (let i = 0; i < items.length; i++) {
+    if (apply(f, [items[i]]) !== false) return i; // first true index — the === false convention (allFn's comparison); 0 renders as `0`
+  }
+  return false; // none → #f
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1628,6 +1675,9 @@ export const BUILTIN_TABLE = {
   'union': unionFn,
   'intersection': intersectionFn,
   'difference': differenceFn,
+  'memq': memqFn,
+  'list-index': listIndexFn,
+  'vector-index': vectorIndexFn,
 };
 
 export function installGlobals(opts = {}) {
