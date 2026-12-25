@@ -1452,6 +1452,63 @@ const hashForEachFn = (args) => {
   return false; // the inline for-each lambda's return (table line 1606) — renders #f (the v0.33 vectorForEachFn precedent)
 };
 
+// v0.35 — vector-count (the vector sibling of §v0.1 count). The vector family's
+// inline-arity shape — vectorIndexFn's wording (line 1346) with the name replaced:
+// `vector-count expects 2 arguments, got <n>` — then checkCallableB('vector-count',
+// f) (f BEFORE v — the higherOrder precedent (line 532), the v0.32 vector-index /
+// v0.33 vector-map precedent; Racket's (vector-count proc vec) agrees), then
+// checkVectorArg('vector-count', v) (the §v0.10 helper at line 197), then the v0.32
+// v.items === undefined guard, then countFn's no-short-circuit count (line 559)
+// over v.items — a truthy-but-not-true apply result still counts (the !== false
+// rule):
+const vectorCountFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-count expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-count', f); // f BEFORE v — the higherOrder precedent (line 532); `vector-count expects a function, got <format(f)>`
+  checkVectorArg('vector-count', v); // `vector-count expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent (the ast.js constructor takes no default and stays byte-identical to v0.34)
+  let n = 0;
+  for (const x of items) { if (apply(f, [x]) !== false) n++; } // countFn's body (line 559) — no short-circuit; f runs on every item
+  return n; // empty vector → 0
+};
+
+// v0.35 — vector-member (the vector sibling of §v0.12 member). The vector family's
+// inline-arity shape — vectorRefFn's wording (line 243) with the name replaced:
+// `vector-member expects 2 arguments, got <n>` — then checkVectorArg('vector-member',
+// v) (the §v0.10 helper at line 197; x is NEVER type-checked — the memberFn
+// precedent at line 681, the collection is the only checked arg), then the v0.32
+// v.items === undefined guard, then memberFn's deepEqual scan (line 685 — the
+// exported deepEqual at line 165, NOT eqValues, which memq uses separately)
+// returning the FIRST matching index or false (Racket's (vector-member v vec)
+// value-first order and index return; index 0 renders as `0` — the listIndexFn
+// line 1337 precedent):
+const vectorMemberFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-member expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [x, v] = args;
+  checkVectorArg('vector-member', v); // `vector-member expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced; x never checked
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent
+  for (let i = 0; i < items.length; i++) {
+    if (deepEqual(items[i], x)) return i; // first deepEqual match — memberFn's scan rule (line 685); returns the INDEX (Racket's (vector-member v vec)), not the tail
+  }
+  return false; // absent (or empty vector) → #f
+};
+
+// v0.35 — subset? (the predicate sibling of §v0.31 union/intersection/difference).
+// The v0.31 set-op helper pair — listArity('subset?', args, 2) +
+// checkListArg('subset?', '', a) then checkListArg('subset?', '', b) (a BEFORE b —
+// the pinned union/intersection/difference order, lines 1270/1286/1302) — with the
+// body a.every((el) => b.some((y) => deepEqual(el, y))): intersectionFn's matching
+// rule (line 1292's b.some via the exported deepEqual at line 165). No dedupe —
+// set semantics; duplicates in a do not change the answer. Returns a plain JS
+// boolean (#t/#f):
+const subsetQFn = (args) => {
+  listArity('subset?', args, 2); // `subset? expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('subset?', '', a); // a BEFORE b — pinned; `subset? expects a list, got <format(a)>`
+  checkListArg('subset?', '', b); // `subset? expects a list, got <format(b)>` — same wording
+  return a.every((el) => b.some((y) => deepEqual(el, y))); // intersectionFn's matching rule; no dedupe needed (set semantics)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1781,6 +1838,9 @@ export const BUILTIN_TABLE = {
   'vector-append': vectorAppendFn,
   'hash-map': hashMapFn,
   'hash-for-each': hashForEachFn,
+  'vector-count': vectorCountFn,
+  'vector-member': vectorMemberFn,
+  'subset?': subsetQFn,
 };
 
 export function installGlobals(opts = {}) {

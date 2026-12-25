@@ -1,0 +1,21 @@
+; v35.sxpr — v0.35 feature tour (SPEC.md §v0.35)
+; Run: node bin/sxpr.js examples/v35.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 2
+; 0
+; 0
+; 1
+; #f
+; #t
+; #f
+; #t
+
+(display (vector-count number? (vector 1 (quote a) 2)))
+(display (vector-count number? (vector)))
+(display (vector-count number? (vector (quote a))))
+(display (vector-member (quote b) (vector (quote a) (quote b) (quote c))))
+(display (vector-member (quote z) (vector (quote a))))
+(display (subset? (quote (1 2)) (quote (1 2 3))))
+(display (subset? (quote (1 4)) (quote (1 2 3))))
+(display (subset? (quote ()) (quote ())))
+(define v35 (vector 1 2))

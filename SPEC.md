@@ -7813,3 +7813,303 @@ Derivation notes: line 1 `(define h (hash))` prints nothing (the §5 echo rule s
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `vector-append`, `hash-map`, `hash-for-each` in sorted position (the §v0.12–§v0.33 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`); `Vector`/`Sym`/`HashMap` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` / §v0.33 `test/vectormap.test.js` import precedent) — no barrel change.
+
+## v0.35 — vector-count, vector-member, subset?
+
+**Scope.** v0.35 adds exactly three features — **`vector-count`** (a new `BUILTIN_TABLE` entry, 183 → 186: the vector sibling of §v0.1 `count` — `countFn`'s shape (line 559) via the §v0.15 `higherOrder` check order (line 538: arity → `checkCallableB f` BEFORE the collection → collection check → `fn(f, lst)`) and `countFn`'s body (the no-short-circuit loop — count every item where `apply(f, [x]) !== false`; a truthy-but-not-`true` return still counts), expressed with the vector family's own check stack — inline arity `vector-count expects 2 arguments, got <n>` + `checkCallableB('vector-count', f)` (line 532 — **f checked FIRST**, the iteration family's f-first convention, which Racket's `(vector-count proc vec)` agrees with) + `checkVectorArg('vector-count', v)` (line 197) + the v0.32 `v.items === undefined` guard — the §v0.32 `vectorIndexFn` / §v0.33 `vectorMapFn` precedent of expressing the higherOrder check order with the vector family's inline helpers instead of the factory (the factory's `Array.isArray(lst)` check cannot accept a Vector), **`vector-member`** (a new entry: the vector sibling of the list-side `member` (line 681) — `memberFn`'s shape where the **collection is the only type-checked argument** (`x` is never checked — the member precedent) and the match test is the exported `deepEqual` (line 165 — **NOT** `eqValues`, which `memq` uses separately); Racket's `(vector-member v vec)` is value-first, matching `member(x lst)`'s value-first order; inline arity `vector-member expects 2 arguments, got <n>` + `checkVectorArg('vector-member', v)` (line 197) + the v0.32 `v.items === undefined` guard + `memberFn`'s deepEqual scan returning the **first matching index** or `false` (an index of `0` renders as `0`, never `#f` — the §v0.32 `listIndexFn` line 1337 precedent)), and **`subset?`** (a new entry: the predicate sibling of §v0.31 `union`/`intersection`/`difference` — reuses the v0.31 set-op helper pair `listArity('subset?', args, 2)` + `checkListArg('subset?', '', a)` then `checkListArg('subset?', '', b)` (a-then-b, the pinned union/intersection/difference order) with the body `a.every((el) => b.some((y) => deepEqual(el, y)))` — `intersectionFn`'s `b.some` via `deepEqual` matching rule (line 1292); no dedupe needed (set semantics — duplicates in `a` do not change the answer); returns a plain JS boolean (`#t`/`#f`)) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.34 remain in force verbatim; this section extends §3.10 (builtin table: 183 → 186 entries); it adds no new value class, no new `format` case, no new error phase (every v0.35 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.34.
+
+**Files touched by v0.35** (every other path in the tree stays byte-identical to v0.34):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (183 → 186: `'vector-count': vectorCountFn,` · `'vector-member': vectorMemberFn,` · `'subset?': subsetQFn,`); the 183 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.34 named-const precedent — `vectorCountFn` (inline arity `vector-count expects 2 arguments, got <n>` + `checkCallableB('vector-count', f)` (line 532, f BEFORE v) + `checkVectorArg('vector-count', v)` (line 197) + the v0.32 `v.items === undefined` guard + `countFn`'s no-short-circuit count body (line 559: `let n = 0; for (const x of items) { if (apply(f, [x]) !== false) n++; } return n;` — a truthy-but-not-`true` apply result still counts)), `vectorMemberFn` (inline arity `vector-member expects 2 arguments, got <n>` + `checkVectorArg('vector-member', v)` (line 197 — `x` never checked, the memberFn precedent) + the v0.32 guard + `memberFn`'s deepEqual scan (line 685) returning the first index or `false`), `subsetQFn` (`listArity('subset?', args, 2)` + `checkListArg('subset?', '', a)` then `checkListArg('subset?', '', b)` + `a.every((el) => b.some((y) => deepEqual(el, y)))`); **no import changes** — `SxprError`, `format`, `Closure` and `apply` are already imported (lines 1–4) and `checkCallableB` (line 532), `checkVectorArg` (line 197), `deepEqual` (line 165), `listArity` (line 100) and `checkListArg` (line 112) are this module's own helpers |
+| `test/vectorcount.test.js` | create — the §v0.35.1/§v0.35.2 battery: `vector-count` value rows (`(number? (vector 1 (quote a) 2))` → `2`; `(number? (vector))` → `0`; `(number? (vector (quote a)))` → `0`; `(even? (vector 1 2 3 4))` → `2`) + error rows (`(number?)` → `vector-count expects 2 arguments, got 1`; `(5 (vector))` → `...expects a function, got 5` — f checked before v; `(number? 5)` → `...expects a vector, got 5`; `(number? (quote (1)))` → `...got (1)`) AND `vector-member` value rows (`((quote b) (vector (quote a) (quote b) (quote c)))` → `1`; `((quote z) (vector (quote a)))` → `#f`; `(1 (vector 1 1))` → `0` — first match; `("a" (vector (quote a)))` → `#f` — deepEqual distinguishes the string from the Sym; `((quote a) (vector))` → `#f`) + error rows (`((quote a))` → `vector-member expects 2 arguments, got 1`; `((quote a) 5)` → `...expects a vector, got 5`; `((quote a) (quote (a)))` → `...got (a)`) — all via direct + `runSource` (the §v0.32 `test/index.test.js` shape; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `test/subset.test.js` | create — the §v0.35.3 battery: value rows (`((quote (1 2)) (quote (1 2 3)))` → `#t`; `((quote (1 4)) (quote (1 2 3)))` → `#f`; `((quote ()) (quote ()))` → `#t` — every on empty is true; `((quote ()) (quote (1)))` → `#t`; `((quote (1)) (quote ()))` → `#f`; `((quote (1 1)) (quote (1)))` → `#t` — duplicates ignored; `((quote (a)) (list "a"))` → `#f` — deepEqual distinguishes) + error rows (`((quote (1)))` → `subset? expects 2 arguments, got 1`; `(5 (quote (1)))` → `subset? expects a list, got 5` — a checked first; `((quote (1)) 5)` → `...got 5`; `((quote (1)) (quote (2)) 3)` → `...got 3`) — all via direct + `runSource` |
+| `examples/v35.sxpr` | create — the §v0.35.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.34 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.34 precedent) |
+
+**Name-collision check (re-verified against the current 183-key table).** All three names — `vector-count`, `vector-member`, `subset?` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 183 keys (the §v0.26/§v0.30/§v0.34 method): the vector family carries `vector`/`vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?`/`vector-index`/`vector-map`/`vector-for-each`/`vector-append` (plus `list->vector`) with **no `vector-count`** and **no `vector-member`**; the list family carries `member`/`memq`/`assq`/`assoc`/`union`/`intersection`/`difference`/`dedupe`/`flatten`/`partition`/`group-by`/`zip`/`replicate`/`range` (plus `cons`/`car`/`cdr`/`list`/`length`/`list-ref`/`reverse`/`append`/`take`/`drop`/`last`/`member?`/`remove`/`list-set!`/`list-copy`/`list-tail`/`list->string`/`list-index`) with **no `subset?`**. This confirms the orchestrator's check of the 183-key table (the vector family has vector/vector?/vector-length/vector-ref/vector-set!/vector-copy/vector-fill!/vector->list/vector-empty?/vector-index/vector-map/vector-for-each but no vector-count and no vector-member; the list family has member/memq/assq/assoc/union/intersection/difference/dedupe/flatten/partition/group-by/zip/replicate/range but no subset?). The three new keys add no aliasing and change no existing lookup. Table count: 183 → 186.
+
+**ALIAS CONVENTION.** v0.35 ships exactly three keys — `vector-count`, `vector-member`, `subset?` — with no alternate twins, following the §v0.23–§v0.34 single-key precedent (the codebase carries no mandatory alias rule). All three are quoted in the table exactly as `'vector-index': vectorIndexFn,` is spelled: `'vector-count': vectorCountFn,` · `'vector-member': vectorMemberFn,` · `'subset?': subsetQFn,`. `vector-count` is **NOT** an alias of §v0.1 `count` — `count` takes `(f list)`; `vector-count` takes `(f v)` and iterates a `Vector`'s items (the §v0.33 `vector-map`-beside-`map` precedent). `vector-member` is **NOT** an alias of §v0.12 `member` — `member` takes `(x lst)` and returns the matching TAIL; `vector-member` takes `(x v)` and returns the matching INDEX (Racket's `(vector-member v vec)` return shape; the §v0.32 `memq`-beside-`member` and `vector-index`-beside-`list-index` coexistence precedents). `subset?` is **NOT** an alias of §v0.12 `member?` — `member?` tests one value's presence in one list; `subset?` tests whether every element of one list appears in another (the §v0.31 set-op family's predicate sibling).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.15 — the higherOrder factory (line 538) — the check order vectorCountFn mirrors
+//   with the vector family's own helpers (arity → checkCallableB f BEFORE the
+//   collection → collection check → fn(f, lst)); the factory's `Array.isArray(lst)`
+//   check cannot accept a Vector, so vector-count is the vectorIndexFn/vectorMapFn
+//   pattern — inline arity + checkCallableB + checkVectorArg — not a factory call.
+//   higherOrder itself stays byte-identical:
+function higherOrder(name, fn) { // arity → f → lst → operation (the takeDrop factory shape)
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [f, lst] = args;
+    checkCallableB(name, f); // f checked BEFORE lst — pinned
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    return fn(f, lst);
+  };
+}
+
+// v0.15 — countFn (line 559) — the no-short-circuit counting body vectorCountFn
+//   copies over v.items (every item whose apply result is `!== false` counts — a
+//   truthy-but-not-`true` return still counts; the `!== false` comparison
+//   existsFn/allFn/findFn/countFn share). countFn stays byte-identical:
+const countFn = higherOrder('count', (f, lst) => {
+  let n = 0;
+  for (const x of lst) { if (apply(f, [x]) !== false) n++; } // no short-circuit — f runs on every element
+  return n; // empty list → 0
+});
+
+// v0.14 — the builtin-phase callable check (line 532 — the exact v0.11 handler-push!
+//   contract; NOT checkFunction — that helper's `expects a function as its first
+//   argument` shape belongs to map/filter/fold). vectorCountFn calls it with
+//   'vector-count' — the name replaced, the wording `a function` verbatim, f checked
+//   BEFORE v (the higherOrder line 542 order; Racket's (vector-count proc vec)
+//   agrees). checkCallableB itself stays byte-identical:
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+// v0.10 — checkVectorArg (line 197) — the vector family's type-check wording
+//   vectorCountFn/vectorMemberFn call with their names — `vector-count expects a
+//   vector, got <formatted>` / `vector-member expects a vector, got <formatted>`.
+//   checkVectorArg itself stays byte-identical:
+function checkVectorArg(name, v) { if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`); }
+
+// v0.32 — the v.items === undefined guard (vectorIndexFn line 1351; reused verbatim
+//   by vectorMapFn line 1378, vectorForEachFn line 1393, vectorAppendFn line 1411) —
+//   `new Vector()` with no argument leaves items undefined (the ast.js constructor
+//   takes no default and stays byte-identical to v0.34):
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined
+
+// v0.12 — memberFn (line 681) — the collection-only check + deepEqual scan
+//   vectorMemberFn mirrors (x is NEVER type-checked — the collection is the only
+//   checked arg; the match test is the exported deepEqual — NOT eqValues, which
+//   memq uses separately). memberFn returns the matching TAIL; vector-member
+//   returns the matching INDEX (Racket's (vector-member v vec) shape — the
+//   listIndexFn line 1337 `0 renders as 0` precedent). memberFn stays byte-identical:
+const memberFn = (args) => {
+  listArity('member', args, 2); // `member expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [x, lst] = args;
+  checkListArg('member', '', lst); // `member expects a list, got <format(lst)>` — the v0.2 helper, member?'s wording with the name replaced
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(lst[i], x)) return lst.slice(i); // first equal? match — the §v0.12 member? matching rule
+  }
+  return false; // absent (or empty list) → #f
+};
+
+// v0.6/v0.11 — the exported deepEqual (line 165) — the comparator memberFn's scan
+//   uses and subsetQFn's body reuses (`b.some((y) => deepEqual(el, y))` —
+//   intersectionFn's matching rule at line 1292). The v0.35 brief cites deepEqual at
+//   "line 669" — line 669 is eqValues (the §v0.17 comparator eqFn/memqFn/assqFn
+//   call, whose comment names deepEqual); the codebase truth is deepEqual at line
+//   165 (documented in the §v0.35.5 note). deepEqual stays byte-identical:
+export function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a instanceof Sym && b instanceof Sym) return a.name === b.name;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((el, i) => deepEqual(el, b[i]));
+  }
+  if (a instanceof Vector && b instanceof Vector) {
+    return a.items.length === b.items.length && a.items.every((el, i) => deepEqual(el, b.items[i]));
+  }
+  return false;
+}
+
+// v0.2 — the set-op helper pair unionFn/intersectionFn/differenceFn use (lines
+//   100–116) and subsetQFn reuses with its name — `subset? expects 2 arguments,
+//   got <n>` / `subset? expects a list, got <formatted>` (a BEFORE b — the pinned
+//   order at line 1270). Both helpers stay byte-identical:
+function listArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.31 — unionFn (line 1267) — the a-then-b check order subsetQFn copies; and
+//   intersectionFn (line 1283) — whose `b.some((y) => deepEqual(el, y))` filter
+//   predicate (line 1292) is subsetQFn's matching rule. Both stay byte-identical:
+const unionFn = (args) => {
+  listArity('union', args, 2); // `union expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('union', '', a); // a BEFORE b — pinned; `union expects a list, got <format(a)>`
+  checkListArg('union', '', b); // `union expects a list, got <format(b)>` — same wording
+  const out = [];
+  for (const el of [...a, ...b]) {
+    if (!out.some((kept) => deepEqual(kept, el))) out.push(el); // dedupeFn's keep-first body, verbatim
+  }
+  return out; // NEW array; equivalent to (dedupe (append a b))
+};
+```
+
+### v0.35.1 `vector-count` — count vector items satisfying f (src/builtins.js)
+
+`(vector-count f v)` — exactly two arguments (else `builtin: vector-count expects 2 arguments, got <n>` — the vector family's inline arity, the `vectorRefFn` line 243 wording with the name replaced); then `f` must be callable (else `builtin: vector-count expects a function, got <formatted>` — `checkCallableB` at line 532 with the name replaced; **`f` checked BEFORE `v`** — the §v0.15 `higherOrder` f-first convention (line 538/542) that `vectorIndexFn` (line 1349) and `vectorMapFn` (line 1376) follow, and Racket's `(vector-count proc vec)` agrees with — so `(vector-count 5 5)` reports the function error, never the vector error); then `v` must be a `Vector` (else `builtin: vector-count expects a vector, got <formatted>` — `checkVectorArg` at line 197 with the name replaced). The body applies the v0.32 `v.items === undefined ? [] : v.items` guard (the `vectorIndexFn` line 1351 precedent — `new Vector()` with no argument leaves `items` undefined; the `Vector` constructor at `src/ast.js` takes no default and stays byte-identical) and then runs `countFn`'s exact no-short-circuit count (line 559): `let n = 0; for (const x of items) { if (apply(f, [x]) !== false) n++; } return n;` — `f` runs on EVERY item (no early exit) and any non-`false` return counts (a truthy-but-not-`true` value such as `"s"` or `0` counts — the `!== false` comparison `allFn`/`existsFn`/`findFn`/`countFn` share). `f`'s errors propagate unchanged (the v0.20 `apply`/`vectorMapFn` precedent). The vector sibling of §v0.1 `count` — `count` takes `(f list)`; `vector-count` takes `(f v)` and iterates a `Vector`'s items (the §v0.33 `vector-map`-beside-`map` precedent).
+
+**Reference implementation (a new module const appended after `hashForEachFn` at line 1453; the §v0.20–§v0.34 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.35 — vector-count (the vector sibling of §v0.1 count). The vector family's
+// inline-arity shape — vectorIndexFn's wording (line 1346) with the name replaced:
+// `vector-count expects 2 arguments, got <n>` — then checkCallableB('vector-count',
+// f) (f BEFORE v — the higherOrder precedent (line 532), the v0.32 vector-index /
+// v0.33 vector-map precedent; Racket's (vector-count proc vec) agrees), then
+// checkVectorArg('vector-count', v) (the §v0.10 helper at line 197), then the v0.32
+// v.items === undefined guard, then countFn's no-short-circuit count (line 559)
+// over v.items — a truthy-but-not-true apply result still counts (the !== false
+// rule):
+const vectorCountFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-count expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [f, v] = args;
+  checkCallableB('vector-count', f); // f BEFORE v — the higherOrder precedent (line 532); `vector-count expects a function, got <format(f)>`
+  checkVectorArg('vector-count', v); // `vector-count expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent (the ast.js constructor takes no default and stays byte-identical to v0.34)
+  let n = 0;
+  for (const x of items) { if (apply(f, [x]) !== false) n++; } // countFn's body (line 559) — no short-circuit; f runs on every item
+  return n; // empty vector → 0
+};
+```
+
+**Pinned value rows.** `(number? (vector 1 (quote a) 2))` → `2` (two numbers and one Sym — the no-short-circuit loop visits all three items) · `(number? (vector))` → `0` (empty vector — the `countFn` empty-list → `0` precedent) · `(number? (vector (quote a)))` → `0` (a one-Sym vector — `f` returns false on the only item) · `(even? (vector 1 2 3 4))` → `2` (`2` and `4`) · `(display (vector-count number? (vector 1 (quote a) 2)))` prints `2`.
+
+**Pinned error rows.** `(vector-count number?)` → `builtin: vector-count expects 2 arguments, got 1` · `(vector-count 5 (vector))` → `builtin: vector-count expects a function, got 5` (**f checked before v** — the arity passes, `checkCallableB` fires and `checkVectorArg` never runs; `(vector-count 5 5)` reports the same function error) · `(vector-count number? 5)` → `builtin: vector-count expects a vector, got 5` · `(vector-count number? (quote (1)))` → `builtin: vector-count expects a vector, got (1)` (a list is not a Vector — `format` renders `(1)`).
+
+### v0.35.2 `vector-member` — find a value's index in a vector (src/builtins.js)
+
+`(vector-member x v)` — exactly two arguments (else `builtin: vector-member expects 2 arguments, got <n>` — the vector family's inline arity, the `vectorRefFn` line 243 wording with the name replaced; `memberFn` uses `listArity`, whose 2-arg wording is byte-identical — the vector family's inline-arity precedent replaces it, the `vector-copy`/`vector-fill!`/`vector-index`/`vector-map` pattern); then `v` must be a `Vector` (else `builtin: vector-member expects a vector, got <formatted>` — `checkVectorArg` at line 197 with the name replaced). **`x` is NEVER type-checked** — the `memberFn` precedent (line 681: the collection is the only checked argument; any value — number, string, Sym, list, Vector, closure — is a legal `x`; `(vector-member 5 (vector))` is a value row → `#f`, not an error). The match test is the exported `deepEqual` (line 165 — **NOT** `eqValues`, which `memq` uses separately; the `member`-vs-`memq` split applies here: `vector-member` is the `member` sibling). Racket's `(vector-member v vec)` is value-first, matching `member(x lst)`'s value-first order — the value comes first, the collection second. The body applies the v0.32 `v.items === undefined ? [] : v.items` guard and then runs `memberFn`'s scan (line 685): the FIRST index whose item is `deepEqual` to `x` is returned; no match (or an empty vector) returns `false` → `#f`. An index of `0` renders as `0`, never `#f` (the `listIndexFn` line 1337 precedent — `0 !== false`). Unlike `member` (which returns the matching TAIL), `vector-member` returns the INDEX — Racket's `(vector-member v vec)` return shape (the `vector-index`-beside-`list-index` precedent).
+
+**Reference implementation (appended after `vectorCountFn`):**
+
+```js
+// v0.35 — vector-member (the vector sibling of §v0.12 member). The vector family's
+// inline-arity shape — vectorRefFn's wording (line 243) with the name replaced:
+// `vector-member expects 2 arguments, got <n>` — then checkVectorArg('vector-member',
+// v) (the §v0.10 helper at line 197; x is NEVER type-checked — the memberFn
+// precedent at line 681, the collection is the only checked arg), then the v0.32
+// v.items === undefined guard, then memberFn's deepEqual scan (line 685 — the
+// exported deepEqual at line 165, NOT eqValues, which memq uses separately)
+// returning the FIRST matching index or false (Racket's (vector-member v vec)
+// value-first order and index return; index 0 renders as `0` — the listIndexFn
+// line 1337 precedent):
+const vectorMemberFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `vector-member expects 2 arguments, got ${args.length}`); // the vector family's inline arity — vectorRefFn's wording (line 243), name replaced
+  const [x, v] = args;
+  checkVectorArg('vector-member', v); // `vector-member expects a vector, got <format(v)>` — the §v0.10 helper (line 197), name replaced; x never checked
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent
+  for (let i = 0; i < items.length; i++) {
+    if (deepEqual(items[i], x)) return i; // first deepEqual match — memberFn's scan rule (line 685); returns the INDEX (Racket's (vector-member v vec)), not the tail
+  }
+  return false; // absent (or empty vector) → #f
+};
+```
+
+**Pinned value rows.** `((quote b) (vector (quote a) (quote b) (quote c)))` → `1` · `((quote z) (vector (quote a)))` → `#f` · `(1 (vector 1 1))` → `0` (first match — the scan stops at index 0 and `0` renders as `0`, never `#f`) · `("a" (vector (quote a)))` → `#f` (`deepEqual` distinguishes the string `"a"` from the Sym `a` — line 166's `a === b` rule and line 167's Sym-vs-Sym rule both fail) · `((quote a) (vector))` → `#f` (empty vector) · `(display (vector-member (quote b) (vector (quote a) (quote b) (quote c))))` prints `1`.
+
+**Pinned error rows.** `((quote a))` → `builtin: vector-member expects 2 arguments, got 1` · `((quote a) 5)` → `builtin: vector-member expects a vector, got 5` · `((quote a) (quote (a)))` → `builtin: vector-member expects a vector, got (a)` (a list is not a Vector — `format` renders `(a)`). (`x` itself is never checked — `(vector-member 5 (vector))` is a value row → `#f`, not an error.)
+
+### v0.35.3 `subset?` — is a a subset of b (src/builtins.js)
+
+`(subset? a b)` — exactly two arguments (else `builtin: subset? expects 2 arguments, got <n>` — the v0.2 `listArity` helper, the union/intersection/difference wording with the name replaced); then `a` must be a list (else `builtin: subset? expects a list, got <formatted>` — the v0.2 `checkListArg` helper with `pos` empty, **`a` checked BEFORE `b`** — the pinned order at unionFn line 1270 / intersectionFn line 1286 / differenceFn line 1302), then `b` likewise (`builtin: subset? expects a list, got <formatted>` — same wording; so `(subset? 5 5)` reports `got 5` from `a`). The body is `a.every((el) => b.some((y) => deepEqual(el, y)))` — `intersectionFn`'s matching rule (line 1292's `b.some((y) => deepEqual(el, y))` predicate) applied as a predicate; **no dedupe** is needed (set semantics — duplicates in `a` do not change the answer: `(subset? (quote (1 1)) (quote (1)))` → `#t`). Returns a plain JS boolean — `#t`/`#f` via `format`. `every` on an empty `a` is vacuously true: `(subset? (quote ()) (quote ()))` → `#t` and `(subset? (quote ()) (quote (1)))` → `#t`; `(subset? (quote (1)) (quote ()))` → `#f`. The predicate sibling of §v0.31 `union`/`intersection`/`difference` (the §v0.28 `string-empty?`-beside-`null?` named-predicate precedent applied to the set-op family).
+
+**Reference implementation (appended after `vectorMemberFn`):**
+
+```js
+// v0.35 — subset? (the predicate sibling of §v0.31 union/intersection/difference).
+// The v0.31 set-op helper pair — listArity('subset?', args, 2) +
+// checkListArg('subset?', '', a) then checkListArg('subset?', '', b) (a BEFORE b —
+// the pinned union/intersection/difference order, lines 1270/1286/1302) — with the
+// body a.every((el) => b.some((y) => deepEqual(el, y))): intersectionFn's matching
+// rule (line 1292's b.some via the exported deepEqual at line 165). No dedupe —
+// set semantics; duplicates in a do not change the answer. Returns a plain JS
+// boolean (#t/#f):
+const subsetQFn = (args) => {
+  listArity('subset?', args, 2); // `subset? expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkListArg('subset?', '', a); // a BEFORE b — pinned; `subset? expects a list, got <format(a)>`
+  checkListArg('subset?', '', b); // `subset? expects a list, got <format(b)>` — same wording
+  return a.every((el) => b.some((y) => deepEqual(el, y))); // intersectionFn's matching rule; no dedupe needed (set semantics)
+};
+```
+
+**Pinned value rows.** `((quote (1 2)) (quote (1 2 3)))` → `#t` · `((quote (1 4)) (quote (1 2 3)))` → `#f` (`4` absent from `b`) · `((quote ()) (quote ()))` → `#t` (every on empty is true) · `((quote ()) (quote (1)))` → `#t` · `((quote (1)) (quote ()))` → `#f` · `((quote (1 1)) (quote (1)))` → `#t` (duplicates ignored — set semantics) · `((quote (a)) (list "a"))` → `#f` (`deepEqual` distinguishes the Sym `a` from the string `"a"`) · `(display (subset? (quote (1 2)) (quote (1 2 3))))` prints `#t`.
+
+**Pinned error rows.** `((quote (1)))` → `builtin: subset? expects 2 arguments, got 1` · `(5 (quote (1)))` → `builtin: subset? expects a list, got 5` (**a checked first** — `b`'s check never runs; `(subset? 5 5)` reports the same) · `((quote (1)) 5)` → `builtin: subset? expects a list, got 5` (`a` valid, `b` bad) · `((quote (1)) (quote (2)) 3)` → `builtin: subset? expects 2 arguments, got 3`.
+
+### v0.35.4 Exact-errors table (every v0.35 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('vector-count')([env.get('number?')])` | `builtin: vector-count expects 2 arguments, got 1` |
+| builtin | `env.get('vector-count')([env.get('number?'), new Vector([1]), 5])` | `builtin: vector-count expects 2 arguments, got 3` |
+| builtin | `env.get('vector-count')([])` | `builtin: vector-count expects 2 arguments, got 0` |
+| builtin | `env.get('vector-count')([5, new Vector()])` | `builtin: vector-count expects a function, got 5` (`f` checked BEFORE `v` — the higherOrder line 542 order; `checkVectorArg` never runs) |
+| builtin | `env.get('vector-count')([5, 5])` | `builtin: vector-count expects a function, got 5` (both args bad — `f`'s error wins) |
+| builtin | `env.get('vector-count')([env.get('number?'), 5])` | `builtin: vector-count expects a vector, got 5` |
+| builtin | `env.get('vector-count')([env.get('number?'), [1]])` | `builtin: vector-count expects a vector, got (1)` (a list is not a Vector — `format` renders `(1)`) |
+| builtin | `env.get('vector-member')([new Sym('a')])` | `builtin: vector-member expects 2 arguments, got 1` |
+| builtin | `env.get('vector-member')([new Sym('a'), new Vector(), 5])` | `builtin: vector-member expects 2 arguments, got 3` |
+| builtin | `env.get('vector-member')([])` | `builtin: vector-member expects 2 arguments, got 0` |
+| builtin | `env.get('vector-member')([new Sym('a'), 5])` | `builtin: vector-member expects a vector, got 5` (`x` is never checked — the collection is the only checked arg) |
+| builtin | `env.get('vector-member')([new Sym('a'), [new Sym('a')]])` | `builtin: vector-member expects a vector, got (a)` (a list is not a Vector — `format` renders `(a)`) |
+| builtin | `env.get('vector-member')([5, new Vector()])` | **no error** — returns `false` → `#f` (`x` is any value — the memberFn precedent; this is a value row, not an error row) |
+| builtin | `env.get('subset?')([[1]])` | `builtin: subset? expects 2 arguments, got 1` |
+| builtin | `env.get('subset?')([[1], [2], 3])` | `builtin: subset? expects 2 arguments, got 3` |
+| builtin | `env.get('subset?')([])` | `builtin: subset? expects 2 arguments, got 0` |
+| builtin | `env.get('subset?')([5, [1]])` | `builtin: subset? expects a list, got 5` (`a` checked FIRST — the unionFn line 1270 order; `b`'s check never runs) |
+| builtin | `env.get('subset?')([5, 5])` | `builtin: subset? expects a list, got 5` (both args bad — `a`'s error wins) |
+| builtin | `env.get('subset?')([[1], 5])` | `builtin: subset? expects a list, got 5` (`a` valid, `b` bad) |
+
+(All v0.35 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(vector-count number? 5)`, `(vector-member (quote a) 5)` or `(subset? 5 (quote (1)))` reach the table entries and produce the same messages as the direct calls above. `vector-count` composes the vector family's inline arity (the `vectorRefFn` line 243 shape) + `checkCallableB` (line 532, f first) + `checkVectorArg` (line 197) — zero new wording; `vector-member` composes the same inline arity + `checkVectorArg` (`x` never checked — the memberFn precedent); `subset?` composes the v0.2 `listArity`/`checkListArg` pair (the v0.31 set-op wording with the name replaced). `f`-call errors in `vector-count` propagate unchanged (the v0.20 `apply`/`vectorMapFn` precedent).)
+
+### v0.35.5 `examples/v35.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.35 brief — do not alter it. File content (pinned):
+
+```
+; v35.sxpr — v0.35 feature tour (SPEC.md §v0.35)
+; Run: node bin/sxpr.js examples/v35.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 2
+; 0
+; 0
+; 1
+; #f
+; #t
+; #f
+; #t
+
+(display (vector-count number? (vector 1 (quote a) 2)))
+(display (vector-count number? (vector)))
+(display (vector-count number? (vector (quote a))))
+(display (vector-member (quote b) (vector (quote a) (quote b) (quote c))))
+(display (vector-member (quote z) (vector (quote a))))
+(display (subset? (quote (1 2)) (quote (1 2 3))))
+(display (subset? (quote (1 4)) (quote (1 2 3))))
+(display (subset? (quote ()) (quote ())))
+(define v35 (vector 1 2))
+```
+
+Derivation notes: line 1 `(vector-count number? (vector 1 (quote a) 2))` → items `[1, a, 2]` — `number?` returns true on `1`, false on `a`, true on `2` → `2` (the no-short-circuit loop visits all three); line 2 empty vector → `0`; line 3 one-Sym vector → `0`; line 4 `(vector-member (quote b) (vector (quote a) (quote b) (quote c)))` → index `1`; line 5 `z` absent → `#f`; line 6 `(1 2)` ⊆ `(1 2 3)` → `#t`; line 7 `4` absent from `b` → `#f`; line 8 empty ⊆ empty → `#t` (every on empty is true); line 9 `(define v35 (vector 1 2))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.35 brief was pre-grounded against the shipped code and every pinned row above was re-derived against `src/builtins.js`: `vector-count` reproduces under the vector family's inline-arity + `checkCallableB` (f first) + `checkVectorArg` + v0.32 guard shape with `countFn`'s no-short-circuit body (line 559); `vector-member` reproduces under `memberFn`'s collection-only check + `deepEqual` scan (lines 681/685) returning the index (Racket's `(vector-member v vec)` shape); `subset?` reproduces under the v0.31 `listArity`/`checkListArg` pair + `intersectionFn`'s `b.some` via `deepEqual` matching rule (line 1292); and the 8-line stdout matches the brief's pinned block exactly. **Zero semantic corrections this round** (the §v0.28/§v0.31/§v0.32/§v0.33/§v0.34 precedent) — no brief claim contradicted the shipped code. One line-reference note (the codebase-wins lesson applied to a citation, not a value): the brief cites `deepEqual` at "line 669" — line 669 is `eqValues` (the §v0.17 comparator `eqFn`/`memqFn`/`assqFn` call, whose comment at lines 667–668 names `deepEqual`); the exported `deepEqual` that `memberFn` and `subsetQFn` use is at line 165. The brief's substance — `member`/`vector-member` match via `deepEqual`, NOT `eqValues` (`memq` exists separately for `eqValues`) — is confirmed. The name-collision check was re-run against the shipped 183-key table and confirmed all three names absent (table count 183 → 186). The prior open discrepancies (the §v0.30 `("banana","a")` → `3`-vs-`2` arithmetic slip, §v0.29 `(list-tail (quote (a b)) 5)` → `()`-vs-`(a b)`, §v0.27 `("HELLO","LO")` → `#f`-vs-`#t`, §v0.26 `("ababab","b")` → `3`-vs-`5`) are unchanged and none of them touches v0.35.
+
+### v0.35.6 v0.1–v0.34 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.34 precedent); `checkCallableB`, `checkVectorArg`, `deepEqual`, `listArity`, `checkListArg`, `Vector`, `Sym` and the `apply` import are reused with their exact templates, not refactored.
+- `test/vectorcount.test.js` / `test/subset.test.js`: created in v0.35 — the §v0.35.1–§v0.35.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.32 `test/index.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/vector.test.js` / `test/vext.test.js` / `test/vectormap.test.js` / `test/vectorappend.test.js` / `test/index.test.js` / `test/collectionempty.test.js`: the vector family (`vector`/`vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?`/`vector-index`/`vector-map`/`vector-for-each`/`vector-append`) is byte-identical → pass; `checkVectorArg` and the `v.items === undefined` guard pattern each gain new callers, not a change.
+- `test/higher.test.js`: `countFn` (line 559) and the `higherOrder` factory (line 538) stay byte-identical — `vectorCountFn` copies `countFn`'s body but does not call the factory (the factory's `Array.isArray(lst)` check cannot accept a Vector — the §v0.32 `vectorIndexFn` precedent) → pass.
+- `test/memq.test.js` / `test/equal.test.js` / `test/eq.test.js`: `memberFn` (line 681), `deepEqual` (line 165) and `eqValues` (line 669) stay byte-identical → pass; `vectorMemberFn` reuses `deepEqual` (the member rule), not `eqValues` (the memq rule).
+- `test/setops.test.js`: `unionFn`/`intersectionFn`/`differenceFn` and the `listArity`/`checkListArg` pair (lines 100–116) stay byte-identical → pass; `subsetQFn` reuses the pair and `intersectionFn`'s matching rule, not a refactor.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `vector-count`, `vector-member`, `subset?` in sorted position (the §v0.12–§v0.34 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`); `Vector`/`Sym` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` / §v0.33 `test/vectormap.test.js` import precedent) — no barrel change.
