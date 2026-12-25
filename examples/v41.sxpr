@@ -2,7 +2,7 @@
 ; Run: node bin/sxpr.js examples/v41.sxpr
 ; Pinned expected stdout — exactly the 8 lines after this comment block:
 ; b
-; (b c)
+; (c)
 ; c
 ; a
 ; (b c)

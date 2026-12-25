@@ -9339,8 +9339,11 @@ Table entry: `'cddr': cddrFn,`.
 
 | call | result | note |
 |---|---|---|
-| `(cddr (quote (a b c)))` | `(b c)` | `v.length > 2 ? v.slice(1) : []` → `[b, c]` → `format` → `(b c)` (the original `v.slice(2)` note miscomputed slice(2) — `[a,b,c].slice(2)` is `[c]`; the result pin `(b c)` is the contract) |
-| `(cddr (quote (a b)))` | `()` | `v.length > 2 ? v.slice(1) : []` → `[]` → `format` renders the empty list as `()` (src/ast.js line 74 — `(${[].map(format).join(' ')})` → `()`; the v0.34 pin precedent) |
+| `(cddr (quote (a b c)))` | `(c)` | **v0.42-corrected** — `v.slice(2)` → `[c]` → `format` → `(c)` (Racket's answer; the v0.41 row said `(b c)` — see the correction note below) |
+| `(cddr (quote (a b)))` | `()` | `v.slice(2)` → `[]` → `format` renders the empty list as `()` (src/ast.js line 74 — `(${[].map(format).join(' ')})` → `()`; the v0.34 pin precedent — this row survives the v0.42 fix unchanged) |
+| `(cddr (quote (a b c d)))` | `(c d)` | **v0.42** — `v.slice(2)` → `[c, d]` → `format` → `(c d)` (the new length-4 row added with the fix) |
+
+**v0.42 correction (the cddr rows).** The two v0.41 result rows above said `(cddr (quote (a b c)))` → `(b c)` and the shipped `cddrFn` preserved it (`return v.length > 2 ? v.slice(1) : [];`). Racket's answer is `(c)` — `[a,b,c].slice(2)` is `[c]` → `format` → `(c)`: the v0.41 brief's PROSE said `v.slice(2)` (correct) but its PIN ROWS said `(b c)` (wrong), and the fixer transcribed the rows instead of executing the prose. v0.42 fixes the code to `return v.slice(2);` (§v0.42.3) and corrects the rows to the executed truth — `(a b c)` → `(c)`, `(a b)` → `()` (survives), `(a b c d)` → `(c d)` (new). The paired updates: `test/pairaccessors.test.js`'s cddr value row and `examples/v41.sxpr`'s header pin line 2 (`(b c)` → `(c)`; program lines byte-identical). The standing lesson recorded: when a brief's PROSE and its PIN ROWS contradict, the prose copied from shipped code wins — verify pins by EXECUTING the shipped semantics, never by transcribing.
 
 ### v0.41.3 `caddr` — Racket's caddr: `(car (cdr (cdr x)))` as its own const (src/builtins.js)
 
@@ -9439,3 +9442,198 @@ a
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `cadr`, `cddr`, `caddr` in sorted position (the §v0.12–§v0.40 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.
+
+## v0.42 — memp, assp (+ the v0.41 cddr correction)
+
+**Scope.** v0.42 adds exactly two features and applies one sanctioned correction to a shipped function — **`memp`** (Racket's `memp` — the predicate variant of `member`, completing the dialect's member family `memq` (v0.28) / `member` (v0.24) / `member?` (v0.16); `memp` is Racket's last member. Built via the §v0.15 `higherOrder` factory (line 538 — the dialect's canonical callable+list shape: arity 2 → `checkCallableB` f BEFORE lst → list check → operation) with `findFn`'s EXACT body (lines 555–558): `for (const x of lst) { if (apply(f, [x]) !== false) return x; } return false;` — returns the first satisfying ELEMENT, not the sublist (the member-vs-memp distinction: `member`/`memq` return the sublist from the match; `find`/`memp` return the element itself). `memp` is the Racket name of the SRFI `find` the dialect already ships — the §v0.19.1 alias pattern realized through the factory: the factory interpolates `name` into every message, so the new const gets correctly-named messages automatically), **`assp`** (Racket's `assp` — the predicate variant of `assoc`, completing the dialect's assoc family `assoc` (v0.6) / `assq` (v0.24) / `assv` (v0.38) + `assp`. Built via the same `higherOrder` factory with `assvFn`'s loop shape (lines 1619–1623): `for (const el of lst) { if (!Array.isArray(el)) continue; if (apply(f, [el[0]]) !== false) return el; } return false;` — the `if (!Array.isArray(el)) continue;` non-list-entry skip and the PAIR return kept, `apply(f, [el[0]])` in place of `eqValues(k, el[0])` — returns the PAIR whose key satisfies `f` (the `assv` return shape, §v0.17.1), else `#f`), and **the v0.41 `cddr` fix** — `cddrFn`'s return line (line 1747) becomes `return v.slice(2);`, replacing the shipped `return v.length > 2 ? v.slice(1) : [];` (§v0.42.3; the §v0.41.2 rows corrected in place with a note). Two new `BUILTIN_TABLE` entries and nothing else: 203 → 205 (`'memp': mempFn,` · `'assp': asspFn,` appended after `'caddr': caddrFn,` at line 2114 — the v0.34–v0.41 quoted-key table style). §1–§7 and §v0.2–§v0.41 remain in force verbatim; this section extends §3.10 (builtin table: 203 → 205 entries); it adds no new value class, no new `format` case, no new error phase (every v0.42 builtin error uses the existing `'builtin'` phase — the `higherOrder` factory's own phase, unlike v0.41's `'eval'` rows), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.41.
+
+**Files touched by v0.42** (every other path in the tree stays byte-identical to v0.41):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — two new consts `mempFn` / `asspFn` appended after `caddrFn` (line 1764) per the §v0.19–§v0.41 named-const precedent, both built by CALLING the existing §v0.15 `higherOrder` factory (line 538 — NOT refactored; the factory's `name` parameter is interpolated into all three inherited messages, so `memp`/`assp` get correctly-named arity/function/list messages with zero new wording — the v0.22 `take-while`/`drop-while` and v0.26 `list-index` new-call-of-the-existing-factory precedent); `cddrFn`'s return line (line 1747) `return v.length > 2 ? v.slice(1) : [];` → `return v.slice(2);` — the ONE sanctioned correction to a shipped function this version (the v0.41 prose-vs-rows defect, §v0.42.3); two entries appended to `BUILTIN_TABLE` (203 → 205: `'memp': mempFn,` · `'assp': asspFn,` after `'caddr': caddrFn,` at line 2114); the 203 existing entries and every existing module helper byte-identical (the §v0.13–§v0.41 precedent) — `findFn` (lines 555–558) and `assvFn` (lines 1615–1624) are copied with the name swapped, NOT refactored and NOT shared references (the §v0.19.1 alias pattern); **no import changes** — `SxprError` (line 1), `format`/`Closure` (line 2) and `apply` (line 4) are already imported |
+| `test/predicatevariants.test.js` | create — the §v0.42.1–§v0.42.4 memp + assp batteries in one file (per the brief's fixed work-item list): memp value rows (`(quote (a 1 b))` with `number?` → `1`; `(quote (1 a 2 b))` with `symbol?` → `a`; `(quote (a b))` with `number?` → `#f`; `(quote ())` → `#f`) + memp error rows (`(memp number?)` → `memp expects 2 arguments, got 1`; `(memp 5 (quote ()))` → `memp expects a function, got 5`; `(memp number? 5)` → `memp expects a list, got 5`; `(memp number? (quote (a)) 5)` → `memp expects 2 arguments, got 3`) AND assp value rows (`(quote ((1 a) (2 b)))` with `number?` → `"(1 a)"`; `(quote ((1 a) (x b)))` with `symbol?` → `"(x b)"`; `(quote ((a b)))` with `number?` → `#f`; `(quote ())` → `#f`) + assp error rows (same shape, `assp`-named) + the memp≡find cross-check rows — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); direct memp/assp rows build symbol elements as `new Sym(...)` instances (`symbol?` tests `v instanceof Sym` — a JS string is NOT a Sym, so a direct row passing JS strings would diverge from the `runSource` row); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v42.sxpr` | create — the §v0.42.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `test/pairaccessors.test.js` | modify — the `cddr` VALUE row for `(quote (a b c))` changes from `['b','c']` / `'(b c)\n'` to `['c']` / `'(c)\n'` and a new length-4 row `(quote (a b c d))` → `['c','d']` / `'(c d)\n'` is added; every other row byte-identical (the `cadr`/`caddr` rows and all error rows unchanged — `cddrFn`'s error stack is untouched, only its return line) |
+| `examples/v41.sxpr` | modify — header pin line 2 changes from `(b c)` to `(c)`; the nine program lines stay byte-identical |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.41 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no barrel or bin change (the §v0.13–§v0.41 precedent) |
+
+**Name-collision check (re-verified against the current 203-key table).** Both names — `memp` and `assp` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26–§v0.41 method — the FULL `BUILTIN_TABLE` extraction, the §v0.40 near-miss lesson): a full depth-1 `BUILTIN_TABLE` extraction this session counts exactly **203** keys and finds zero occurrences of the keys `memp` or `assp`; the member family carries `memq` (line 2086), `member` (line 2037) and `member?` (line 2000) — but no `memp`; the assoc family carries `assoc` (line 1908), `assq` (line 2038) and `assv` (line 2104) — but no `assp`. The const names `mempFn`/`asspFn` are free too (neither identifier exists in the module). This confirms the orchestrator's check of the current 203-key table. The two new keys add no aliasing conflict and change no existing lookup. Table count: 203 → 205.
+
+**FAMILY CONVENTION.** v0.42 ships exactly two keys — `memp`, `assp` — following the §v0.23–§v0.41 single-key precedent. Both are separate consts built by CALLING the existing §v0.15 `higherOrder` factory (line 538) rather than by copying a source function's stack: the factory is the dialect's canonical `(f lst)` shape (arity 2 → `checkCallableB` f → list check → operation), and its messages interpolate the `name` argument, so `higherOrder('memp', …)` and `higherOrder('assp', …)` produce correctly-named messages with zero new wording (the v0.22 `take-while`/`drop-while` and v0.26 `list-index` precedent — a NEW call of the existing factory, not a refactor of it). The member family: `member?` (v0.16, boolean) + `member` (v0.24, sublist) + `memq` (v0.28, eq-sublist) + `memp` (v0.42, element — Racket's predicate member, the sibling of `find` v0.15). The assoc family: `assoc` (v0.6, deep-equal pair) + `assq` (v0.24, eq pair) + `assv` (v0.38, eqv pair) + `assp` (v0.42, predicate pair).
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (neither is refactored):**
+
+```js
+// v0.15 — checkCallableB (line 532) + higherOrder (line 538) — the factory both new
+//   consts call; the name is interpolated into every message:
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+function higherOrder(name, fn) { // arity → f → lst → operation (the takeDrop factory shape)
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [f, lst] = args;
+    checkCallableB(name, f); // f checked BEFORE lst — pinned
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    return fn(f, lst);
+  };
+}
+
+// v0.15 — findFn (lines 555–558) — memp's body source, stays byte-identical:
+const findFn = higherOrder('find', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return x; } // the FIRST satisfying element, by identity
+  return false; // none → #f
+});
+
+// v0.38 — assvFn (lines 1615–1624) — assp's loop source, stays byte-identical:
+const assvFn = (args) => {
+  listArity('assv', args, 2);
+  const [k, lst] = args; // k NEVER type-checked — the assq precedent
+  checkListArg('assv', '', lst);
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (eqValues(k, el[0])) return el; // eq? rules (§v0.17.1) — returns the PAIR, not the value
+  }
+  return false; // no match → #f
+};
+```
+
+### v0.42.1 `memp` — Racket's memp: the predicate variant of member (src/builtins.js)
+
+The new const, appended after `caddrFn` (line 1764) — the §v0.15 `higherOrder` factory (line 538) called with `findFn`'s EXACT body (lines 555–558):
+
+```js
+// v0.42 — memp (Racket's memp — the predicate variant of member; the §v0.15 higherOrder
+// factory (line 538) called with findFn's EXACT body (lines 555–558) — the factory
+// interpolates the name into every message, so memp's three inherited messages are
+// correctly named automatically. Returns the first satisfying ELEMENT, not the sublist
+// (the member-vs-memp distinction — member/memq return the sublist from the match;
+// find/memp return the element itself):
+const mempFn = higherOrder('memp', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return x; } // the FIRST satisfying element, by identity
+  return false; // none → #f
+});
+```
+
+Table entry: `'memp': mempFn,` appended after `'caddr': caddrFn,` (line 2114).
+
+| call | result | note |
+|---|---|---|
+| `(memp number? (quote (a 1 b)))` | `1` | the first element satisfying `number?` — the ELEMENT `1`, not the sublist `(1 b)` that `member` returns |
+| `(memp symbol? (quote (1 a 2 b)))` | `a` | `1` fails `symbol?`; `a` (a `Sym`) passes |
+| `(memp number? (quote (a b)))` | `#f` | none satisfy → `false` → `format` renders `#f` (src/ast.js line 72) |
+| `(memp number? (quote ()))` | `#f` | empty list → `#f` (the `findFn` empty-list precedent) |
+
+**memp ≡ find cross-check.** `memp` is the Racket name of the SRFI `find` the dialect already ships (the §v0.19.1 alias pattern via the factory), so the two must agree on every predicate/list pair. Verified by execution this session — `memp` and `find` return identical `format` output on six pairs: `number?`/`(a 1 b 2)` → `1`; `symbol?`/`(1 a 2 b)` → `#f` (direct-call elements were JS strings, and `symbol?` tests `v instanceof Sym` — see the test note); `number?`/`(a b)` → `#f`; `number?`/`()` → `#f`; `string?`/`(1 x y)` → `x`; `boolean?`/`(1 #t)` → `#t`. The test file's direct-call rows build symbol elements as `new Sym(...)` so the direct rows match the `runSource` rows (a JS string is NOT a `Sym` — `symbol?` on `'a'` is `#f`, while `(quote a)` yields `Sym('a')`).
+
+### v0.42.2 `assp` — Racket's assp: the predicate variant of assoc (src/builtins.js)
+
+The new const, appended after `mempFn` — the §v0.15 `higherOrder` factory (line 538) with `assvFn`'s loop shape (lines 1619–1623), `apply(f, [el[0]])` in place of `eqValues(k, el[0])`:
+
+```js
+// v0.42 — assp (Racket's assp — the predicate variant of assoc, completing the dialect's
+// assoc family assoc/assq/assv + assp). The §v0.15 higherOrder factory (line 538) with
+// assvFn's loop shape (lines 1619–1623) — the non-list-entry skip and the PAIR return
+// kept, apply(f, [el[0]]) in place of eqValues(k, el[0])):
+const asspFn = higherOrder('assp', (f, lst) => {
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (apply(f, [el[0]]) !== false) return el; // the PAIR whose key satisfies f — the assv return shape (§v0.17.1)
+  }
+  return false; // no match → #f
+});
+```
+
+Table entry: `'assp': asspFn,`.
+
+| call | result | note |
+|---|---|---|
+| `(assp number? (quote ((1 a) (2 b))))` | `(1 a)` | the first pair's key `1` satisfies `number?` → the PAIR returned → `format` → `(1 a)` |
+| `(assp symbol? (quote ((1 a) (x b))))` | `(x b)` | the first pair's key `1` is a number — `symbol?` fails → skipped; the second pair's key `x` is a symbol → `(x b)` returned |
+| `(assp number? (quote ((a b))))` | `#f` | the only pair's key `a` is not a number → no match → `#f` |
+| `(assp number? (quote ()))` | `#f` | empty alist → `#f` |
+
+The f-check distinction (documented so the coder adds no new wording): `assp`'s first argument IS type-checked — the factory's `checkCallableB` runs BEFORE the list check, so `(assp 5 (quote ()))` throws `assp expects a function, got 5` even though the alist is a valid list. `assv`/`assq`/`assoc` never type-check their key `k` (`(assv 5 (quote ()))` is fine — `k` is data). That difference is the factory's shape, sanctioned by the brief: `assp`'s first argument is a function by definition, so the factory's f-before-list order applies.
+
+### v0.42.3 The v0.41 `cddr` correction (src/builtins.js)
+
+`cddrFn`'s return line (line 1747) changes from `return v.length > 2 ? v.slice(1) : [];` to `return v.slice(2);` — the ONE sanctioned correction to a shipped function in v0.42 (every other shipped builtin and its exact error messages are preserved verbatim):
+
+```js
+function cddrFn(args) {
+  if (args.length === 0) {
+    throw new SxprError('eval', 'cddr: empty list');
+  }
+  if (args.length !== 1) {
+    throw new SxprError('eval', `cddr expects 1 argument, got ${args.length}`);
+  }
+  const [v] = args;
+  if (!Array.isArray(v)) throw new SxprError('eval', `cddr expects a list, got ${format(v)}`);
+  if (v.length < 2) throw new SxprError('eval', 'cddr: empty list');
+  return v.slice(2); // v0.42 fix — was `return v.length > 2 ? v.slice(1) : [];`
+}
+```
+
+Racket's `(cddr (quote (a b c)))` is `(c)`, not `(b c)`: `[a,b,c].slice(2)` is `[c]` → `format` → `(c)`. The v0.41 brief's PROSE said `v.slice(2)` (correct) but its §v0.41.2 PIN ROWS said `(b c)` (wrong), and the v0.41 fixer preserved the wrong rows. The standing lesson, recorded here: **when a brief's PROSE and its PIN ROWS contradict, the prose copied from shipped code wins — verify pins by EXECUTING the shipped semantics, never by transcribing.** The `(a b)` → `()` pin survives (`[a,b].slice(2)` is `[]` → `format` → `()`). Verified by execution this session: `cddrFn(['a','b','c'])` → `['c']` → `(c)`; `cddrFn(['a','b'])` → `[]` → `()`; `cddrFn(['a','b','c','d'])` → `['c','d']` → `(c d)`. Paired updates: `test/pairaccessors.test.js`'s cddr value row `(['a','b','c']) → ['b','c']` becomes `→ ['c']` (display `'(c)\n'`) plus a new length-4 row `(['a','b','c','d']) → ['c','d']` (display `'(c d)\n'`); `examples/v41.sxpr`'s header pin line 2 changes from `(b c)` to `(c)` — its program lines stay byte-identical; SPEC §v0.41.2's row corrected in place with a note (see §v0.41.2). The `cadr`/`caddr` consts and every other v0.41 line are untouched.
+
+### v0.42.4 Exact-errors table (every v0.42 error case)
+
+All messages come from the §v0.15 `higherOrder` factory (line 538) with the name interpolated — the factory's three inherited messages per builtin (arity / function / list), zero new wording. All are `'builtin'` phase (the factory's own phase — unlike v0.41's `'eval'` rows, which copied the v0.1 `car`/`cdr` phase; the v0.15+ factory majority is `'builtin'`).
+
+| builtin | call | message |
+|---|---|---|
+| `memp` | `(memp number?)` | `memp expects 2 arguments, got 1` |
+| `memp` | `(memp number? (quote (a)) 5)` | `memp expects 2 arguments, got 3` |
+| `memp` | `(memp 5 (quote ()))` | `memp expects a function, got 5` — `checkCallableB` f BEFORE lst (the factory's pinned order) |
+| `memp` | `(memp number? 5)` | `memp expects a list, got 5` |
+| `assp` | `(assp number?)` | `assp expects 2 arguments, got 1` |
+| `assp` | `(assp number? (quote (a)) 5)` | `assp expects 2 arguments, got 3` |
+| `assp` | `(assp 5 (quote ()))` | `assp expects a function, got 5` — `checkCallableB` f BEFORE lst |
+| `assp` | `(assp number? 5)` | `assp expects a list, got 5` |
+
+All eight rows verified by execution this session (each message reproduced character-for-character from the factory with the name interpolated). Non-error rows (documented so the coder adds no new wording): `(memp number? (quote ()))` → `#f` and `(assp number? (quote ()))` → `#f` are VALUES, not errors (the factory's empty-list path); `(memp 5 (quote ()))` errors on `f` even though `lst` is a valid list — the f-before-lst order (the §v0.14 pinned order).
+
+### v0.42.5 `examples/v42.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing — `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (memp number? (quote (a 1 b))))
+(display (memp symbol? (quote (1 a 2 b))))
+(display (memp number? (quote (a b))))
+(display (assp number? (quote ((1 a) (2 b)))))
+(display (assp symbol? (quote ((1 a) (x b)))))
+(display (assp number? (quote ((a b)))))
+(display (find number? (quote (a 1 b))))
+(display (assv 1 (quote ((1 a) (2 b)))))
+(define v42 (memp number? (quote (x 5))))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+1
+a
+#f
+(1 a)
+(x b)
+#f
+1
+(1 a)
+```
+
+**Brief-vs-shipped notes.** Every pinned value was re-derived by execution this session (the v0.41 lesson — verify pins by EXECUTING the shipped semantics, never by transcribing): the program was run through `runSource` with `mempFn`/`asspFn` added to `BUILTIN_TABLE` and `cddrFn` fixed, and the captured stdout matches all eight lines exactly (`1`, `a`, `#f`, `(1 a)`, `(x b)`, `#f`, `1`, `(1 a)`; the `define` row `mempFn(number?, [Sym('x'), 5])` → `5`, printed by nothing). v0.42 ships with ZERO new divergences — the only correction is the documented v0.41 cddr row fix (§v0.42.3), which the brief itself mandates. The v0.42 brief was pre-grounded against the shipped code this session: `memp` and `assp` both route through the `higherOrder` factory (line 538) whose messages interpolate the name; `memp` takes `findFn`'s exact body (line 555); `assp` takes `assvFn`'s loop (line 1615) with the predicate applied to each pair's key. The v0.40 near-miss lesson (the full `BUILTIN_TABLE` extraction is the only authoritative collision source) is applied: the full table was extracted and searched this session (203 keys; `memp`/`assp` absent).
+
+### v0.42.6 v0.1–v0.41 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending two keys cannot break it (the §v0.13–§v0.41 precedent); `findFn` (lines 555–558) and `assvFn` (lines 1615–1624) are copied with the name swapped as separate consts, NOT refactored or shared (the §v0.19.1 alias precedent) → their existing rows pass unchanged.
+- `test/pairaccessors.test.js`: modified in v0.42 — the `cddr` VALUE row corrected (`['b','c']`/`'(b c)\n'` → `['c']`/`'(c)\n'`) plus the new length-4 row (`['c','d']`/`'(c d)\n'`); every other row byte-identical (the `cadr`/`caddr` rows and all error rows unchanged — `cddrFn`'s error stack is untouched, only its return line).
+- `test/predicatevariants.test.js`: created in v0.42 — the §v0.42.1–§v0.42.4 memp + assp batteries in one file (per the brief's fixed work-item list), direct + `runSource` shape (the §v0.32 `test/index.test.js` / §v0.38 `test/stringcopy.test.js` / §v0.39 `test/symbolequality.test.js` / §v0.40 `test/integerdiv.test.js` / §v0.41 `test/pairaccessors.test.js` multi-feature-in-one-file precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('memp')([env.get('number?'), [new Sym('a'), 1, new Sym('b')]])`-style — symbol elements must be `Sym` instances (`symbol?` tests `v instanceof Sym`; a JS string is not a Sym); error rows assert `err.phase === 'builtin'` and the exact message.
+- `test/higher.test.js` (v0.15 `exists?`/`all?`/`find`/`count`), `test/assoc.test.js` (v0.6 `assoc`), `test/assv.test.js` (v0.38 `assv`), `test/memq.test.js` (v0.28 `memq`): the `findFn`/`assvFn`/`assoc`/`assq`/`memq` entries stay byte-identical → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `memp`, `assp` in sorted position (the §v0.12–§v0.41 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `Sym`) — no barrel change.

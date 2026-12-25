@@ -1,0 +1,21 @@
+; v42.sxpr — v0.42 feature tour (SPEC.md §v0.42)
+; Run: node bin/sxpr.js examples/v42.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; 1
+; a
+; #f
+; (1 a)
+; (x b)
+; #f
+; 1
+; (1 a)
+
+(display (memp number? (quote (a 1 b))))
+(display (memp symbol? (quote (1 a 2 b))))
+(display (memp number? (quote (a b))))
+(display (assp number? (quote ((1 a) (2 b)))))
+(display (assp symbol? (quote ((1 a) (x b)))))
+(display (assp number? (quote ((a b)))))
+(display (find number? (quote (a 1 b))))
+(display (assv 1 (quote ((1 a) (2 b)))))
+(define v42 (memp number? (quote (x 5))))

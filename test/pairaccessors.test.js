@@ -28,8 +28,9 @@ test('cadr ERROR rows', () => {
 });
 
 test('cddr VALUE rows', () => {
-  assert.deepStrictEqual(env.get('cddr')([['a','b','c']]), ['b','c']); assert.strictEqual(run('(display (cddr (quote (a b c))))'), '(b c)\n');
+  assert.deepStrictEqual(env.get('cddr')([['a','b','c']]), ['c']); assert.strictEqual(run('(display (cddr (quote (a b c))))'), '(c)\n');
   assert.deepStrictEqual(env.get('cddr')([['a','b']]), []); assert.strictEqual(run('(display (cddr (quote (a b))))'), '()\n');
+  assert.deepStrictEqual(env.get('cddr')([['a','b','c','d']]), ['c','d']); assert.strictEqual(run('(display (cddr (quote (a b c d))))'), '(c d)\n');
 });
 
 test('cddr ERROR rows', () => {

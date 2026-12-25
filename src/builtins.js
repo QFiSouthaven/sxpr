@@ -1744,7 +1744,7 @@ function cddrFn(args) {
   const [v] = args;
   if (!Array.isArray(v)) throw new SxprError('eval', `cddr expects a list, got ${format(v)}`);
   if (v.length < 2) throw new SxprError('eval', 'cddr: empty list');
-  return v.length > 2 ? v.slice(1) : [];
+  return v.slice(2); // v0.42 fix — was `return v.length > 2 ? v.slice(1) : [];`
 }
 
 // v0.41 — caddr (Racket's caddr — (car (cdr (cdr x)))). carFn's exact stack (lines 54–65)
@@ -1762,6 +1762,29 @@ function caddrFn(args) {
   if (v.length < 3) throw new SxprError('eval', 'caddr: empty list');
   return v[2];
 }
+
+// v0.42 — memp (Racket's memp — the predicate variant of member; the §v0.15 higherOrder
+// factory (line 538) called with findFn's EXACT body (lines 555–558) — the factory
+// interpolates the name into every message, so memp's three inherited messages are
+// correctly named automatically. Returns the first satisfying ELEMENT, not the sublist
+// (the member-vs-memp distinction — member/memq return the sublist from the match;
+// find/memp return the element itself):
+const mempFn = higherOrder('memp', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return x; } // the FIRST satisfying element, by identity
+  return false; // none → #f
+});
+
+// v0.42 — assp (Racket's assp — the predicate variant of assoc, completing the dialect's
+// assoc family assoc/assq/assv + assp). The §v0.15 higherOrder factory (line 538) with
+// assvFn's loop shape (lines 1619–1623) — the non-list-entry skip and the PAIR return
+// kept, apply(f, [el[0]]) in place of eqValues(k, el[0])):
+const asspFn = higherOrder('assp', (f, lst) => {
+  for (const el of lst) {
+    if (!Array.isArray(el)) continue; // non-list entries have no car — the §v0.6 assoc precedent
+    if (apply(f, [el[0]]) !== false) return el; // the PAIR whose key satisfies f — the assv return shape (§v0.17.1)
+  }
+  return false; // no match → #f
+});
 
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
@@ -2112,6 +2135,8 @@ export const BUILTIN_TABLE = {
   'cadr': cadrFn,
   'cddr': cddrFn,
   'caddr': caddrFn,
+  'memp': mempFn,
+  'assp': asspFn,
 };
 
 export function installGlobals(opts = {}) {
