@@ -1170,6 +1170,50 @@ const stringEmptyQFn = (args) => {
   return args[0] === '';
 };
 
+// v0.29 — the Scheme-canonical tail (the §v0.12 drop operation under its canonical
+// name). The existing §v0.12 takeDrop factory (line 369 — the same helper that
+// produces takeFn/dropFn and takeRightFn/dropRightFn) supplies ALL FOUR error
+// messages verbatim with the name replaced — arity `list-tail expects 2 arguments,
+// got <n>`, receiver `list-tail expects a list, got <formatted>`, integer
+// `list-tail expects an integer, got <formatted>`, count `list-tail: count must be
+// non-negative, got <formatted>`. Zero new wording. The operation is byte-identical
+// to dropFn — lst.slice(n): (a b c d) 2 → (c d); (a b) 5 → () (JS slice clamps to
+// [] — see the §v0.29.5 brief-vs-shipped note); (a b c) 3 → (); n 0 → whole list,
+// NEW array.
+const listTailFn = takeDrop('list-tail', (lst, n) => lst.slice(n)); // (a b c d) 2 → (c d); (a b) 5 → (); (a b c) 3 → (); (1 2 3) 1 → (2 3)
+
+// v0.29 — vector emptiness predicate (the §v0.10 vector-length sibling; the named
+// form of the (zero? (vector-length v)) idiom; the vector sibling of §v0.28
+// string-empty? and §v0.1 null?). vectorLengthFn's exact shape (v0.10, line 260) —
+// inline arity `vector-empty? expects 1 argument, got <n>` (the vector family uses
+// inline arity, not strArity — the vector-copy/vector-fill! precedent),
+// checkVectorArg('vector-empty?', v) (the §v0.10 helper at line 197 →
+// `vector-empty? expects a vector, got <formatted>`), v.items.length === 0:
+// (vector) → #t; (vector 1 2) → #f; (vector (quote ())) → #f (a one-element vector
+// holding the empty list is NOT empty).
+const vectorEmptyQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-empty? expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector-empty?', v);
+  return v.items.length === 0;
+};
+
+// v0.29 — hash emptiness predicate (the §v0.20 hash-size sibling; the named form of
+// the (zero? (hash-size h)) idiom; the hash sibling of §v0.28 string-empty? and
+// §v0.1 null?). hashSizeFn's exact shape (v0.20, line 225) — inline arity
+// `hash-empty? expects 1 argument, got <n>` + inline instanceof check with
+// hashSizeFn's exact wording with the name replaced: `hash-empty? expects a hash
+// map, got <formatted>` ("a hash map" — two words, copied verbatim from hashSizeFn,
+// not "a hash"), h.map.size === 0: (hash) → #t; a one-entry hash → #f (the
+// (define h (hash)) (hash-set! h "a" 1) precedent); after hash-remove! of that key
+// → #t again.
+const hashEmptyQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-empty? expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-empty? expects a hash map, got ${format(h)}`);
+  return h.map.size === 0;
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1481,6 +1525,9 @@ export const BUILTIN_TABLE = {
   'string->list': stringToListFn,
   'list->string': listToStringFn,
   'string-empty?': stringEmptyQFn,
+  'list-tail': listTailFn,
+  'vector-empty?': vectorEmptyQFn,
+  'hash-empty?': hashEmptyQFn,
 };
 
 export function installGlobals(opts = {}) {

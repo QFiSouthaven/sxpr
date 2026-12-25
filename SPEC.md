@@ -6388,3 +6388,213 @@ Derivation notes: line 1 `(string->list "abc")` → `("a" "b" "c")` → `format`
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string->list`, `list->string`, `string-empty?` in sorted position (the §v0.12–§v0.27 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Sym` and `Vector` are imported from `../src/ast.js` directly (the §v0.26 `test/lastindexof.test.js` / §v0.25 `test/butlast.test.js` import precedent) — no barrel change.
+
+---
+
+## v0.29 — list-tail, vector-empty?, hash-empty?
+
+**Scope.** v0.29 adds exactly three features — **`list-tail`** (a new `BUILTIN_TABLE` entry, 165 → 168: the Scheme-canonical name for the §v0.12 `drop` operation — `lst.slice(n)`, built by a new call of the existing `takeDrop` factory), **`vector-empty?`** (a new entry: the emptiness-predicate sibling of §v0.10 `vector-length` — `v.items.length === 0`, the named form of the `(zero? (vector-length v))` idiom), and **`hash-empty?`** (a new entry: the emptiness-predicate sibling of §v0.20 `hash-size` — `h.map.size === 0`, the named form of the `(zero? (hash-size h))` idiom) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.28 remain in force verbatim; this section extends §3.10 (builtin table: 165 → 168 entries); it adds no new value class, no new `format` case, no new error phase (every v0.29 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.28.
+
+**Files touched by v0.29** (every other path in the tree stays byte-identical to v0.28):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (165 → 168: `'list-tail'`, `'vector-empty?'`, `'hash-empty?'`); the 165 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.28 named-const precedent — `listTailFn` (a new call of the existing §v0.12 `takeDrop` factory at line 369 — the factory supplies ALL FOUR error messages verbatim with the name replaced; zero new wording; the operation `lst.slice(n)` is byte-identical to `dropFn`), `vectorEmptyQFn` (`vectorLengthFn`'s exact shape — inline arity + `checkVectorArg` + `v.items.length === 0`), `hashEmptyQFn` (`hashSizeFn`'s exact shape — inline arity + inline `instanceof HashMap` check with the `a hash map` wording copied verbatim + `h.map.size === 0`); **no import changes** — `SxprError`, `format`, `HashMap` and `Vector` are already imported from `./errors.js`/`./ast.js` |
+| `test/tail.test.js` | create — the §v0.29.1 battery: `list-tail` value rows (`(quote (a b c d))`×`2` → `(c d)`, `(quote (a b))`×`5` → `()` clamp (the brief's `(a b)` corrected per §v0.29.5), `(quote (a b c))`×`3` → `()`, `(quote ())`×`0` → `()`, `(quote ())`×`1` → `()`, `(quote (1 2 3))`×`1` → `(2 3)`, plus the non-mutation row) and error rows (arity `0`/`3` args → `...got 0` / `...got 3`; receiver `5` → `list-tail expects a list, got 5`; `(vector 1 2)` → `...got #(1 2)`; count `"x"` → `...expects an integer, got x` (`format` renders strings RAW); count `1.5` → `...expects an integer, got 1.5`; count `-1` → `list-tail: count must be non-negative, got -1`) — all via direct + `runSource` (the §v0.26 `test/right.test.js` shape) |
+| `test/collectionempty.test.js` | create — the §v0.29.2/§v0.29.3 battery: `vector-empty?` value rows (`(vector)` → `#t`, `(vector 1 2)` → `#f`, `(vector (quote ()))` → `#f`, `(vector (quote ()) (quote ()))` → `#f`) and error rows (`5` → `vector-empty? expects a vector, got 5`; `(quote (a))` → `...got (a)`; arity `0`/`2` → `...got 0` / `...got 2`), then `hash-empty?` value rows (`(hash)` → `#t`; a one-entry hash via `(define h (hash)) (hash-set! h "a" 1)` → `#f`; after `(hash-remove! h "a")` → `#t` again) and the mirrored error rows (`5` → `hash-empty? expects a hash map, got 5` — "a hash map", two words; `(vector)` → `...got #()`; arity `0`/`2`) — all via direct + `runSource` (the §v0.28 `test/stringempty.test.js` shape) |
+| `examples/v29.sxpr` | create — the §v0.29.5 program; header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.28 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.28 precedent) |
+
+**Name-collision check (re-verified against the current 165-key table).** All three names — `list-tail`, `vector-empty?`, `hash-empty?` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 165 keys (the §v0.26 method): the list family carries `car`/`cdr`/`length`/`list-ref`/`append`/`reverse`/`drop`/`take`/`take-right`/`drop-right`/`butlast`/`last`/`member`/`assq` (plus `cons`/`list`/`map`/`filter`/`fold`/`remove`/`dedupe`/`flatten`/`replicate`/`list-set!`/`list-copy`) with **no `list-tail`**; the vector family carries `vector?`/`vector-length`/`vector-ref`/`vector-copy`/`vector-fill!`/`vector->list` (plus `vector`/`vector-set!`/`list->vector`) with **no `vector-empty?`**; the hash family carries `hash?`/`hash`/`hash-size`/`hash-ref`/`hash-set!`/`hash-keys`/`hash-values`/`hash-has?`/`hash-copy`/`hash-clear!`/`hash-remove!`/`hash-update!`/`hash->list` with **no `hash-empty?`**. This confirms the orchestrator's check of the 165-key table (the list family has car/cdr/length/list-ref/append/reverse/drop/take/take-right/drop-right/butlast/last/member/assq-style accessors but no list-tail; the vector family has vector?/vector-length/vector-ref/vector-copy/vector-fill!/vector->list but no vector-empty?; the hash family has hash?/hash/hash-size/hash-ref/hash-set!/hash-keys/hash-values/hash-has?/hash-copy/hash-clear!/hash-remove!/hash-update!/hash->list but no hash-empty?). The three new keys add no aliasing and change no existing lookup. Table count: 165 → 168.
+
+**ALIAS CONVENTION.** v0.29 ships exactly three keys — `list-tail`, `vector-empty?`, `hash-empty?` — with no alternate twins, following the §v0.23–§v0.28 single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). `list-tail` is a kebab-case key beside `take`/`drop`/`take-right`/`drop-right`/`butlast` (quoted table key, exactly as `'take-right': takeRightFn,` is spelled); `vector-empty?` is a `?`-suffixed key beside `vector?`/`vector-length` (quoted, exactly as `'vector?': vectorQFn,` is spelled); `hash-empty?` is a `?`-suffixed key beside `hash?`/`hash-size` (quoted, exactly as `'hash?': hashQFn,` is spelled). `list-tail` coexists with `drop` the way `string-upcase` coexists with `str-upcase` (v0.19) and `take-right` with `take` (v0.26) — the canonical name added alongside the shipped operation, the existing entry byte-identical.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.12 — the take/drop factory (listTailFn is a NEW CALL of it at line 369 — the
+//   same helper that produces takeFn/dropFn (v0.12) and takeRightFn/dropRightFn
+//   (v0.26); the body is quoted verbatim — takeDrop('list-tail', …) composes
+//   `builtin: list-tail expects 2 arguments, got <n>`, `list-tail expects a list,
+//   got <formatted>`, `list-tail expects an integer, got <formatted>` and
+//   `list-tail: count must be non-negative, got <formatted>` — all four byte-
+//   identical to drop's, with the name replaced; takeFn/dropFn stay byte-identical):
+function takeDrop(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [lst, n] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    if (!Number.isInteger(n)) throw new SxprError('builtin', `${name} expects an integer, got ${format(n)}`);
+    if (n < 0) throw new SxprError('builtin', `${name}: count must be non-negative, got ${format(n)}`);
+    return fn(lst, n);
+  };
+}
+const takeFn = takeDrop('take', (lst, n) => lst.slice(0, n)); // JS slice clamps: n > length → whole list
+const dropFn = takeDrop('drop', (lst, n) => lst.slice(n));    // n > length → []   ← listTailFn's operation is byte-identical to this line
+
+// v0.10 — the vector type check (vectorEmptyQFn calls it with 'vector-empty?' — the
+//   vector family's wording at line 197, `builtin: <name> expects a vector,
+//   got <format(v)>`; vectorLengthFn at line 260 is the reference entry whose inline
+//   arity `vector-length expects 1 argument, got <n>` vectorEmptyQFn copies with the
+//   name replaced):
+function checkVectorArg(name, v) { if (!(v instanceof Vector)) throw new SxprError('builtin', `${name} expects a vector, got ${format(v)}`); }
+const vectorLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-length expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector-length', v);
+  return v.items.length;
+};
+
+// v0.20 — the hash-size entry (line 225) whose two inline checks hashEmptyQFn copies
+//   verbatim with the name replaced — the arity `hash-size expects 1 argument,
+//   got <n>` and the instanceof-HashMap error `hash-size expects a hash map,
+//   got <formatted>` ("a hash map" — TWO words; hashEmptyQFn copies it verbatim,
+//   never "a hash"):
+const hashSizeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-size expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-size expects a hash map, got ${format(h)}`);
+  return h.map.size;
+};
+```
+
+### v0.29.1 `list-tail` — the list from index n onward (src/builtins.js)
+
+`(list-tail lst n)` — exactly two arguments (else `builtin: list-tail expects 2 arguments, got <n>` — the §v0.12 `takeDrop` arity wording at line 369, byte-identical to `drop`'s); then `lst` must be a list (else `builtin: list-tail expects a list, got <formatted value>` — a `Vector` arg reports `got #(1 2)` via `format`, a number `got 5`); then `n` must be an integer (else `builtin: list-tail expects an integer, got <formatted value>` — `1.5` → `got 1.5`; a string arg renders RAW — `"x"` → `got x`, `format`'s string branch returns `v` verbatim, the §v0.28 format precedent); then `n` must be non-negative (else the colon-form count message `builtin: list-tail: count must be non-negative, got <formatted n>`, `-1` → `got -1`). Check order pinned from the factory: arity → receiver → integer → non-negative → slice (so `(list-tail 5 "x")` reports the receiver error, not the count error). Returns `lst.slice(n)` — the list from index `n` onward, **byte-identical to `dropFn`'s operation** (the §v0.12 `drop` entry's exact operation under its Scheme-canonical name) — always a **new** array (the `take`/`drop` slice precedent, input never mutated). `n > length` → `()` (JS `slice`'s own clamp — `['a','b'].slice(5)` is `[]`; the same divergence from Scheme, which raises an error, already shipped for `drop` (the line-380 comment `// n > length → []`) and `drop-right` (§v0.26.2 `(drop-right (quote (a b)) 5)` → `()`); the "whole list" clamp belongs to the take side `slice(0, n)`, not to `list-tail` — see the §v0.29.5 note); `n = 0` → the whole list as a NEW array; `(quote ())` with any `n` → `()`. The Scheme-canonical name for the drop operation the dialect already ships — `drop` stays byte-identical (the §v0.19 `str-upcase`/`string-upcase` and §v0.26 `take`/`take-right` coexistence precedent).
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'string-empty?': stringEmptyQFn,`; the §v0.20–§v0.28 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.29 — the Scheme-canonical tail (the §v0.12 drop operation under its canonical
+// name). The existing §v0.12 takeDrop factory (line 369 — the same helper that
+// produces takeFn/dropFn and takeRightFn/dropRightFn) supplies ALL FOUR error
+// messages verbatim with the name replaced — arity `list-tail expects 2 arguments,
+// got <n>`, receiver `list-tail expects a list, got <formatted>`, integer
+// `list-tail expects an integer, got <formatted>`, count `list-tail: count must be
+// non-negative, got <formatted>`. Zero new wording. The operation is byte-identical
+// to dropFn — lst.slice(n): (a b c d) 2 → (c d); (a b) 5 → () (JS slice clamps to
+// [] — see the §v0.29.5 brief-vs-shipped note); (a b c) 3 → (); n 0 → whole list,
+// NEW array.
+const listTailFn = takeDrop('list-tail', (lst, n) => lst.slice(n)); // (a b c d) 2 → (c d); (a b) 5 → (); (a b c) 3 → (); (1 2 3) 1 → (2 3)
+```
+
+**Pinned value rows.** `(list-tail (quote (a b c d)) 2)` → `(c d)` · `(list-tail (quote (a b)) 5)` → `()` (n > length — the slice clamp; NOT the brief's `(a b)` — see the §v0.29.5 note) · `(list-tail (quote (a b c)) 3)` → `()` · `(list-tail (quote ()) 0)` → `()` · `(list-tail (quote ()) 1)` → `()` (empty list, n > 0 — clamped) · `(list-tail (quote (1 2 3)) 1)` → `(2 3)` · `(display (list-tail (quote (a b c d)) 2))` prints `(c d)`.
+
+### v0.29.2 `vector-empty?` — vector emptiness predicate (src/builtins.js)
+
+`(vector-empty? v)` — exactly one argument (else `builtin: vector-empty? expects 1 argument, got <n>` — `vectorLengthFn`'s inline arity wording (v0.10, line 260) with the name replaced; the vector family uses inline arity, not `strArity` — the `vector-copy`/`vector-fill!` precedent); then `checkVectorArg('vector-empty?', v)` (the §v0.10 helper at line 197 — else `builtin: vector-empty? expects a vector, got <formatted value>`: `5` → `got 5`, `(quote (a))` → `got (a)` — a list is not a `Vector`). Returns `v.items.length === 0`: `(vector)` → `#t`; `(vector 1 2)` → `#f`; `(vector (quote ()))` → `#f` (a one-element vector holding the empty list is NOT empty — emptiness is the vector's own, never its elements'); `(vector (quote ()) (quote ()))` → `#f`. The emptiness-predicate sibling of `vector-length` (v0.10) — the named form of the `(zero? (vector-length v))` idiom (v0.12 `zero?` + v0.10 `vector-length`), and the vector sibling of §v0.28 `string-empty?` and §v0.1 `null?`.
+
+**Reference implementation (copies `vectorLengthFn`'s exact shape — inline arity, `checkVectorArg`, the length read replaced by the emptiness test):**
+
+```js
+// v0.29 — vector emptiness predicate (the §v0.10 vector-length sibling; the named
+// form of the (zero? (vector-length v)) idiom; the vector sibling of §v0.28
+// string-empty? and §v0.1 null?). vectorLengthFn's exact shape (v0.10, line 260) —
+// inline arity `vector-empty? expects 1 argument, got <n>` (the vector family uses
+// inline arity, not strArity — the vector-copy/vector-fill! precedent),
+// checkVectorArg('vector-empty?', v) (the §v0.10 helper at line 197 →
+// `vector-empty? expects a vector, got <formatted>`), v.items.length === 0:
+// (vector) → #t; (vector 1 2) → #f; (vector (quote ())) → #f (a one-element vector
+// holding the empty list is NOT empty).
+const vectorEmptyQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-empty? expects 1 argument, got ${args.length}`);
+  const [v] = args;
+  checkVectorArg('vector-empty?', v);
+  return v.items.length === 0;
+};
+```
+
+**Pinned value rows.** `(vector-empty? (vector))` → `#t` · `(vector-empty? (vector 1 2))` → `#f` · `(vector-empty? (vector (quote ())))` → `#f` (a one-element vector holding `()` is not empty) · `(vector-empty? (vector (quote ()) (quote ())))` → `#f` · `(display (vector-empty? (vector)))` prints `#t` · `(display (vector-empty? (vector 1 2)))` prints `#f`.
+
+### v0.29.3 `hash-empty?` — hash emptiness predicate (src/builtins.js)
+
+`(hash-empty? h)` — exactly one argument (else `builtin: hash-empty? expects 1 argument, got <n>` — `hashSizeFn`'s inline arity wording (v0.20, line 225) with the name replaced); then the inline `instanceof HashMap` check using `hashSizeFn`'s exact wording with the name replaced: `builtin: hash-empty? expects a hash map, got <formatted value>` — **"a hash map" is two words** (copied verbatim from `hashSizeFn`, never "a hash"; the `hash-set!`/`hash-ref`/`hash-has?`/`hash-keys`/`hash-values`/`hash-remove!`/`hash-update!`/`hash-clear!`/`hash-copy` family wording): `5` → `got 5`, `(vector)` → `got #()` (`format` renders the empty `Vector` as `#()`). Returns `h.map.size === 0`: `(hash)` → `#t`; a one-entry hash → `#f` (built via `(define h (hash)) (hash-set! h "a" 1)` — the v0.20 constructor + setter precedent); after `(hash-remove! h "a")` → `#t` again (the v0.21 `hash-remove!` precedent). The emptiness-predicate sibling of `hash-size` (v0.20) — the named form of the `(zero? (hash-size h))` idiom, and the hash sibling of §v0.28 `string-empty?` and §v0.1 `null?`.
+
+**Reference implementation (copies `hashSizeFn`'s exact shape — inline arity, inline instanceof check with the `a hash map` wording verbatim, the size read replaced by the emptiness test):**
+
+```js
+// v0.29 — hash emptiness predicate (the §v0.20 hash-size sibling; the named form of
+// the (zero? (hash-size h)) idiom; the hash sibling of §v0.28 string-empty? and
+// §v0.1 null?). hashSizeFn's exact shape (v0.20, line 225) — inline arity
+// `hash-empty? expects 1 argument, got <n>` + inline instanceof check with
+// hashSizeFn's exact wording with the name replaced: `hash-empty? expects a hash
+// map, got <formatted>` ("a hash map" — two words, copied verbatim from hashSizeFn,
+// not "a hash"), h.map.size === 0: (hash) → #t; a one-entry hash → #f (the
+// (define h (hash)) (hash-set! h "a" 1) precedent); after hash-remove! of that key
+// → #t again.
+const hashEmptyQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-empty? expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-empty? expects a hash map, got ${format(h)}`);
+  return h.map.size === 0;
+};
+```
+
+**Pinned value rows.** `(hash-empty? (hash))` → `#t` · `(hash-empty? h)` after `(define h (hash)) (hash-set! h "a" 1)` → `#f` · `(hash-empty? h)` after `(hash-remove! h "a")` → `#t` again · `(display (hash-empty? (hash)))` prints `#t`.
+
+Table entries (appended after `'string-empty?': stringEmptyQFn,`): `'list-tail': listTailFn,` · `'vector-empty?': vectorEmptyQFn,` · `'hash-empty?': hashEmptyQFn,`
+
+### v0.29.4 Exact-errors table (every v0.29 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('list-tail')([])` | `builtin: list-tail expects 2 arguments, got 0` |
+| builtin | `env.get('list-tail')([['a'], 1, 2])` | `builtin: list-tail expects 2 arguments, got 3` |
+| builtin | `env.get('list-tail')([5, 1])` | `builtin: list-tail expects a list, got 5` |
+| builtin | `env.get('list-tail')([new Vector([1, 2]), 1])` | `builtin: list-tail expects a list, got #(1 2)` (a Vector is not an Array — `format` renders `#(1 2)`; the `take-right`/`butlast` precedent) |
+| builtin | `env.get('list-tail')([['a', 'b'], 'x'])` | `builtin: list-tail expects an integer, got x` (`format` renders strings RAW — `format('x')` is `x`, the §v0.28 format precedent) |
+| builtin | `env.get('list-tail')([['a', 'b'], 1.5])` | `builtin: list-tail expects an integer, got 1.5` |
+| builtin | `env.get('list-tail')([['a', 'b'], -1])` | `builtin: list-tail: count must be non-negative, got -1` (the colon-form count message — checked AFTER the integer check, so `1.5` never reaches it) |
+| builtin | `env.get('vector-empty?')([])` | `builtin: vector-empty? expects 1 argument, got 0` |
+| builtin | `env.get('vector-empty?')([new Vector([1]), new Vector([2])])` | `builtin: vector-empty? expects 1 argument, got 2` |
+| builtin | `env.get('vector-empty?')([5])` | `builtin: vector-empty? expects a vector, got 5` |
+| builtin | `env.get('vector-empty?')([['a']])` | `builtin: vector-empty? expects a vector, got (a)` (a list is not a Vector — `format` renders `(a)`) |
+| builtin | `env.get('hash-empty?')([])` | `builtin: hash-empty? expects 1 argument, got 0` |
+| builtin | `env.get('hash-empty?')([new HashMap(), new HashMap()])` | `builtin: hash-empty? expects 1 argument, got 2` |
+| builtin | `env.get('hash-empty?')([5])` | `builtin: hash-empty? expects a hash map, got 5` ("a hash map" — two words, `hashSizeFn`'s wording copied verbatim) |
+| builtin | `env.get('hash-empty?')([new Vector([])])` | `builtin: hash-empty? expects a hash map, got #()` (`format` renders the empty Vector as `#()`) |
+
+(All v0.29 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(list-tail 5 1)`, `(vector-empty? 5)` or `(hash-empty? (vector))` reach the table entries and produce the same messages as the direct calls above. `list-tail` inherits all four messages from the §v0.12 `takeDrop` factory with the name replaced — zero new wording; the check order (arity → receiver → integer → non-negative) means `(list-tail 5 "x")` reports the receiver error, not the count error. `vector-empty?` inherits its arity message from `vectorLengthFn`'s inline check and its vector message from the §v0.10 `checkVectorArg` helper, both with the name replaced. `hash-empty?` copies `hashSizeFn`'s two inline checks verbatim with the name replaced — the arity wording and the `a hash map` (two words) type wording. The arity rows the tests pin are `0` and `3` args for `list-tail` and `0` and `2` args for both emptiness predicates.)
+
+### v0.29.5 `examples/v29.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v29.sxpr — v0.29 feature tour (SPEC.md §v0.29)
+; Run: node bin/sxpr.js examples/v29.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (c d)
+; ()
+; ()
+; (2 3)
+; #t
+; #f
+; #f
+; #t
+
+(display (list-tail (quote (a b c d)) 2))
+(display (list-tail (quote (a b)) 5))
+(display (list-tail (quote (a b c)) 3))
+(display (list-tail (quote (1 2 3)) 1))
+(display (vector-empty? (vector)))
+(display (vector-empty? (vector 1 2)))
+(display (vector-empty? (vector (quote ()))))
+(display (hash-empty? (hash)))
+(define v (vector 1 2 3))
+```
+
+Derivation notes: line 1 `(list-tail (quote (a b c d)) 2)` → `['a','b','c','d'].slice(2)` → `(c d)`; line 2 `(list-tail (quote (a b)) 5)` → `['a','b'].slice(5)` → `[]` → `()` (the slice clamp — see the note below); line 3 `(list-tail (quote (a b c)) 3)` → `[]` → `()`; line 4 `(list-tail (quote (1 2 3)) 1)` → `[2,3]` → `(2 3)`; line 5 `(vector-empty? (vector))` → `#t`; line 6 `(vector-empty? (vector 1 2))` → `#f`; line 7 `(vector-empty? (vector (quote ())))` → `#f` (a one-element vector holding `()` is not empty); line 8 `(hash-empty? (hash))` → `#t`; line 9 `(define v (vector 1 2 3))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.29 brief was pre-grounded against the shipped code, with one correction this round: the §v0.29.1 pinned row `(list-tail (quote (a b)) 5)` — and the v29 example's second stdout line — were written `(a b)`, but the section's own normative implementation `lst.slice(n)` (byte-identical to `dropFn`) returns `[]` for that pair: JS `['a','b'].slice(5)` is `[]`, which `format` renders `()`. The `(a b)` value is the take-side clamp (`slice(0, n)` → whole list — the §v0.26.1 `(take-right (quote (a b)) 5)` → `(a b)` row); the drop-side convention shipped for `drop` (the line-380 comment `// n > length → []`) and `drop-right` (§v0.26.2 `(drop-right (quote (a b)) 5)` → `()`) is `()`, and `list-tail` shares the drop-side operation. Scheme raises an error when `n` exceeds the length — the divergence already documented for `drop` and `drop-right`; the dialect clamps. The spec and `test/tail.test.js` now pin `()` (the §v0.27 `("HELLO","LO")` → `#f`-vs-`#t` and §v0.26 `("ababab","b")` → `3`-vs-`5` corrections were the prior open discrepancies; v0.28 shipped zero corrections). Everything else the brief pinned was verified against `src/builtins.js`: `takeDrop` (line 369) supplies all four `list-tail` messages with the name replaced; `checkVectorArg` (line 197) supplies `vector-empty?`'s vector message and `vectorLengthFn`'s (line 260) its inline arity wording; `hashSizeFn` (line 225) supplies both `hash-empty?` messages verbatim — the type wording is `a hash map`, two words, copied verbatim, never "a hash".
+
+### v0.29.6 v0.1–v0.28 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.28 precedent); `takeDrop`, `checkVectorArg` and `hashSizeFn`'s inline checks are reused with their exact templates, not refactored.
+- `test/tail.test.js` / `test/collectionempty.test.js`: created in v0.29 — the §v0.29.1–§v0.29.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.26 `test/right.test.js` / §v0.28 `test/stringempty.test.js` shape).
+- `test/right.test.js` / `test/butlast.test.js` / `test/listext.test.js` / `test/listmut.test.js` / `test/pair.test.js`: every existing list entry byte-identical → pass; `list-tail` is a distinct new key (`takeDrop` gains a third call — `take`/`drop`/`take-right`/`drop-right` untouched).
+- `test/vector.test.js` / `test/vext.test.js`: `vector?`/`vector-length`/`vector-ref`/`vector-copy`/`vector-fill!`/`vector->list` byte-identical → pass; `vector-empty?` is a distinct new key (`checkVectorArg` gains a new caller, not a signature change).
+- `test/hash.test.js` / `test/hashext.test.js`: the hash family is byte-identical → pass; `hash-empty?` is a distinct new key (the `a hash map` wording is copied from `hashSizeFn`, not refactored into a shared helper — the family has always inlined it).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `list-tail`, `vector-empty?`, `hash-empty?` in sorted position (the §v0.12–§v0.28 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Sym`, `Vector` and `HashMap` are imported from `../src/ast.js` directly (the §v0.26 `test/right.test.js` / §v0.28 `test/stringlist.test.js` import precedent) — no barrel change.

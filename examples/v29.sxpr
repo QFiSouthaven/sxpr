@@ -1,0 +1,21 @@
+; v29.sxpr — v0.29 feature tour (SPEC.md §v0.29)
+; Run: node bin/sxpr.js examples/v29.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (c d)
+; ()
+; ()
+; (2 3)
+; #t
+; #f
+; #f
+; #t
+
+(display (list-tail (quote (a b c d)) 2))
+(display (list-tail (quote (a b)) 5))
+(display (list-tail (quote (a b c)) 3))
+(display (list-tail (quote (1 2 3)) 1))
+(display (vector-empty? (vector)))
+(display (vector-empty? (vector 1 2)))
+(display (vector-empty? (vector (quote ()))))
+(display (hash-empty? (hash)))
+(define v (vector 1 2 3))
