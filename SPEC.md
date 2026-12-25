@@ -5803,3 +5803,197 @@ Derivation notes: line 1 `(pair? (quote (1 2)))` → `#t`; line 2 `(pair? (quote
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `pair?`, `butlast`, `string-pad` in sorted position (the §v0.12–§v0.24 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`, `Closure`); `Vector`, `Macro` and `HashMap` are imported from `../src/ast.js` directly (the §v0.14 `test/predicates.test.js` import precedent) — no barrel change.
+
+---
+
+## v0.26 — take-right, drop-right, string-lastindexof
+
+**Scope.** v0.26 adds exactly three features — **`take-right`** (a new `BUILTIN_TABLE` entry, 156 → 159: the right-side sibling of §v0.12 `take` — the last `n` elements of a list, built by a new call of the existing `takeDrop` factory), **`drop-right`** (a new entry: the list without its last `n` elements — the right-side sibling of §v0.12 `drop`, the same factory), and **`string-lastindexof`** (a new entry: the right-search sibling of §v0.13 `string-indexof` — `s.lastIndexOf(sub)`, `stringIndexofFn`'s exact shape with the name replaced) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.25 remain in force verbatim; this section extends §3.10 (builtin table: 156 → 159 entries); it adds no new value class, no new `format` case, no new error phase (every v0.26 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.25.
+
+**Files touched by v0.26** (every other path in the tree stays byte-identical to v0.25):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (156 → 159: `'take-right'`, `'drop-right'`, `'string-lastindexof'`); the 156 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.25 named-const precedent — `takeRightFn` and `dropRightFn` (two new calls of the existing §v0.12 `takeDrop` factory — the factory supplies ALL FOUR error messages verbatim with the name replaced; zero new wording), `stringLastindexofFn` (the §v0.13 `strArity` helper + `checkString` s-then-sub — `stringIndexofFn`'s exact shape with `lastIndexOf`); **no import changes** — `SxprError` and `format` are already imported from `./errors.js`/`./ast.js` |
+| `test/right.test.js` | create — the §v0.26.1/§v0.26.2 battery: `take-right` value rows (`(quote (a b c d))`×`2` → `(c d)`, `(quote (a b))`×`5` → `(a b)` clamp, `(quote (a b c))`×`0` → `()`, `(quote ())`×`0` → `()`, `(quote ())`×`3` → `()`, `(quote (1 2 3 4 5))`×`3` → `(3 4 5)`, plus the non-mutation row) and error rows (arity `0`/`3` args → `...got 0` / `...got 3`; receiver `5` → `take-right expects a list, got 5`; `(vector 1 2)` → `...got #(1 2)`; count `-1` → `take-right: count must be non-negative, got -1`; count `1.5` → `take-right expects an integer, got 1.5`), then `drop-right` value rows (`(quote (a b c d))`×`2` → `(a b)`, `(quote (a b))`×`5` → `()`, `(quote (a b c))`×`0` → `(a b c)`, `(quote ())`×`0` → `()`, plus the non-mutation row) and the mirrored error rows with the name replaced — all via direct + `runSource` (the §v0.25 `test/butlast.test.js` shape) |
+| `test/lastindexof.test.js` | create — the §v0.26.3 battery: `string-lastindexof` value rows (`("ababab", "b")` → `5` — the brief's `3` corrected per §v0.26.5, `("abc", "z")` → `-1`, `("aaa", "aa")` → `1`, `("abc", "")` → `3`, `("", "")` → `0`, `("a", "a")` → `0`) and error rows (`(5, "a")` → `string-lastindexof expects a string, got 5` — `s` before `sub`; `("abc", 5)` → `...got 5`; arity rows `1` arg → `...got 1`, `3` args → `...got 3`), via direct + `runSource` |
+| `examples/v26.sxpr` | create — the §v0.26.5 program; header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.25 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.25 precedent) |
+
+**Name-collision check (re-verified against the current 156-key table).** All three names — `take-right`, `drop-right`, `string-lastindexof` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 156 keys: the list family carries `take`/`drop` (the two `takeDrop`-derived entries) plus `append`/`last`/`list-ref`/`list-copy`/`car`/`cdr`/`cons`/`reverse`/`length`/`member`/`member?`/`remove`/`dedupe`/`flatten`/`butlast` with **no right-side variants** — neither `take-right` nor `drop-right` exists; the string family is `str`/`strlen`/`str-append`/`str-ref`/`str-substr`/`str-upcase`/`str-downcase`/`str-repeat`/`string=?`/`string<?`/`string>?`/`string<=?`/`string>=?`/`string-reverse`/`string-trim`/`string-split`/`string-join`/`string-indexof`/`string-replace`/`string->symbol`/`string->number`/`string?`/`string-upcase`/`string-downcase`/`string-pad` with **no `string-lastindexof`** — confirming the orchestrator's check of the 156-key table (the list family has take/drop/takeDrop but no right-side variants; the string family has `string-indexof` but no `lastindexof`). The three new keys add no aliasing and change no existing lookup. Table count: 156 → 159.
+
+**ALIAS CONVENTION.** v0.26 ships exactly three keys — `take-right`, `drop-right`, `string-lastindexof` — with no `str-lastindexof`/`string-lastindexof` twin pair, following the §v0.23 `str-repeat`, §v0.24 `number->hex` and §v0.25 `string-pad` single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). `take-right`/`drop-right` are kebab-case keys beside `take`/`drop`, exactly as `butlast` joined `last` in v0.25.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.12 — the take/drop factory (takeRightFn and dropRightFn are two NEW CALLS of it;
+//   the body is quoted verbatim — takeDrop('take-right', …) composes `builtin:
+//   take-right expects 2 arguments, got <n>`, `take-right expects a list,
+//   got <formatted>`, `take-right expects an integer, got <formatted>` and
+//   `take-right: count must be non-negative, got <formatted>` — all four byte-
+//   identical to take's, with the name replaced; takeFn/dropFn stay byte-identical):
+function takeDrop(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [lst, n] = args;
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    if (!Number.isInteger(n)) throw new SxprError('builtin', `${name} expects an integer, got ${format(n)}`);
+    if (n < 0) throw new SxprError('builtin', `${name}: count must be non-negative, got ${format(n)}`);
+    return fn(lst, n);
+  };
+}
+const takeFn = takeDrop('take', (lst, n) => lst.slice(0, n)); // JS slice clamps: n > length → whole list
+const dropFn = takeDrop('drop', (lst, n) => lst.slice(n));    // n > length → []
+
+// v0.13 — string-family arity helper (stringLastindexofFn calls it with n = 2 —
+//   string-indexof's exact pattern; the message shape `string-indexof expects 2
+//   arguments, got <n>` becomes `string-lastindexof expects 2 arguments, got <n>`):
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.13 — string type check (stringLastindexofFn calls it twice — for s, then for
+//   sub, the s-before-sub order pinned from stringIndexofFn):
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+
+// v0.13 — the reference entry stringLastindexofFn copies (shape + check order):
+const stringIndexofFn = (args) => {
+  strArity('string-indexof', args, 2);
+  const [s, sub] = args;
+  checkString('string-indexof', s); // s before sub — pinned
+  checkString('string-indexof', sub);
+  return s.indexOf(sub); // '' → 0 (JS semantics); -1 when absent
+};
+```
+
+### v0.26.1 `take-right` — the last n elements (src/builtins.js)
+
+`(take-right lst n)` — exactly two arguments (else `builtin: take-right expects 2 arguments, got <n>` — the §v0.12 `takeDrop` arity wording, byte-identical to `take`'s); then `lst` must be a list (else `builtin: take-right expects a list, got <formatted value>` — a `Vector` arg reports `got #(1 2)` via `format`, a number `got 5`); then `n` must be an integer (else `builtin: take-right expects an integer, got <formatted value>` — the separate integer check, `1.5` → `got 1.5`); then `n` must be non-negative (else the colon-form count message `builtin: take-right: count must be non-negative, got <formatted n>`, `-1` → `got -1`). Check order pinned from the factory: arity → receiver → integer → non-negative → slice (so `(take-right 5 "x")` reports the receiver error, not the count error). Returns the LAST `n` elements: `lst.slice(Math.max(0, lst.length - n))` — always a **new** array (the `take`/`drop` slice precedent, input never mutated). `n > length` → whole list (the `Math.max(0, …)` clamp mirrors JS `slice`'s own clamping — `(take-right (quote (a b)) 5)` → `(a b)`); `n = 0` → `()`; `(quote ())` with any `n` → `()`. The right-side sibling of `take` (v0.12).
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'string-pad': stringPadFn,`; the §v0.20–§v0.25 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.26 — the last n elements (the §v0.12 take right-side sibling). The existing
+// §v0.12 takeDrop factory supplies ALL FOUR error messages verbatim with the name
+// replaced — arity `take-right expects 2 arguments, got <n>`, receiver `take-right
+// expects a list, got <formatted>`, integer `take-right expects an integer,
+// got <formatted>`, count `take-right: count must be non-negative, got <formatted>`.
+// Zero new wording. Math.max(0, …) mirrors JS slice's own clamp when n > length.
+const takeRightFn = takeDrop('take-right', (lst, n) => lst.slice(Math.max(0, lst.length - n))); // (a b c d) 2 → (c d); (a b) 5 → (a b); n 0 → ()
+```
+
+**Pinned value rows.** `(take-right (quote (a b c d)) 2)` → `(c d)` · `(take-right (quote (a b)) 5)` → `(a b)` (n > length — the clamp) · `(take-right (quote (a b c)) 0)` → `()` · `(take-right (quote ()) 0)` → `()` · `(take-right (quote ()) 3)` → `()` (empty list, n > 0) · `(take-right (quote (1 2 3 4 5)) 3)` → `(3 4 5)` · `(display (take-right (quote (a b c d)) 2))` prints `(c d)`.
+
+### v0.26.2 `drop-right` — the list without its last n elements (src/builtins.js)
+
+`(drop-right lst n)` — exactly two arguments (else `builtin: drop-right expects 2 arguments, got <n>` — the same factory, `drop`'s wording with the name replaced); then `lst` must be a list (else `builtin: drop-right expects a list, got <formatted value>`); then `n` must be an integer (else `builtin: drop-right expects an integer, got <formatted value>`); then non-negative (else `builtin: drop-right: count must be non-negative, got <formatted n>`). Check order pinned: arity → receiver → integer → non-negative → slice. Returns the list without its LAST `n` elements: `lst.slice(0, Math.max(0, lst.length - n))` — always a **new** array (the `take`/`drop` slice precedent, input never mutated). `n > length` → `()` (`(drop-right (quote (a b)) 5)` → `()`); `n = 0` → the whole list as a NEW array (`(drop-right (quote (a b c)) 0)` → `(a b c)` — the take/drop slice precedent, not an alias of the input); `(quote ())` with any `n` → `()`. The right-side sibling of `drop` (v0.12).
+
+**Reference implementation:**
+
+```js
+// v0.26 — the list without its last n elements (the §v0.12 drop right-side sibling).
+// The same §v0.12 takeDrop factory — the same four inherited messages with the name
+// replaced (arity / receiver / integer / count — zero new wording).
+// slice(0, Math.max(0, length - n)): n > length → (); n = 0 → whole list, NEW array.
+const dropRightFn = takeDrop('drop-right', (lst, n) => lst.slice(0, Math.max(0, lst.length - n))); // (a b c d) 2 → (a b); (a b) 5 → (); (a b c) 0 → (a b c)
+```
+
+**Pinned value rows.** `(drop-right (quote (a b c d)) 2)` → `(a b)` · `(drop-right (quote (a b)) 5)` → `()` (n > length) · `(drop-right (quote (a b c)) 0)` → `(a b c)` (a NEW array — input never mutated) · `(drop-right (quote ()) 0)` → `()` · `(display (drop-right (quote (a b c d)) 2))` prints `(a b)` · `(display (drop-right (quote (a b)) 5))` prints `()`.
+
+### v0.26.3 `string-lastindexof` — right-side substring search (src/builtins.js)
+
+`(string-lastindexof s sub)` — exactly two arguments (else `builtin: string-lastindexof expects 2 arguments, got <n>` — the §v0.13 `strArity` wording, `string-indexof`'s exact pattern with the name replaced); then `s` is checked **FIRST** via the §v0.13 `checkString` helper (else `builtin: string-lastindexof expects a string, got <formatted value>` — the `s`-before-`sub` order pinned from `stringIndexofFn`), then `sub` via `checkString` (same wording — `(5, "a")` reports `got 5` for `s`; `("abc", 5)` reports `got 5` for `sub`). Returns `s.lastIndexOf(sub)` — JS `String.prototype.lastIndexOf` semantics: the index of the LAST occurrence, `-1` when absent (the `string-indexof` absent → `-1` convention, **NOT** `#f`); an empty `sub` → `s.length` (JS `lastIndexOf('')` returns the string's length — the right-side counterpart of the `string-indexof` `'' → 0` precedent: `("abc", "")` → `3`, `("", "")` → `0`). The right-search sibling of `string-indexof` (v0.13).
+
+**Reference implementation (copies `stringIndexofFn`'s shape — strArity 2, checkString s-then-sub — with `lastIndexOf`):**
+
+```js
+// v0.26 — right-side substring search (the §v0.13 string-indexof right-search sibling).
+// stringIndexofFn's exact shape — strArity 2, checkString s-then-sub (the order pinned
+// from stringIndexofFn), then the JS search method. s.lastIndexOf(sub): absent → -1
+// (the string-indexof absent → -1 convention, NOT #f); empty sub → s.length (JS
+// lastIndexOf('') semantics — ("abc","") → 3, ("","") → 0).
+const stringLastindexofFn = (args) => {
+  strArity('string-lastindexof', args, 2); // `string-lastindexof expects 2 arguments, got <n>` — the v0.13 helper, string-indexof's exact pattern
+  const [s, sub] = args;
+  checkString('string-lastindexof', s); // s before sub — pinned from stringIndexofFn
+  checkString('string-lastindexof', sub); // same wording — `string-lastindexof expects a string, got <formatted>`
+  return s.lastIndexOf(sub); // ("ababab","b") → 5 (NOT the brief's 3 — see the §v0.26.5 note); ("abc","z") → -1; ("aaa","aa") → 1; ("abc","") → 3; ("","") → 0
+};
+```
+
+**Pinned value rows.** `(string-lastindexof "ababab" "b")` → `5` (the `b`s sit at indices 1, 3 and 5 — the brief's `3` is corrected per the §v0.26.5 note) · `(string-lastindexof "abc" "z")` → `-1` (absent → `-1`, the `string-indexof` convention, NOT `#f`) · `(string-lastindexof "aaa" "aa")` → `1` (last occurrence starts at index 1) · `(string-lastindexof "abc" "")` → `3` (JS `lastIndexOf('')` → length) · `(string-lastindexof "" "")` → `0` · `(string-lastindexof "a" "a")` → `0` · `(display (string-lastindexof "ababab" "b"))` prints `5`.
+
+Table entries (appended after `'string-pad': stringPadFn,`): `'take-right': takeRightFn,` · `'drop-right': dropRightFn,` · `'string-lastindexof': stringLastindexofFn,`
+
+### v0.26.4 Exact-errors table (every v0.26 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('take-right')([])` | `builtin: take-right expects 2 arguments, got 0` |
+| builtin | `env.get('take-right')([['a'], 1, 2])` | `builtin: take-right expects 2 arguments, got 3` |
+| builtin | `env.get('take-right')([5, 1])` | `builtin: take-right expects a list, got 5` |
+| builtin | `env.get('take-right')([new Vector([1, 2]), 1])` | `builtin: take-right expects a list, got #(1 2)` (a `Vector` arg renders via `format`) |
+| builtin | `env.get('take-right')([['a'], 1.5])` | `builtin: take-right expects an integer, got 1.5` |
+| builtin | `env.get('take-right')([['a'], -1])` | `builtin: take-right: count must be non-negative, got -1` (the integer check passes — `-1` IS an integer — so the colon-form count message fires) |
+| builtin | `env.get('drop-right')([])` | `builtin: drop-right expects 2 arguments, got 0` |
+| builtin | `env.get('drop-right')([['a'], 1, 2])` | `builtin: drop-right expects 2 arguments, got 3` |
+| builtin | `env.get('drop-right')([5, 1])` | `builtin: drop-right expects a list, got 5` |
+| builtin | `env.get('drop-right')([new Vector([1, 2]), 1])` | `builtin: drop-right expects a list, got #(1 2)` |
+| builtin | `env.get('drop-right')([['a'], 1.5])` | `builtin: drop-right expects an integer, got 1.5` |
+| builtin | `env.get('drop-right')([['a'], -1])` | `builtin: drop-right: count must be non-negative, got -1` |
+| builtin | `env.get('string-lastindexof')(['abc'])` | `builtin: string-lastindexof expects 2 arguments, got 1` |
+| builtin | `env.get('string-lastindexof')(['abc', 'a', 'b'])` | `builtin: string-lastindexof expects 2 arguments, got 3` |
+| builtin | `env.get('string-lastindexof')([5, 'a'])` | `builtin: string-lastindexof expects a string, got 5` (`s` checked before `sub`) |
+| builtin | `env.get('string-lastindexof')(['abc', 5])` | `builtin: string-lastindexof expects a string, got 5` |
+
+(All v0.26 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(take-right 5 1)` or `(string-lastindexof "abc")` reach the table entries and produce the same messages as the direct calls above. `take-right`/`drop-right` inherit all four messages from the §v0.12 `takeDrop` factory with the name replaced — zero new wording; `string-lastindexof` inherits both messages from the §v0.13 `strArity`/`checkString` pair with the name replaced. The arity rows the tests pin are `0` and `3` args for the take/drop siblings (the factory's `1`-arg row is byte-identical in shape) and `1` and `3` args for `string-lastindexof`.)
+
+### v0.26.5 `examples/v26.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v26.sxpr — v0.26 feature tour (SPEC.md §v0.26)
+; Run: node bin/sxpr.js examples/v26.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (c d)
+; (a b)
+; (a b)
+; ()
+; 5
+; -1
+; (3 4 5)
+; 1
+
+(display (take-right (quote (a b c d)) 2))
+(display (take-right (quote (a b)) 5))
+(display (drop-right (quote (a b c d)) 2))
+(display (drop-right (quote (a b)) 5))
+(display (string-lastindexof "ababab" "b"))
+(display (string-lastindexof "abc" "z"))
+(define t (take-right (quote (1 2 3 4 5)) 3))
+(display t)
+(display (string-lastindexof "aaa" "aa"))
+```
+
+Derivation notes: line 1 `(take-right (quote (a b c d)) 2)` → `(c d)` (`slice(max(0, 4-2))` = `slice(2)`); line 2 `(take-right (quote (a b)) 5)` → `(a b)` (n > length — the clamp); line 3 `(drop-right (quote (a b c d)) 2)` → `(a b)` (`slice(0, max(0, 4-2))` = `slice(0, 2)`); line 4 `(drop-right (quote (a b)) 5)` → `()` (`slice(0, max(0, 2-5))` = `slice(0, 0)`); line 5 `(string-lastindexof "ababab" "b")` → `5` (JS `"ababab".lastIndexOf("b")` — the `b`s sit at indices 1, 3 and 5; the last is 5); line 6 `(string-lastindexof "abc" "z")` → `-1` (absent → `-1`); line 7 `(define t (take-right (quote (1 2 3 4 5)) 3))` prints nothing (the §5 echo rule silences `define`); line 8 `(display t)` → `(3 4 5)` (`slice(max(0, 5-3))` = `slice(2)`); line 9 `(display (string-lastindexof "aaa" "aa"))` → `1` (the last `"aa"` occurrence starts at index 1).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.26 brief pins `("ababab", "b") → 3` for `string-lastindexof` — and pins the example's fifth stdout line as `3`. The brief's own reference implementation is `s.lastIndexOf(sub)`, and JS `"ababab".lastIndexOf("b")` is **5** (the `b`s sit at indices 1, 3 and 5 — the value `3` is `"abab".lastIndexOf("b")`, a four-character string). The brief's other five pinned string rows all check out (`("abc","z")` → `-1`, `("aaa","aa")` → `1`, `("abc","")` → `3`, `("","")` → `0`, `("a","a")` → `0`), as do all six take-right/drop-right value rows against the `takeDrop` slice formulas. The codebase wins (the v0.21/v0.22/v0.24 lesson): this section pins `("ababab", "b") → 5`, the example's fifth line as `5`, and `test/lastindexof.test.js` asserts `5`. The brief's other codebase-grounded conventions hold verbatim: `takeDrop` supplies both the `'expects an integer'` form and the separate `': count must be non-negative'` form (take-right/drop-right inherit both with the name replaced), and `string-indexof`'s absent → `-1` (not `#f`) and empty-needle → `0` conventions carry to `string-lastindexof` (whose empty-needle result is `s.length` per JS `lastIndexOf`, with `("", "")` → `0` matching the `string-indexof` precedent exactly).
+
+### v0.26.6 v0.1–v0.25 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.25 precedent); `takeDrop`, `strArity` and `checkString` are reused with their exact templates, not refactored.
+- `test/right.test.js` / `test/lastindexof.test.js`: created in v0.26 — the §v0.26.1–§v0.26.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.24/§v0.25 test shape).
+- `test/listext.test.js`: `take`/`drop`/`takeFn`/`dropFn` byte-identical → pass; `take-right`/`drop-right` are distinct new keys (the factory gains two new calls, not a signature change).
+- `test/stringext.test.js` / `test/strings.test.js` / `test/casing.test.js` / `test/repeat.test.js` / `test/pad.test.js` / `test/parseint.test.js`: every existing string entry byte-identical → pass; `string-lastindexof` is a distinct new key (no `str-lastindexof` twin — the §v0.23–§v0.25 single-key precedent).
+- `test/pair.test.js` / `test/butlast.test.js`: the v0.25 tests pass — `pairQFn`, `butlastFn`, `stringPadFn` byte-identical.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `take-right`, `drop-right`, `string-lastindexof` in sorted position (the §v0.12–§v0.25 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` and `Sym` are imported from `../src/ast.js` directly (the §v0.25 `test/butlast.test.js` import precedent) — no barrel change.

@@ -1071,6 +1071,33 @@ const stringPadFn = (args) => {
   return s + p.repeat(Math.ceil(need / p.length)).slice(0, need); // default reduces to s + " ".repeat(need); ("ab", 7, "-*") → need 5 → "-*-*-*".slice(0, 5) → "ab-*-*-"
 };
 
+// v0.26 — the last n elements (the §v0.12 take right-side sibling). The existing
+// §v0.12 takeDrop factory supplies ALL FOUR error messages verbatim with the name
+// replaced — arity `take-right expects 2 arguments, got <n>`, receiver `take-right
+// expects a list, got <formatted>`, integer `take-right expects an integer,
+// got <formatted>`, count `take-right: count must be non-negative, got <formatted>`.
+// Zero new wording. Math.max(0, …) mirrors JS slice's own clamp when n > length.
+const takeRightFn = takeDrop('take-right', (lst, n) => lst.slice(Math.max(0, lst.length - n))); // (a b c d) 2 → (c d); (a b) 5 → (a b); n 0 → ()
+
+// v0.26 — the list without its last n elements (the §v0.12 drop right-side sibling).
+// The same §v0.12 takeDrop factory — the same four inherited messages with the name
+// replaced (arity / receiver / integer / count — zero new wording).
+// slice(0, Math.max(0, length - n)): n > length → (); n = 0 → whole list, NEW array.
+const dropRightFn = takeDrop('drop-right', (lst, n) => lst.slice(0, Math.max(0, lst.length - n))); // (a b c d) 2 → (a b); (a b) 5 → (); (a b c) 0 → (a b c)
+
+// v0.26 — right-side substring search (the §v0.13 string-indexof right-search sibling).
+// stringIndexofFn's exact shape — strArity 2, checkString s-then-sub (the order pinned
+// from stringIndexofFn), then the JS search method. s.lastIndexOf(sub): absent → -1
+// (the string-indexof absent → -1 convention, NOT #f); empty sub → s.length (JS
+// lastIndexOf('') semantics — ("abc","") → 3, ("","") → 0).
+const stringLastindexofFn = (args) => {
+  strArity('string-lastindexof', args, 2); // `string-lastindexof expects 2 arguments, got <n>` — the v0.13 helper, string-indexof's exact pattern
+  const [s, sub] = args;
+  checkString('string-lastindexof', s); // s before sub — pinned from stringIndexofFn
+  checkString('string-lastindexof', sub); // same wording — `string-lastindexof expects a string, got <formatted>`
+  return s.lastIndexOf(sub); // ("ababab","b") → 5 (NOT the brief's 3 — see the §v0.26.5 note); ("abc","z") → -1; ("aaa","aa") → 1; ("abc","") → 3; ("","") → 0
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1373,6 +1400,9 @@ export const BUILTIN_TABLE = {
   'pair?': pairQFn,
   'butlast': butlastFn,
   'string-pad': stringPadFn,
+  'take-right': takeRightFn,
+  'drop-right': dropRightFn,
+  'string-lastindexof': stringLastindexofFn,
 };
 
 export function installGlobals(opts = {}) {

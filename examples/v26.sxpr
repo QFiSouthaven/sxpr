@@ -1,0 +1,21 @@
+; v26.sxpr — v0.26 feature tour (SPEC.md §v0.26)
+; Run: node bin/sxpr.js examples/v26.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (c d)
+; (a b)
+; (a b)
+; ()
+; 5
+; -1
+; (3 4 5)
+; 1
+
+(display (take-right (quote (a b c d)) 2))
+(display (take-right (quote (a b)) 5))
+(display (drop-right (quote (a b c d)) 2))
+(display (drop-right (quote (a b)) 5))
+(display (string-lastindexof "ababab" "b"))
+(display (string-lastindexof "abc" "z"))
+(define t (take-right (quote (1 2 3 4 5)) 3))
+(display t)
+(display (string-lastindexof "aaa" "aa"))
