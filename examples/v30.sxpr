@@ -1,0 +1,21 @@
+; v30.sxpr — v0.30 feature tour (SPEC.md §v0.30)
+; Run: node bin/sxpr.js examples/v30.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (1 2)
+; ()
+; ()
+; (a 3)
+; (a b)
+; 3
+; 2
+; 0
+
+(display (take-while number? (quote (1 2 a 3))))
+(display (take-while number? (quote (a b))))
+(display (take-while number? (quote ())))
+(display (drop-while number? (quote (1 2 a 3))))
+(display (drop-while number? (quote (a b))))
+(display (string-count "banana" "a"))
+(display (string-count "banana" "na"))
+(display (string-count "abc" "z"))
+(define nums (quote (1 2 3)))

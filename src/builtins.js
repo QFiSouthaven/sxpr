@@ -1214,6 +1214,50 @@ const hashEmptyQFn = (args) => {
   return h.map.size === 0;
 };
 
+// v0.30 — take-while (the prefix sibling of §v0.1 filter; the Scheme-canonical
+// take-while). A NEW call of the existing §v0.15 higherOrder factory (line 538 —
+// the same helper that produces existsFn/allFn/findFn/countFn): the factory
+// supplies all three error messages verbatim with the name replaced — arity,
+// callable (checkCallableB line 532, f checked BEFORE lst) and list — zero new
+// wording. Truthiness is the dialect's === false convention (allFn's comparison):
+// the longest prefix where f returns non-false, via apply(f, [x]).
+const takeWhileFn = higherOrder('take-while', (f, lst) => {
+  const out = [];
+  for (const x of lst) {
+    if (apply(f, [x]) === false) break; // first false stops the scan — f never runs on later elements
+    out.push(x);
+  }
+  return out; // NEW array — the filter precedent; () → (); all-true → whole list
+});
+
+// v0.30 — drop-while (the exact complement of take-while; the Scheme-canonical
+// drop-while). The same §v0.15 higherOrder factory — the same three inherited
+// messages with the name replaced (arity → f → lst order pinned). Counts the
+// longest true prefix via apply, then returns the suffix.
+const dropWhileFn = higherOrder('drop-while', (f, lst) => {
+  let i = 0;
+  while (i < lst.length && apply(f, [lst[i]]) !== false) i++; // f applied in order; stops at the first false or the end
+  return lst.slice(i); // NEW array — the drop/takeDrop slice precedent; first element false → whole list; all true → ()
+});
+
+// v0.30 — string occurrence count (the counting sibling of §v0.13 string-indexof and
+// §v0.26 string-lastindexof). stringIndexofFn's exact shape (v0.26, line 475) —
+// strArity('string-count', args, 2) → `string-count expects 2 arguments, got <n>`,
+// checkString('string-count', s) then checkString('string-count', sub) →
+// `string-count expects a string, got <formatted>` (s checked first — the order
+// pinned from stringIndexofFn), then s.split(sub).length - 1 — the non-overlapping
+// occurrence count (the JS split formula, string-replace's split-join precedent):
+// ("banana","a") → 3 (NOT the brief's 2 — see the §v0.30.5 note); ("banana","na") → 2;
+// ("aaa","aa") → 1; ("abc","z") → 0; ("","a") → 0; ("abc","") → 2 (len(s) for an
+// empty needle — the documented JS quirk).
+const stringCountFn = (args) => {
+  strArity('string-count', args, 2);
+  const [s, sub] = args;
+  checkString('string-count', s); // s before sub — pinned from stringIndexofFn
+  checkString('string-count', sub);
+  return s.split(sub).length - 1;
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1528,6 +1572,9 @@ export const BUILTIN_TABLE = {
   'list-tail': listTailFn,
   'vector-empty?': vectorEmptyQFn,
   'hash-empty?': hashEmptyQFn,
+  'take-while': takeWhileFn,
+  'drop-while': dropWhileFn,
+  'string-count': stringCountFn,
 };
 
 export function installGlobals(opts = {}) {

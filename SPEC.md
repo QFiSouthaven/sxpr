@@ -6598,3 +6598,214 @@ Derivation notes: line 1 `(list-tail (quote (a b c d)) 2)` → `['a','b','c','d'
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `list-tail`, `vector-empty?`, `hash-empty?` in sorted position (the §v0.12–§v0.28 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Sym`, `Vector` and `HashMap` are imported from `../src/ast.js` directly (the §v0.26 `test/right.test.js` / §v0.28 `test/stringlist.test.js` import precedent) — no barrel change.
+
+## v0.30 — take-while, drop-while, string-count
+
+**Scope.** v0.30 adds exactly three features — **`take-while`** (a new `BUILTIN_TABLE` entry, 168 → 171: the prefix sibling of §v0.1 `filter` — the Scheme-canonical `take-while`, built as a new call of the existing §v0.15 `higherOrder` factory, the same helper that produces `existsFn`/`allFn`/`findFn`/`countFn` — returning the longest prefix of elements for which `f` returns non-false), **`drop-while`** (a new entry: the exact complement of `take-while` — the suffix after the longest true prefix, `lst.slice(i)`, built from the same `higherOrder` factory), and **`string-count`** (a new entry: the counting sibling of §v0.13 `string-indexof` / §v0.26 `string-lastindexof` — `s.split(sub).length - 1`, the non-overlapping occurrence count) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.29 remain in force verbatim; this section extends §3.10 (builtin table: 168 → 171 entries); it adds no new value class, no new `format` case, no new error phase (every v0.30 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.29.
+
+**Files touched by v0.30** (every other path in the tree stays byte-identical to v0.29):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (168 → 171: `'take-while'`, `'drop-while'`, `'string-count'`); the 168 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.29 named-const precedent — `takeWhileFn` (a new call of the existing §v0.15 `higherOrder` factory at line 538 — the same helper that produces `existsFn`/`allFn`/`findFn`/`countFn`; the factory supplies ALL THREE error messages verbatim with the name replaced — arity `take-while expects 2 arguments, got <n>`, callable `take-while expects a function, got <formatted>` (`checkCallableB` at line 532 — `f` checked BEFORE `lst`, the factory's pinned order), list `take-while expects a list, got <formatted>` — zero new wording; the body applies `f` via the §v0.2.7 `apply` path with the `=== false` truthiness convention from `allFn`/`existsFn`), `dropWhileFn` (the same factory, the same three inherited messages with the name replaced; the body counts the true prefix via `apply` then returns `lst.slice(i)` — a NEW array, the `drop`/`takeDrop` slice precedent), `stringCountFn` (`stringIndexofFn`'s exact shape — v0.26, line 475 — `strArity('string-count', args, 2)` → `checkString('string-count', s)` then `checkString('string-count', sub)` with the s-before-sub order pinned from `stringIndexofFn`, then `s.split(sub).length - 1`); **no import changes** — `apply` is already imported from `./eval.js` (line 4; the export is `export function apply(fn, args, label = 'closure')` at `src/eval.js` line 906), and `SxprError`, `format`, `Closure` are already imported |
+| `test/while.test.js` | create — the §v0.30.1/§v0.30.2 battery: `take-while` value rows (`(number?, (1 2 a 3))` → `"(1 2)"`, `(number?, (a b))` → `"()"`, `(number?, (quote ()))` → `"()"`, `(number?, (1 2 3))` → `"(1 2 3)"`, plus the new-array/non-mutation row) and error rows (arity `0`/`3` → `...expects 2 arguments, got 0` / `...got 3`; `(take-while 5 (quote (1)))` → `take-while expects a function, got 5`; `(take-while number? 5)` → `...expects a list, got 5`; `(take-while number? (vector 1))` → `...got #(1)`; the f-before-lst row `(take-while 5 5)` → `...expects a function, got 5` — the function error wins, never the list error), then the mirrored `drop-while` rows (`(number?, (1 2 a 3))` → `"(a 3)"`, `(number?, (a b))` → `"(a b)"`, `(number?, (1 2 3))` → `"()"`) and its three error shapes with the name replaced — all via direct + `runSource` (the §v0.29 `test/tail.test.js` shape; state built via `runSource`/direct API calls, never `env.set` — `Environment` defines only `define()`/`get()` and `runSource` always evaluates against a fresh `installGlobals()` environment, the §v0.29 integrate-round lesson) |
+| `test/stringcount.test.js` | create — the §v0.30.3 battery: value rows `(("banana","a") → 3` — the brief's `2` corrected per §v0.30.5, `("banana","na") → 2`, `("aaa","aa") → 1` non-overlapping, `("abc","z") → 0`, `("","a") → 0, `("abc","") → 2` the documented JS split quirk`) + error rows (`(string-count 5 "a")` → `string-count expects a string, got 5` — s checked first; `(string-count "a" 5)` → `...got 5`; arity `0`/`3` → `string-count expects 2 arguments, got 0` / `...got 3`) — all via direct + `runSource` |
+| `examples/v30.sxpr` | create — the §v0.30.5 program; header comment pins the 8-line expected stdout (line 6 is `3` — the brief's `2` corrected per §v0.30.5) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.29 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.29 precedent) |
+
+**Name-collision check (re-verified against the current 168-key table).** All three names — `take-while`, `drop-while`, `string-count` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 168 keys (the §v0.26 method): the higher-order family carries `filter`/`map`/`count`/`exists?`/`all?`/`find`/`remove`/`partition`/`zip`/`sort`/`sort-by`/`curry`/`compose`/`const`/`for-each`/`apply` (plus `car`/`cdr`/`cons`/`list`/`fold` and the rest of the table) with **no `take-while`** and **no `drop-while`**; the string family carries `string-indexof`/`string-lastindexof`/`string-empty?`/`string-reverse`/`string-trim` (plus `string-split`/`string-join`/`string-replace`/`string-upcase`/`string-downcase`/`string-pad`/`string-starts-with?`/`string-ends-with?`/`str-*`/`string=?` family) with **no `string-count`**. This confirms the orchestrator's check of the 168-key table (the higher-order family has filter/map/count/exists?/all?/find/remove/partition/zip/sort/sort-by/curry/compose/const/for-each/apply but no take-while/drop-while; the string family has string-indexof/string-lastindexof/string-empty?/string-reverse/string-trim etc. but no string-count). The three new keys add no aliasing and change no existing lookup. Table count: 168 → 171.
+
+**ALIAS CONVENTION.** v0.30 ships exactly three keys — `take-while`, `drop-while`, `string-count` — with no alternate twins, following the §v0.23–§v0.29 single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). `take-while` and `drop-while` are kebab-case keys beside `take`/`drop`/`take-right`/`drop-right`/`list-tail` (quoted table keys, exactly as `'take-right': takeRightFn,` is spelled); `string-count` is a kebab-case key beside `string-indexof`/`string-lastindexof`/`string-empty?` (quoted, exactly as `'string-lastindexof': stringLastindexofFn,` is spelled). `take-while`/`drop-while` coexist with `filter` the way `list-tail` coexists with `drop` (v0.29) and `take-right` with `take` (v0.26) — the Scheme-canonical pair added alongside the shipped operation, the existing entries byte-identical.
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.2 — the apply path (imported at builtins.js line 4 as `import { apply } from
+//   './eval.js';`, exported at src/eval.js line 906 as
+//   `export function apply(fn, args, label = 'closure') {`): takeWhileFn/dropWhileFn
+//   call apply(f, [x]) exactly as existsFn/allFn/findFn/countFn do — a builtin f is
+//   invoked as fn(args) (checks its own arity), a Closure is arity-checked and
+//   evaluated; f's errors propagate unchanged (the v0.20 apply/hash-update! precedent).
+import { apply } from './eval.js';
+
+// v0.15 — the builtin-phase callable check (line 532 — the exact v0.11 handler-push!
+//   contract; NOT checkFunction — that helper's `expects a function as its first
+//   argument` shape belongs to map/filter/fold). higherOrder calls it with
+//   'take-while' / 'drop-while' — the name replaced, the wording `a function` verbatim:
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+// v0.15 — the higher-order factory (line 538 — the same helper that produces
+//   existsFn/allFn/findFn/countFn; takeWhileFn/dropWhileFn are NEW CALLS of it — the
+//   body is quoted verbatim — higherOrder('take-while', …) composes
+//   `builtin: take-while expects 2 arguments, got <n>`, `take-while expects a function,
+//   got <formatted>` and `take-while expects a list, got <formatted>` — all three
+//   byte-identical to exists?'s, with the name replaced; existsFn/allFn/findFn/countFn
+//   stay byte-identical):
+function higherOrder(name, fn) { // arity → f → lst → operation (the takeDrop factory shape)
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [f, lst] = args;
+    checkCallableB(name, f); // f checked BEFORE lst — pinned
+    if (!Array.isArray(lst)) throw new SxprError('builtin', `${name} expects a list, got ${format(lst)}`);
+    return fn(f, lst);
+  };
+}
+
+// v0.13/v0.26 — the string arity + string type-check pair (strArity line 94,
+//   checkString line 106) and the reference entry stringIndexofFn (line 475) whose
+//   exact shape stringCountFn copies with the name replaced — strArity 2, then
+//   checkString s-then-sub (the order pinned from stringIndexofFn's `s before sub`
+//   comment), then the JS string operation:
+const stringIndexofFn = (args) => {
+  strArity('string-indexof', args, 2);
+  const [s, sub] = args;
+  checkString('string-indexof', s); // s before sub — pinned
+  checkString('string-indexof', sub);
+  return s.indexOf(sub); // '' → 0 (JS semantics); -1 when absent
+};
+```
+
+### v0.30.1 `take-while` — longest true prefix (src/builtins.js)
+
+`(take-while f lst)` — exactly two arguments (else `builtin: take-while expects 2 arguments, got <n>` — the §v0.15 `higherOrder` arity wording at line 538, byte-identical to `exists?`/`all?`/`count`'s); then `f` must be callable (else `builtin: take-while expects a function, got <formatted value>` — `checkCallableB` at line 532, the v0.11 `handler-push!` contract wording with the name replaced; `f` is checked **BEFORE** `lst` — the factory's pinned order, so `(take-while 5 5)` reports the function error, never the list error); then `lst` must be a list (else `builtin: take-while expects a list, got <formatted value>` — a `Vector` arg reports `got #(1)` via `format`, a number `got 5`). The body applies `f` to each element via the §v0.2.7 `apply` path (`apply(f, [x])` — the same call `existsFn`/`allFn`/`countFn` make) and collects the longest prefix of elements for which `f` returns non-false: truthiness is the dialect's `=== false` convention (`allFn`'s comparison — JS `false` is the only falsy value; `0`, `""`, `()` are truthy). The first `false` result stops the scan (`break`) — `f` is never applied to elements after the first failure (the `allFn` short-circuit precedent; `f`'s own errors propagate unchanged, the v0.20 `apply`/`hash-update!` precedent). Returns a **new** array (the `filter` precedent — the input is never mutated); `(quote ())` → `()`; all-true → the whole list as a new array. The prefix sibling of `filter` — the Scheme-canonical `take-while`.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'hash-empty?': hashEmptyQFn,`; the §v0.20–§v0.29 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.30 — take-while (the prefix sibling of §v0.1 filter; the Scheme-canonical
+// take-while). A NEW call of the existing §v0.15 higherOrder factory (line 538 —
+// the same helper that produces existsFn/allFn/findFn/countFn): the factory
+// supplies all three error messages verbatim with the name replaced — arity,
+// callable (checkCallableB line 532, f checked BEFORE lst) and list — zero new
+// wording. Truthiness is the dialect's === false convention (allFn's comparison):
+// the longest prefix where f returns non-false, via apply(f, [x]).
+const takeWhileFn = higherOrder('take-while', (f, lst) => {
+  const out = [];
+  for (const x of lst) {
+    if (apply(f, [x]) === false) break; // first false stops the scan — f never runs on later elements
+    out.push(x);
+  }
+  return out; // NEW array — the filter precedent; () → (); all-true → whole list
+});
+```
+
+**Pinned value rows.** `(take-while number? (quote (1 2 a 3)))` → `(1 2)` (the first false at `a` stops the scan) · `(take-while number? (quote (a b)))` → `()` (first element false → empty prefix) · `(take-while number? (quote ()))` → `()` · `(take-while number? (quote (1 2 3)))` → `(1 2 3)` (a NEW array — the `filter` precedent) · `(display (take-while number? (quote (1 2 a 3))))` prints `(1 2)`.
+
+### v0.30.2 `drop-while` — suffix after the longest true prefix (src/builtins.js)
+
+`(drop-while f lst)` — the same §v0.15 `higherOrder` factory, the same three error messages with the name replaced (arity → `f` → `lst` order pinned: `(drop-while 5 5)` reports `builtin: drop-while expects a function, got 5`). The body counts the longest true prefix (`while (i < lst.length && apply(f, [lst[i]]) !== false) i++` — `f` applied via the §v0.2.7 `apply` path, in order, stopping at the first `false` or the end of the list) and returns `lst.slice(i)` — the suffix after that prefix, always a **new** array (the `drop`/`takeDrop` slice precedent). The exact complement of `take-while`: when a false element exists, `take-while` and `drop-while` partition the list at the first false (`(1 2 a 3)` → `(1 2)` + `(a 3)`). `(quote ())` → `()`; first element false → the whole list as a new array (`slice(0)`); all true → `()`. The Scheme-canonical `drop-while`.
+
+**Reference implementation (appended after `'take-while': takeWhileFn,`):**
+
+```js
+// v0.30 — drop-while (the exact complement of take-while; the Scheme-canonical
+// drop-while). The same §v0.15 higherOrder factory — the same three inherited
+// messages with the name replaced (arity → f → lst order pinned). Counts the
+// longest true prefix via apply, then returns the suffix.
+const dropWhileFn = higherOrder('drop-while', (f, lst) => {
+  let i = 0;
+  while (i < lst.length && apply(f, [lst[i]]) !== false) i++; // f applied in order; stops at the first false or the end
+  return lst.slice(i); // NEW array — the drop/takeDrop slice precedent; first element false → whole list; all true → ()
+});
+```
+
+**Pinned value rows.** `(drop-while number? (quote (1 2 a 3)))` → `(a 3)` · `(drop-while number? (quote (a b)))` → `(a b)` (first element false → whole list, a NEW array via slice) · `(drop-while number? (quote (1 2 3)))` → `()` (all true) · `(display (drop-while number? (quote (1 2 a 3))))` prints `(a 3)`.
+
+### v0.30.3 `string-count` — non-overlapping occurrence count (src/builtins.js)
+
+`(string-count s sub)` — exactly two arguments (else `builtin: string-count expects 2 arguments, got <n>` — `strArity`'s wording (v0.13, line 94) with the name replaced, `stringIndexofFn`'s exact pattern); then `s` must be a string (else `builtin: string-count expects a string, got <formatted value>` — `checkString`'s wording with the name replaced; **`s` checked FIRST** — the order pinned from `stringIndexofFn`'s `s before sub` comment, v0.26 line 475); then `sub` must be a string (same wording — `(string-count "a" 5)` → `got 5`). Returns `s.split(sub).length - 1` — the non-overlapping occurrence count of `sub` in `s` (the JS split formula; `string-replace`'s split-join precedent): `("banana","a")` → `3` (the brief's `2` corrected per §v0.30.5 — "banana" holds three `a`s and `"banana".split("a")` is `["b","n","n",""]`); `("banana","na")` → `2`; `("aaa","aa")` → `1` (non-overlapping — the split formula consumes `aa` once, leaving `a`); `("abc","z")` → `0`; `("","a")` → `0`; `("abc","")` → `2` (JS quirk: `"abc".split("")` yields `["a","b","c"]` so the formula returns `len(s)` for an empty needle — documented, the codebase wins; the `string-indexof` `'' → 0` and `string-lastindexof` `("abc","") → 3` empty-needle precedents). The counting sibling of `string-indexof`/`string-lastindexof`.
+
+**Reference implementation (copies `stringIndexofFn`'s exact shape — v0.26, line 475 — strArity 2, checkString s-then-sub, the indexOf read replaced by the split formula):**
+
+```js
+// v0.30 — string occurrence count (the counting sibling of §v0.13 string-indexof and
+// §v0.26 string-lastindexof). stringIndexofFn's exact shape (v0.26, line 475) —
+// strArity('string-count', args, 2) → `string-count expects 2 arguments, got <n>`,
+// checkString('string-count', s) then checkString('string-count', sub) →
+// `string-count expects a string, got <formatted>` (s checked first — the order
+// pinned from stringIndexofFn), then s.split(sub).length - 1 — the non-overlapping
+// occurrence count (the JS split formula, string-replace's split-join precedent):
+// ("banana","a") → 3 (NOT the brief's 2 — see the §v0.30.5 note); ("banana","na") → 2;
+// ("aaa","aa") → 1; ("abc","z") → 0; ("","a") → 0; ("abc","") → 2 (len(s) for an
+// empty needle — the documented JS quirk).
+const stringCountFn = (args) => {
+  strArity('string-count', args, 2);
+  const [s, sub] = args;
+  checkString('string-count', s); // s before sub — pinned from stringIndexofFn
+  checkString('string-count', sub);
+  return s.split(sub).length - 1;
+};
+```
+
+**Pinned value rows.** `(string-count "banana" "a")` → `3` (the brief's `2` corrected per §v0.30.5) · `(string-count "banana" "na")` → `2` · `(string-count "aaa" "aa")` → `1` (non-overlapping) · `(string-count "abc" "z")` → `0` · `(string-count "" "a")` → `0` · `(string-count "abc" "")` → `2` (the documented JS split quirk) · `(display (string-count "banana" "a"))` prints `3`.
+
+Table entries (appended after `'hash-empty?': hashEmptyQFn,`): `'take-while': takeWhileFn,` · `'drop-while': dropWhileFn,` · `'string-count': stringCountFn,`
+
+### v0.30.4 Exact-errors table (every v0.30 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('take-while')([])` | `builtin: take-while expects 2 arguments, got 0` |
+| builtin | `env.get('take-while')([env.get('number?'), [1], 5])` | `builtin: take-while expects 2 arguments, got 3` |
+| builtin | `env.get('take-while')([5, [1]])` | `builtin: take-while expects a function, got 5` (`f` checked BEFORE `lst` — the factory's pinned order; the list check never runs) |
+| builtin | `env.get('take-while')([5, 5])` | `builtin: take-while expects a function, got 5` (both args bad — `f`'s error wins; the `checkCallableB` wording is `a function`, never `a callable`) |
+| builtin | `env.get('take-while')([env.get('number?'), 5])` | `builtin: take-while expects a list, got 5` |
+| builtin | `env.get('take-while')([env.get('number?'), new Vector([1])])` | `builtin: take-while expects a list, got #(1)` (a Vector is not an Array — `format` renders `#(1)`; the `take`/`list-tail` precedent) |
+| builtin | `env.get('drop-while')([])` | `builtin: drop-while expects 2 arguments, got 0` |
+| builtin | `env.get('drop-while')([env.get('number?'), [1], 5])` | `builtin: drop-while expects 2 arguments, got 3` |
+| builtin | `env.get('drop-while')([5, [1]])` | `builtin: drop-while expects a function, got 5` |
+| builtin | `env.get('drop-while')([5, 5])` | `builtin: drop-while expects a function, got 5` (f-before-lst — the function error wins) |
+| builtin | `env.get('drop-while')([env.get('number?'), 5])` | `builtin: drop-while expects a list, got 5` |
+| builtin | `env.get('drop-while')([env.get('number?'), new Vector([1])])` | `builtin: drop-while expects a list, got #(1)` |
+| builtin | `env.get('string-count')([])` | `builtin: string-count expects 2 arguments, got 0` |
+| builtin | `env.get('string-count')(['a', 'b', 'c'])` | `builtin: string-count expects 2 arguments, got 3` |
+| builtin | `env.get('string-count')([5, 'a'])` | `builtin: string-count expects a string, got 5` (`s` checked FIRST — `stringIndexofFn`'s pinned order; `format` renders numbers bare) |
+| builtin | `env.get('string-count')(['a', 5])` | `builtin: string-count expects a string, got 5` (`sub` checked second — the same wording with the name unchanged) |
+
+(All v0.30 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(take-while 5 5)`, `(drop-while number? 5)` or `(string-count 5 "a")` reach the table entries and produce the same messages as the direct calls above. `take-while`/`drop-while` inherit all three messages from the §v0.15 `higherOrder` factory with the name replaced — zero new wording; the check order (arity → f → lst) means `(take-while 5 5)` reports the function error, not the list error. `string-count` copies `stringIndexofFn`'s two inline checks verbatim with the name replaced — the `strArity` wording and the `a string` type wording, `s` before `sub`. The arity rows the tests pin are `0` and `3` args for all three names.)
+
+### v0.30.5 `examples/v30.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v30.sxpr — v0.30 feature tour (SPEC.md §v0.30)
+; Run: node bin/sxpr.js examples/v30.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (1 2)
+; ()
+; ()
+; (a 3)
+; (a b)
+; 3
+; 2
+; 0
+
+(display (take-while number? (quote (1 2 a 3))))
+(display (take-while number? (quote (a b))))
+(display (take-while number? (quote ())))
+(display (drop-while number? (quote (1 2 a 3))))
+(display (drop-while number? (quote (a b))))
+(display (string-count "banana" "a"))
+(display (string-count "banana" "na"))
+(display (string-count "abc" "z"))
+(define nums (quote (1 2 3)))
+```
+
+Derivation notes: line 1 `(take-while number? (quote (1 2 a 3)))` → prefix `[1,2]` (scan stops at `a`) → `(1 2)`; line 2 `(take-while number? (quote (a b)))` → `()` (first element false); line 3 `(take-while number? (quote ()))` → `()`; line 4 `(drop-while number? (quote (1 2 a 3)))` → `slice(2)` → `(a 3)`; line 5 `(drop-while number? (quote (a b)))` → `slice(0)` → `(a b)`; line 6 `(string-count "banana" "a")` → `"banana".split("a").length - 1` → `4 - 1` → `3` (the brief's `2` corrected — see the note below); line 7 `(string-count "banana" "na")` → `["ba","",""].length - 1` → `2`; line 8 `(string-count "abc" "z")` → `["abc"].length - 1` → `0`; line 9 `(define nums (quote (1 2 3)))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.30 brief was pre-grounded against the shipped code, with one correction this round: the §v0.30.3 pinned row `(string-count "banana" "a")` — and the v30 example's sixth stdout line — were written `2`, but the brief's own normative formula `s.split(sub).length - 1` returns `3`: "banana" (b·a·n·a·n·a) holds three `a`s, and `"banana".split("a")` is `["b","n","n",""]` — length 4, minus 1. The non-overlapping occurrence count of `"a"` in `"banana"` is 3, so the brief's `2` is an arithmetic slip; the formula (the codebase) wins, exactly as the §v0.29 `(list-tail (quote (a b)) 5)` → `(a b)`-vs-`()` correction (the prior open discrepancies: §v0.27 `("HELLO","LO")` → `#f`-vs-`#t`, §v0.26 `("ababab","b")` → `3`-vs-`5`; v0.28 shipped zero corrections). The spec and `test/stringcount.test.js` now pin `3`. Everything else the brief pinned was verified against `src/builtins.js`: all four `take-while` rows and all three `drop-while` rows reproduce exactly under the §v0.15 `higherOrder` factory + `apply` path (the `=== false` truthiness from `allFn`/`existsFn`), and the other five `string-count` rows match the split formula exactly — `("banana","na")` → `2`, `("aaa","aa")` → `1` (non-overlapping), `("abc","z")` → `0`, `("","a")` → `0`, `("abc","")` → `2` (the JS quirk the brief itself documented: `"abc".split("")` yields 3 chars so the formula returns `len(s)` for an empty needle).
+
+### v0.30.6 v0.1–v0.29 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.29 precedent); `higherOrder`, `checkCallableB`, `strArity`, `checkString` and the `apply` import are reused with their exact templates, not refactored.
+- `test/while.test.js` / `test/stringcount.test.js`: created in v0.30 — the §v0.30.1–§v0.30.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.29 `test/tail.test.js` / `test/collectionempty.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/higher.test.js`: `exists?`/`all?`/`find`/`count` byte-identical → pass; `higherOrder` gains two new calls (`take-while`/`drop-while`), not a signature change (the §v0.29 `takeDrop`-gains-`list-tail` precedent).
+- `test/strings.test.js` / `test/stringext.test.js` / `test/lastindexof.test.js` / `test/stringempty.test.js` / `test/startswith.test.js` / `test/pad.test.js`: the string family is byte-identical → pass; `string-count` is a distinct new key (`strArity`/`checkString` gain a new caller, not a change).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `take-while`, `drop-while`, `string-count` in sorted position (the §v0.12–§v0.29 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector` is imported from `../src/ast.js` directly (the §v0.29 `test/tail.test.js` import precedent) — no barrel change.
