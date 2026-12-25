@@ -816,6 +816,42 @@ const stringDowncaseFn = (args) => {
   return args[0].toLowerCase(); // JS toLowerCase
 };
 
+// v0.20 — the §v0.2.7 apply path as a user-visible value. The §v0.5 apply special
+// form still wins in call position (SPECIAL_FORMS precede operator lookup, §3.9);
+// this entry exposes the same apply(f, args) call shape map/filter/fold use.
+const applyFn = (args) => {
+  listArity('apply', args, 2); // `apply expects 2 arguments, got <n>` — the v0.2 helper, member/assq's wording with the name replaced
+  const [f, lst] = args;
+  checkCallableB('apply', f); // f checked BEFORE lst — pinned; `apply expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkListArg('apply', '', lst); // `apply expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  return apply(f, lst); // the §v0.2.7 apply path — f's errors propagate unchanged (the hash-update! precedent)
+};
+
+// v0.20 — Euclid core shared by gcd and lcm (operates on already-checked integers).
+function gcdValues(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) { const t = x % y; x = y; y = t; }
+  return x; // non-negative — gcd(0, 0) → 0
+}
+
+const gcdFn = (args) => {
+  listArity('gcd', args, 2); // `gcd expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkIntegerB('gcd', a); // a before b — pinned; `gcd expects an integer, got <format(a)>` — the v0.12 helper
+  checkIntegerB('gcd', b); // `gcd expects an integer, got <format(b)>`
+  return gcdValues(a, b);
+};
+
+const lcmFn = (args) => {
+  listArity('lcm', args, 2); // `lcm expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkIntegerB('lcm', a); // a before b — pinned; `lcm expects an integer, got <format(a)>` — the v0.12 helper
+  checkIntegerB('lcm', b); // `lcm expects an integer, got <format(b)>`
+  if (a === 0 || b === 0) return 0; // zero operand → 0 — pins (lcm 0 0) → 0 (0/0 would be NaN)
+  return Math.abs(a / gcdValues(a, b) * b); // |a/g · b| — a/g is exact, so no intermediate overflow
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1098,6 +1134,9 @@ export const BUILTIN_TABLE = {
   'curry': curryFn,
   'string-upcase': stringUpcaseFn,
   'string-downcase': stringDowncaseFn,
+  'apply': applyFn,
+  'gcd': gcdFn,
+  'lcm': lcmFn,
 };
 
 export function installGlobals(opts = {}) {

@@ -1,0 +1,22 @@
+; v20.sxpr — v0.20 feature tour (SPEC.md §v0.20)
+; Run: node bin/sxpr.js examples/v20.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block:
+; 6
+; 9
+; (a b)
+; foobar
+; 6
+; 6
+; 5
+; 12
+; 0
+
+(display (apply + (quote (1 2 3))))
+(display (apply max (quote (4 9 2))))
+(display (apply list (quote (a b))))
+(display (apply str-append (quote ("foo" "bar"))))
+(display (gcd 12 18))
+(display (gcd -12 18))
+(display (gcd 0 5))
+(display (lcm 4 6))
+(display (lcm 0 5))

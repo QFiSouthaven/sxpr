@@ -4559,3 +4559,165 @@ Derivation notes: `(string-upcase (quote "HeLLo W4rld"))` → `"HELLO W4RLD"` (d
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains the two new names in sorted position (the §v0.12–§v0.18 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`) — no barrel change.
+
+## v0.20 — apply, gcd, lcm
+
+**Scope.** v0.20 adds exactly three features — **`apply`** (a new `BUILTIN_TABLE` entry, 136 → 139, making the §v0.2.7 internal `apply` user-visible as a value: the `apply(f, args)` call shape that `map`/`filter`/`fold`/`compose`/`curry`/`hash-update!` use becomes a table entry; the §v0.5 `apply` **special form** is untouched and still handles call position), **`gcd`** and **`lcm`** (two new entries completing the §v0.12 numeric family alongside `expt`/`mod`/`floor`/`ceil`/`round`/`abs`/`sqrt`/`min`/`max`) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.19 remain in force verbatim; this section extends §3.10 (builtin table: 136 → 139 entries) and supersedes the §v0.5.1 note that a bare `apply` symbol outside call position yields `eval: unbound symbol: apply` (from v0.20 the name is table-bound — `(display apply)` → `#<builtin>`, §v0.20.1); it adds no new value class, no new `format` case, no new error phase (every v0.20 builtin error uses the existing `'builtin'` phase; errors raised by an applied `f` keep their own phase — the §v0.2.7 `apply` path adds no wrapper), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.19.
+
+**Files touched by v0.20** (every other path in the tree stays byte-identical to v0.19):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (136 → 139: `apply`, `gcd`, `lcm`); the 136 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries are the §v0.19 named-const precedent — `applyFn` (built on `listArity` + `checkCallableB` + `checkListArg` + the §v0.2.7 `apply` path), `gcdFn` / `lcmFn` (built on `listArity` + `checkIntegerB` + a shared `gcdValues` Euclid core); **no import changes** — `apply` is already imported from `./eval.js` (the §v0.2.7 ESM cycle) and the new key coexists with that import binding |
+| `test/apply.test.js` | modify — the existing v0.5 §v0.5.1 special-form battery (the `run`/`throws` helpers and every test from `apply: (apply + (list 1 2))` through `apply: (display (apply + (list 1 2)))`) stays byte-identical; the §v0.20.1 builtin-entry battery is appended after it (direct-call value + error rows via the §v0.19 `test/casing.test.js` `env.get(name)(args)` pattern, plus `runSource` rows) |
+| `test/intmath.test.js` | create — the §v0.20.2/§v0.20.3 battery: `gcd`/`lcm` direct-call value + error rows (the §v0.19 `test/casing.test.js` pattern) plus `runSource` value + display rows |
+| `examples/v20.sxpr` | create — the §v0.20.5 program; header comment pins the 9-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.19 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.19 precedent) |
+
+**Name-collision check.** `apply`, `gcd` and `lcm` are NOT existing `BUILTIN_TABLE` keys (re-verified against the full 136-key table): the table exposes `expt`/`mod`/`floor`/`ceil`/`round`/`abs`/`sqrt`/`min`/`max` but never the §v0.2.7 `apply` — the word `apply` occurs in `src/builtins.js` only as the `import { apply } from './eval.js'` binding and its call sites (`map`/`filter`/`fold`/`sort`/`compose`/`curry`/`hash-update!`/`exists?`/`all?`/`find`/`count`), never as a key; `gcd` and `lcm` occur nowhere in the file. The new `apply` key coexists with the import binding (the key's value is the new `applyFn` const; the import is untouched) and with the §v0.5 `apply` special form (`SPECIAL_FORMS` recognition precedes operator lookup in call position — §v0.20.1). No existing program's lookup changes except `(display apply)` / `(type-of apply)` / `(procedure? apply)`, which now resolve to the builtin (the §v0.5.1 unbound-symbol behavior is superseded).
+
+### v0.20.1 `apply` — the §v0.2.7 apply path as a builtin value (src/builtins.js)
+
+`(apply f args)` — exactly two arguments (else `builtin: apply expects 2 arguments, got <n>` — the §v0.2 `listArity` wording, the §v0.17 `member`/`assq` precedent); `f` is checked **first** and must be callable (else `builtin: apply expects a function, got <formatted value>` — the §v0.11 `checkCallableB` wording, the v0.14 `exists?`/`all?`/`find`/`count` and v0.18 `sort-by`/`group-by`/`curry` precedent — a `Macro` is NOT callable: `got #<macro sq>`); `args` must be a list (else `builtin: apply expects a list, got <formatted value>` — the §v0.2 `checkListArg(name, '', v)` wording). Check order pinned: arity → `f` → `args` (the §v0.14 `higherOrder` order — a direct `(apply 5 5)` reports the `f` error, not the args error).
+
+Returns the result of calling `f` via the §v0.2.7 `apply` export with the elements of `args` as the argument list — `apply(f, args)` with the default `label = 'closure'` (the same path `map`/`filter`/`fold`/`compose`/`curry`/`hash-update!` use): a builtin `f` receives the array as its own `args`, so `f`'s own arity rules apply — `(apply + (quote ()))` calls `+` with **zero** arguments and `+` throws its own `eval: + expects at least 1 argument, got 0` (the §v0.1 `fold` zero-argument error, phase `eval` — this is the pinned zero-argument result, read from the shipped `fold`, not invented); a `Closure` `f` gets its params bound to the elements (wrong count → `eval: closure expects <n> argument(s), got <m>` — the §v0.2.7 default-label message). Errors from `f` propagate unchanged (the `apply` call is not wrapped — the §v0.16 `hash-update!` precedent): `(apply car (quote ()))` → `eval: car: empty list`.
+
+**Relationship to the §v0.5 `apply` special form (pinned).** In call position `(apply f args)` is still handled by the §v0.5 special form — `SPECIAL_FORMS` recognition precedes operator lookup (§3.9) — so the new table entry changes no existing `(apply …)` call's behavior or messages (every §v0.5.5 row still passes byte-identical; `test/apply.test.js`'s v0.5 rows are preserved verbatim). The entry makes the internal apply user-visible **as a value**: `(display apply)` → `#<builtin>` (was `eval: unbound symbol: apply` — the §v0.5.1 note superseded), `(type-of apply)` → `builtin` (§v0.12 `typeOfFn`), `(procedure? apply)` → `#t` (§v0.14), and it composes with the v0.17/v0.18 combinators — `(apply (curry + 2) (quote (5)))` → `7`, `(apply (compose car identity) (quote ((1 2))))` → `1` (via `runSource` these resolve the nested head through the §v0.5.1 resolution rule 4 and reach the same results; via direct call they go through `applyFn`). `compose`/`const` (v0.17) and `curry` (v0.18) stay untouched.
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'string-downcase'`; the §v0.19 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.20 — the §v0.2.7 apply path as a user-visible value. The §v0.5 apply special
+// form still wins in call position (SPECIAL_FORMS precede operator lookup, §3.9);
+// this entry exposes the same apply(f, args) call shape map/filter/fold use.
+const applyFn = (args) => {
+  listArity('apply', args, 2); // `apply expects 2 arguments, got <n>` — the v0.2 helper, member/assq's wording with the name replaced
+  const [f, lst] = args;
+  checkCallableB('apply', f); // f checked BEFORE lst — pinned; `apply expects a function, got <format(f)>` — the v0.11 handler-push! contract wording
+  checkListArg('apply', '', lst); // `apply expects a list, got <format(lst)>` — the v0.2 helper, exact match
+  return apply(f, lst); // the §v0.2.7 apply path — f's errors propagate unchanged (the hash-update! precedent)
+};
+```
+
+Table entries (appended after `'string-downcase': stringDowncaseFn,`): `'apply': applyFn,` · `'gcd': gcdFn,` · `'lcm': lcmFn,`
+
+**Pinned value rows.** `(apply + (quote (1 2 3)))` → `6` · `(apply max (quote (4 9 2)))` → `9` · `(apply list (quote (a b)))` → `(a b)` · `(apply str-append (quote ("foo" "bar")))` → `"foobar"` · `(apply (curry + 2) (quote (5)))` → `7` · `(apply (lambda (x y) (* x y)) (quote (3 4)))` → `12` · `(apply (compose car identity) (quote ((1 2))))` → `1` · `(apply + (quote ()))` → throws `eval: + expects at least 1 argument, got 0` (the §v0.1 `fold` zero-arg error — the pinned zero-argument result) · `(apply car (quote ()))` → throws `eval: car: empty list` · `(display apply)` → `#<builtin>` · `(type-of apply)` → `builtin` · `(procedure? apply)` → `#t`.
+
+### v0.20.2 `gcd` — greatest common divisor (src/builtins.js)
+
+`(gcd a b)` — exactly two arguments (else `builtin: gcd expects 2 arguments, got <n>` — the §v0.2 `listArity` wording); `a` is checked **first**, then `b`, both must be integers (else `builtin: gcd expects an integer, got <formatted value>` — the §v0.12 `checkIntegerB` wording; the a-before-b order is the §v0.12 `expt` pin). Returns the greatest common divisor as a **non-negative integer** — Euclid's algorithm on absolute values (the shared `gcdValues` core below): `(gcd 12 18)` → `6` · `(gcd -12 18)` → `6` · `(gcd 0 0)` → `0` · `(gcd 0 5)` → `5` · `(gcd 7 5)` → `1`.
+
+**Reference implementation (the shared Euclid core + the §v0.19 named-const pattern):**
+
+```js
+// v0.20 — Euclid core shared by gcd and lcm (operates on already-checked integers).
+function gcdValues(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) { const t = x % y; x = y; y = t; }
+  return x; // non-negative — gcd(0, 0) → 0
+}
+
+const gcdFn = (args) => {
+  listArity('gcd', args, 2); // `gcd expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkIntegerB('gcd', a); // a before b — pinned; `gcd expects an integer, got <format(a)>` — the v0.12 helper
+  checkIntegerB('gcd', b); // `gcd expects an integer, got <format(b)>`
+  return gcdValues(a, b);
+};
+```
+
+**Pinned value rows.** `(gcd 12 18)` → `6` · `(gcd -12 18)` → `6` · `(gcd 18 12)` → `6` · `(gcd 0 0)` → `0` · `(gcd 0 5)` → `5` · `(gcd 5 0)` → `5` · `(gcd 7 5)` → `1` · `(gcd -8 -12)` → `4` · `(gcd 1071 462)` → `21` · `(display (gcd 12 18))` prints `6`.
+
+### v0.20.3 `lcm` — least common multiple (src/builtins.js)
+
+`(lcm a b)` — exactly two arguments (else `builtin: lcm expects 2 arguments, got <n>` — the §v0.2 `listArity` wording); `a` is checked **first**, then `b`, both integers (the §v0.12 `checkIntegerB` wording). Returns the least common multiple as a **non-negative integer** via `|a·b| / gcd(a,b)`, computed as `|a / gcd * b|` so the product never overflows before the division (`a / gcd` is exact — `a` is a multiple of `gcd`): `(lcm 4 6)` → `12` · `(lcm 0 5)` → `0` · `(lcm -4 6)` → `12` · `(lcm 3 7)` → `21`. A zero operand short-circuits to `0` — this also pins `(lcm 0 0)` → `0` (the division would otherwise be `0 / 0` → `NaN`).
+
+```js
+const lcmFn = (args) => {
+  listArity('lcm', args, 2); // `lcm expects 2 arguments, got <n>` — the v0.2 helper, exact match
+  const [a, b] = args;
+  checkIntegerB('lcm', a); // a before b — pinned; `lcm expects an integer, got <format(a)>` — the v0.12 helper
+  checkIntegerB('lcm', b); // `lcm expects an integer, got <format(b)>`
+  if (a === 0 || b === 0) return 0; // zero operand → 0 — pins (lcm 0 0) → 0 (0/0 would be NaN)
+  return Math.abs(a / gcdValues(a, b) * b); // |a/g · b| — a/g is exact, so no intermediate overflow
+};
+```
+
+**Pinned value rows.** `(lcm 4 6)` → `12` · `(lcm 0 5)` → `0` · `(lcm 5 0)` → `0` · `(lcm 0 0)` → `0` · `(lcm -4 6)` → `12` · `(lcm 3 7)` → `21` · `(lcm 4 8)` → `8` · `(lcm 6 9)` → `18` · `(lcm -6 -9)` → `18` · `(display (lcm 4 6))` prints `12`.
+
+### v0.20.4 Exact-errors table (every v0.20 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('apply')([])` | `builtin: apply expects 2 arguments, got 0` |
+| builtin | `env.get('apply')([env.get('+')])` | `builtin: apply expects 2 arguments, got 1` |
+| builtin | `env.get('apply')([env.get('+'), [], []])` | `builtin: apply expects 2 arguments, got 3` |
+| builtin | `env.get('apply')([5, []])` — f checked before args | `builtin: apply expects a function, got 5` |
+| builtin | `env.get('apply')(['x', []])` | `builtin: apply expects a function, got x` |
+| builtin | `env.get('apply')([[1, 2], []])` | `builtin: apply expects a function, got (1 2)` |
+| builtin | `env.get('apply')([new Macro('sq', ['x'], [], env), []])` | `builtin: apply expects a function, got #<macro sq>` |
+| builtin | `env.get('apply')([env.get('+'), 5])` | `builtin: apply expects a list, got 5` |
+| builtin | `env.get('apply')([env.get('+'), 'ab'])` | `builtin: apply expects a list, got ab` |
+| builtin | `env.get('apply')([env.get('+'), true])` | `builtin: apply expects a list, got #t` |
+| eval | `env.get('apply')([env.get('+'), []])` — f's own zero-arg error, propagated | `eval: + expects at least 1 argument, got 0` |
+| eval | `env.get('apply')([env.get('car'), []])` — f's own error, propagated | `eval: car: empty list` |
+| builtin | `(gcd)` | `builtin: gcd expects 2 arguments, got 0` |
+| builtin | `(gcd 12)` | `builtin: gcd expects 2 arguments, got 1` |
+| builtin | `(gcd 12 18 24)` | `builtin: gcd expects 2 arguments, got 3` |
+| builtin | `(gcd 1.5 18)` | `builtin: gcd expects an integer, got 1.5` |
+| builtin | `(gcd 12 1.5)` | `builtin: gcd expects an integer, got 1.5` |
+| builtin | `(gcd "x" 18)` | `builtin: gcd expects an integer, got x` |
+| builtin | `(gcd (quote a) 18)` | `builtin: gcd expects an integer, got a` |
+| builtin | `(gcd 1.5 2.5)` — a reported first (a-before-b pin) | `builtin: gcd expects an integer, got 1.5` |
+| builtin | `(lcm)` | `builtin: lcm expects 2 arguments, got 0` |
+| builtin | `(lcm 4)` | `builtin: lcm expects 2 arguments, got 1` |
+| builtin | `(lcm 4 6 8)` | `builtin: lcm expects 2 arguments, got 3` |
+| builtin | `(lcm 4.5 6)` | `builtin: lcm expects an integer, got 4.5` |
+| builtin | `(lcm 4 6.5)` | `builtin: lcm expects an integer, got 6.5` |
+| builtin | `(lcm "x" 6)` | `builtin: lcm expects an integer, got x` |
+| builtin | `(lcm (quote a) 6)` | `builtin: lcm expects an integer, got a` |
+| builtin | `(lcm 4.5 6.5)` — a reported first (a-before-b pin) | `builtin: lcm expects an integer, got 4.5` |
+
+(The §v0.5.5 eval-phase special-form rows — `eval: apply expects 2 arguments, got 0/1/3`, `eval: apply expects a function, got …`, `eval: apply expects a list of arguments, got …` — are unchanged: call position still runs the special form, whose wording differs from the entry's (`a list of arguments` vs `a list`, phase `eval` vs `builtin`). The `builtin:` rows above are the new entry's own messages, reachable via direct `env.get('apply')(…)` calls; the two `eval:` rows under `apply` are `f`'s own errors propagating through the §v0.2.7 path.)
+
+### v0.20.5 `examples/v20.sxpr` — feature tour with pinned stdout
+
+Every value-producing form is wrapped in `(display …)` so the §5 echo rule adds nothing; the 9-line program yields exactly 9 stdout lines (one per `display`). File content (pinned):
+
+```
+; v20.sxpr — v0.20 feature tour (SPEC.md §v0.20)
+; Run: node bin/sxpr.js examples/v20.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block:
+; 6
+; 9
+; (a b)
+; foobar
+; 6
+; 6
+; 5
+; 12
+; 0
+
+(display (apply + (quote (1 2 3))))
+(display (apply max (quote (4 9 2))))
+(display (apply list (quote (a b))))
+(display (apply str-append (quote ("foo" "bar"))))
+(display (gcd 12 18))
+(display (gcd -12 18))
+(display (gcd 0 5))
+(display (lcm 4 6))
+(display (lcm 0 5))
+```
+
+Derivation notes: the first four lines run through the §v0.5 `apply` special form (call position, §v0.20.1) and produce exactly the values the §v0.20.1 entry pins — `+` over `[1 2 3]` → `6`; `max` over `[4 9 2]` → `9`; `list` over `[a b]` → `(a b)` (display renders lists per §3 `format`); `str-append` over `["foo" "bar"]` → `foobar` (strings render raw); `(gcd 12 18)` → `6`; `(gcd -12 18)` → `6` (Euclid on absolute values); `(gcd 0 5)` → `5`; `(lcm 4 6)` → `12`; `(lcm 0 5)` → `0` (zero-operand short-circuit).
+
+### v0.20.6 v0.1–v0.19 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.19 precedent); `listArity`/`checkCallableB`/`checkListArg`/`checkIntegerB` are reused with their exact templates, none is refactored.
+- `test/apply.test.js`: modified in v0.20 — the v0.5 special-form rows byte-identical → pass (the special form and the `apply` export are untouched); the §v0.20.1 builtin rows are appended after them.
+- `test/stdlib.test.js` / `test/combinators.test.js` / `test/wrangle.test.js` / `test/hashext.test.js` / `test/higher.test.js` / `test/sort.test.js`: `map`/`filter`/`fold`/`compose`/`curry`/`hash-update!`/`exists?`/`all?`/`find`/`count`/`sort` call the same `apply` export → pass unchanged.
+- `test/numlib.test.js` / `test/numext.test.js`: the §v0.12 numeric entries byte-identical → pass; `gcd`/`lcm` are distinct new keys.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains `apply`, `gcd`, `lcm` in sorted position (the §v0.12–§v0.19 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`); `Macro` is consumed by `test/apply.test.js` via `../src/ast.js` directly (the §v0.19 `test/casing.test.js` `format`-from-`ast.js` direct-import precedent) — no barrel change.
