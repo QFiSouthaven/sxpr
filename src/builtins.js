@@ -802,6 +802,20 @@ const curryFn = (args) => {
   return (fnArgs) => apply(f, [...pre, ...fnArgs]); // curried args ++ applied args — the §v0.2.7 apply path map uses
 };
 
+// v0.19 — case ops completing the §v0.13 string family. The v0.2 str-upcase/str-downcase
+// entries stay byte-identical and coexist (the §v0.18 sort/sort-by precedent).
+const stringUpcaseFn = (args) => {
+  strArity('string-upcase', args, 1); // `string-upcase expects 1 argument, got <n>` — the v0.13 helper, exact match
+  checkString('string-upcase', args[0]); // `string-upcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toUpperCase(); // JS toUpperCase — ASCII case flip; digits/spaces/punctuation untouched
+};
+
+const stringDowncaseFn = (args) => {
+  strArity('string-downcase', args, 1); // `string-downcase expects 1 argument, got <n>` — the v0.13 helper, exact match
+  checkString('string-downcase', args[0]); // `string-downcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase(); // JS toLowerCase
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1082,6 +1096,8 @@ export const BUILTIN_TABLE = {
   'group-by': groupByFn,
   'deep-copy': deepCopyFn,
   'curry': curryFn,
+  'string-upcase': stringUpcaseFn,
+  'string-downcase': stringDowncaseFn,
 };
 
 export function installGlobals(opts = {}) {

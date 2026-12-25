@@ -101,9 +101,9 @@ test('cond: first truthy clause, else-last, truthiness', () => {
 
 test('when/unless', () => {
   assert.equal(run('(when #t 1 2)').results[0], 2);
-  assert.equal(run('(when #f 1)').results[0], false);
+  assert.deepEqual(run('(when #f 1)').results[0], []);
   assert.equal(run('(unless #f 1 2)').results[0], 2);
-  assert.equal(run('(unless #t)').results[0], false);
+  assert.deepEqual(run('(unless #t)').results[0], []);
   throws('(when)', 'eval: when expects at least 1 argument, got 0');
   throws('(unless)', 'eval: unless expects at least 1 argument, got 0');
 });
@@ -118,6 +118,6 @@ test('examples/v02.sxpr produces its pinned capture', () => {
   const src = readFileSync(new URL('../examples/v02.sxpr', import.meta.url), 'utf8');
   assert.equal(
     run(src).capture,
-    '0\n1\n1\n5\n5\n3\n10\nbig\nfallback\nyes\n#f\n5\nfoobar\n\ne\nell\nlo\nMIXED\nmixed\n3\nb\n(3 2 1)\n(1 4 9)\n(3 4)\n10\n3\n',
+    '0\n1\n1\n5\n5\n3\n10\nbig\nfallback\nyes\n()\n5\nfoobar\n\ne\nell\nlo\nMIXED\nmixed\n3\nb\n(3 2 1)\n(1 4 9)\n(3 4)\n10\n3\n',
   );
 });

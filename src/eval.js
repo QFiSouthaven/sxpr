@@ -595,17 +595,38 @@ function runLoop(exp, env) {
           }
           return chunks.join('');
         }
-        default: {
-          // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),
-          // (unless test body…) ≡ (cond ((not test) body…))
-          const name = form; // 'when' or 'unless'
+        case 'when': {
+          // (when test body…) — v0.19: explicit case replacing the v0.2–v0.18 shared
+          // default implementation. Arity template unchanged; v0.2 truthiness; the
+          // NOT-taken result is now the empty list [] (was false); taken-with-empty-body
+          // keeps the (begin) → false rule; taken body: all but last via evalOperand,
+          // last is the TCO tail (the v0.2 tail rule).
           if (expr.length < 2) {
-            throw new SxprError('eval', `${name} expects at least 1 argument, got ${expr.length - 1}`);
+            throw new SxprError('eval', `when expects at least 1 argument, got ${expr.length - 1}`);
           }
-          const test = evalOperand(expr[1], frame);
-          const taken = name === 'when' ? test !== false : test === false;
-          if (!taken || expr.length === 2) {
-            return false;
+          if (evalOperand(expr[1], frame) === false) {
+            return []; // v0.19: the not-taken result is () — was false
+          }
+          if (expr.length === 2) {
+            return false; // taken, empty body — the (begin) → false rule, unchanged
+          }
+          for (let i = 2; i <= expr.length - 2; i++) {
+            evalOperand(expr[i], frame);
+          }
+          expr = expr[expr.length - 1];
+          continue;
+        }
+        case 'unless': {
+          // (unless test body…) — the mirror: the body runs when the test IS false;
+          // a truthy test returns [].
+          if (expr.length < 2) {
+            throw new SxprError('eval', `unless expects at least 1 argument, got ${expr.length - 1}`);
+          }
+          if (evalOperand(expr[1], frame) !== false) {
+            return []; // v0.19: the not-taken result is () — was false
+          }
+          if (expr.length === 2) {
+            return false; // taken, empty body — the (begin) → false rule, unchanged
           }
           for (let i = 2; i <= expr.length - 2; i++) {
             evalOperand(expr[i], frame);
@@ -1397,17 +1418,34 @@ function* evalGen(exp, env) {
           }
           return chunks.join('');
         }
-        default: {
-          // 'when' / 'unless' — (when test body…) ≡ (cond (test body…)),
-          // (unless test body…) ≡ (cond ((not test) body…))
-          const name = form; // 'when' or 'unless'
+        case 'when': {
+          // (when test body…) — v0.19: the generator mirror of the runLoop case; every
+          // evalOperand site becomes yield* evalOperandGen; same checks, same returns.
           if (expr.length < 2) {
-            throw new SxprError('eval', `${name} expects at least 1 argument, got ${expr.length - 1}`);
+            throw new SxprError('eval', `when expects at least 1 argument, got ${expr.length - 1}`);
           }
-          const test = yield* evalOperandGen(expr[1], frame);
-          const taken = name === 'when' ? test !== false : test === false;
-          if (!taken || expr.length === 2) {
-            return false;
+          if ((yield* evalOperandGen(expr[1], frame)) === false) {
+            return []; // v0.19: the not-taken result is () — was false
+          }
+          if (expr.length === 2) {
+            return false; // taken, empty body — the (begin) → false rule, unchanged
+          }
+          for (let i = 2; i <= expr.length - 2; i++) {
+            yield* evalOperandGen(expr[i], frame);
+          }
+          expr = expr[expr.length - 1];
+          continue;
+        }
+        case 'unless': {
+          // (unless test body…) — the mirror.
+          if (expr.length < 2) {
+            throw new SxprError('eval', `unless expects at least 1 argument, got ${expr.length - 1}`);
+          }
+          if ((yield* evalOperandGen(expr[1], frame)) !== false) {
+            return []; // v0.19: the not-taken result is () — was false
+          }
+          if (expr.length === 2) {
+            return false; // taken, empty body — the (begin) → false rule, unchanged
           }
           for (let i = 2; i <= expr.length - 2; i++) {
             yield* evalOperandGen(expr[i], frame);

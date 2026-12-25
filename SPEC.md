@@ -4331,3 +4331,231 @@ Derivation notes: `(sort-by (lambda (s) (strlen s)) (quote ("bb" "a" "ccc")))` �
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts are unaffected.
 - `src/eval.js` and every v0.1–v0.17 test/example: `src/eval.js` untouched → all pass unchanged, including `(down 20000)` → `0`, `(boom 0)` → `eval: maximum recursion depth exceeded`, and the v02–v17 example captures.
 - `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `format`); `Sym`, `Closure`, `Vector`, `HashMap` and `Fiber` are consumed by `test/wrangle.test.js` via `../src/ast.js` directly (the §v0.11 `test/equal.test.js` / §v0.17 `test/eq.test.js` direct-import precedent) — no barrel change.
+
+## v0.19 — string-upcase, string-downcase, number->string, when/unless
+
+**Scope.** v0.19 adds exactly four features — **`string-upcase`** and **`string-downcase`** (two new `BUILTIN_TABLE` entries, 134 → 136, completing the §v0.13 string family: reverse/trim/split/join/indexof/replace gain case ops), **`number->string`** (the §v0.8.1 conversion entry, re-pinned here into the conversion-trio contract — `symbol->string` / `string->number` / `number->string` — and preserved byte-for-byte, not re-added), and **`when`/`unless`** (the §v0.2 forms, given explicit `case` clauses in both `runLoop` and `evalGen` — the §v0.16 `let*`/`letrec` named-case pattern — with the not-taken result changed from `#f` to `()`) — two new `BUILTIN_TABLE` entries, two new `switch` cases per switch, and nothing else. §1–§7 and §v0.2–§v0.18 remain in force verbatim; this section extends §3.10 (builtin table: 134 → 136 entries) and supersedes the §v0.2.4 not-taken rule (`#f` → `()`, §v0.19.3); it adds no new value class, no new `format` case, no new error phase (every v0.19 builtin error uses the existing `'builtin'` phase; the only `eval`-phase errors are the two arity throws), no new guard constant, and `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js` and `src/index.js` stay byte-identical to v0.18.
+
+**Files touched by v0.19** (every other path in the tree stays byte-identical to v0.18):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — two entries appended to `BUILTIN_TABLE` (134 → 136: `string-upcase`, `string-downcase`); the 134 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries are the §v0.19.1 named consts `stringUpcaseFn`/`stringDowncaseFn` (the §v0.13 named-const precedent) built on `strArity` + `checkString`; `number->string` is NOT re-added or refactored — the existing §v0.8.1 inline entry already matches the §v0.19.2 contract byte-for-byte (its inline arity/type wording is exactly what `strArity('number->string', args, 1)` / `checkNumberB('number->string', n)` emit, and `String(n)` is exactly what `format` renders for numbers — `src/ast.js` renders numbers via `String(v)`); **no import changes** |
+| `src/eval.js` | modify — in BOTH `runLoop` and `evalGen`, the shared `default:` clause that has implemented `when`/`unless` since v0.2 is replaced by explicit `case 'when':` and `case 'unless':` clauses (the §v0.16 `let*`/`letrec` named-case pattern; the two switches' clauses are exact mirrors — parity is mandatory); the not-taken result changes from `false` to `[]` (the `(quote ())` value); taken-with-empty-body keeps the `(begin)` → `false` rule; the other 25 cases, the lifted helpers (`evalLetStar`/`evalLetRec`/`evalDo`/`makeFiber`/`resumeFiber` + their `*Gen` mirrors), `SPECIAL_FORMS` (both names already present since v0.2 — the list is unchanged), the guard constants and every export byte-identical |
+| `test/casing.test.js` | create — the §v0.19.1/§v0.19.2 battery: `string-upcase`/`string-downcase` direct-call value + error rows (the §v0.13 `test/stringext.test.js` `env.get(name)(args)` pattern) plus `runSource` display rows; `number->string` value rows incl. the `format`-parity assertion, type + arity error rows |
+| `test/control.test.js` | create — the §v0.19.3 battery: `when`/`unless` value + arity rows via `runSource`, and the §v0.16 `test/letforms.test.js` parity pattern — every row additionally driven through `evalGen` via `(define f (fiber <src>)) (resume f)` and compared to the `evaluate` result |
+| `test/tco.test.js` | modify — the two not-taken rows in the `when/unless` test change expected value from `false` to `[]` (`assert.equal(run('(when #f 1)').results[0], false)` → `assert.deepEqual(run('(when #f 1)').results[0], [])`; same for `(unless #t)`); the taken rows and the two arity throws byte-identical; the rest of the file byte-identical (the v0.19 `()` result is what §v0.19.3 pins; `node:assert/strict`'s `equal` is strict, so `[]` cannot pass an `equal(…, false)` pin) |
+| `examples/v19.sxpr` | create — the §v0.19.5 program; header comment pins the 8-line expected stdout |
+| `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.18 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no barrel or bin change (the §v0.13–§v0.18 precedent) |
+
+**Name-collision check.** `string-upcase` and `string-downcase` are NOT existing `BUILTIN_TABLE` keys (verified against the full 134-key table): v0.2's `str-upcase`/`str-downcase` are distinct keys with the same JS semantics and coexist unchanged (the §v0.18 `sort`/`sort-by` precedent — different keys, no rename, no delegation). `number->string` IS an existing key (§v0.8.1) — v0.19 adds no new entry for it; the §v0.19.2 contract restates the shipped behavior, and the existing entry's wording is byte-identical to the §v0.13 `strArity` / §v0.12 `checkNumberB` templates with the name replaced, so no refactor is needed or allowed. `when`/`unless` are already in `SPECIAL_FORMS` (v0.2) — v0.19 adds no list entries; it replaces their shared `default:` implementation with explicit cases. No existing program's lookup changes.
+
+### v0.19.1 `string-upcase` / `string-downcase` — case ops (src/builtins.js)
+
+`(string-upcase s)` / `(string-downcase s)` — exactly one argument each (else `builtin: string-upcase expects 1 argument, got <n>` / `builtin: string-downcase expects 1 argument, got <n>` — the §v0.13 `strArity` wording); `s` must be a string (else `builtin: string-upcase expects a string, got <formatted value>` / `builtin: string-downcase expects a string, got <formatted value>` — the §v0.13 `checkString` wording). The arity check runs **before** the type check, the §v0.13 `string-reverse` contract. `Sym`, number and list arguments error — **no auto-stringify** (the §v0.13 `string-reverse` contract). Returns a **new** string via JS `toUpperCase()` / `toLowerCase()`; empty string → empty string; digits, spaces and punctuation are untouched; idempotent (`(string-upcase (string-upcase s))` ≡ `(string-upcase s)`). Completes the §v0.13 string family (reverse/trim/split/join/indexof/replace gain case ops).
+
+**Relationship to §v0.2 `str-upcase`/`str-downcase` (pinned).** The v0.2 entries stay byte-identical and coexist — `string-upcase` is a distinct key with identical JS semantics (the §v0.18 `sort`/`sort-by` coexistence precedent).
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `'curry'`; the §v0.13 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.19 — case ops completing the §v0.13 string family. The v0.2 str-upcase/str-downcase
+// entries stay byte-identical and coexist (the §v0.18 sort/sort-by precedent).
+const stringUpcaseFn = (args) => {
+  strArity('string-upcase', args, 1); // `string-upcase expects 1 argument, got <n>` — the v0.13 helper, exact match
+  checkString('string-upcase', args[0]); // `string-upcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toUpperCase(); // JS toUpperCase — ASCII case flip; digits/spaces/punctuation untouched
+};
+
+const stringDowncaseFn = (args) => {
+  strArity('string-downcase', args, 1); // `string-downcase expects 1 argument, got <n>` — the v0.13 helper, exact match
+  checkString('string-downcase', args[0]); // `string-downcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase(); // JS toLowerCase
+};
+```
+
+Table entries (appended after `'curry': constFn,`): `'string-upcase': stringUpcaseFn,` · `'string-downcase': stringDowncaseFn,`
+
+**Pinned value rows.** `(string-upcase "HeLLo W4rld")` → `HELLO W4RLD` (digits/spaces untouched) · `(string-upcase "")` → `""` · idempotence: `(string-upcase (string-upcase "HeLLo"))` → `HELLO` · `(string-downcase "HeLLo W4rld")` → `hello w4rld` · `(string-downcase "")` → `""` · `(display (string-upcase (quote "HeLLo W4rld")))` prints `HELLO W4RLD` (strings render raw per §3 `format`).
+
+### v0.19.2 `number->string` — the §v0.8.1 entry, re-pinned (src/builtins.js)
+
+`(number->string n)` — exactly one argument (else `builtin: number->string expects 1 argument, got <n>` — the §v0.13 `strArity` wording); `n` must be a number (else `builtin: number->string expects a number, got <formatted value>` — the §v0.12 `checkNumberB` wording; arity before type). Returns the string form of `n` **exactly as `format` renders numbers** — `42` → `"42"`, `-3.5` → `"-3.5"`, `0` → `"0"` (`format` renders numbers via `String(v)` per `src/ast.js`, so the shipped `String(n)` return is exactly the `format` rendering; `Infinity` → `"Infinity"`, `NaN` → `"NaN"`, `-0` → `"0"` follow from `String` — the §v0.8.1 pins). Completes the conversion trio (`symbol->string` §v0.13, `string->number` §v0.13, `number->string` §v0.8).
+
+**Provenance (pinned).** The entry already exists in `BUILTIN_TABLE` since §v0.8.1 and is preserved **byte-for-byte** — its inline arity/type wording is exactly what `strArity('number->string', args, 1)` / `checkNumberB('number->string', n)` emit, so v0.19 neither re-adds nor refactors it (the "preserve every existing builtin byte-for-byte" rule). The shipped entry:
+
+```js
+'number->string': (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `number->string expects 1 argument, got ${args.length}`);
+  const [n] = args;
+  if (typeof n !== 'number') throw new SxprError('builtin', `number->string expects a number, got ${format(n)}`);
+  return String(n);
+},
+```
+
+**Pinned value rows.** `(number->string 42)` → `42` · `(number->string -3.5)` → `-3.5` · `(number->string 0)` → `0` · `format` parity: `env.get('number->string')([n]) === format(n)` for every number tested (the §3 `format` number rule) · `(display (number->string 42))` prints `42`.
+
+### v0.19.3 `when` / `unless` — explicit cases, `()` replaces `#f` (src/eval.js)
+
+`(when test body …)` / `(unless test body …)` — the forms exist in `SPECIAL_FORMS` since v0.2, implemented by the shared `default:` clause of both switches. v0.19 replaces that shared clause with explicit `case 'when':` and `case 'unless':` clauses in **both** `runLoop` and `evalGen` (the §v0.16 `let*`/`letrec` named-case pattern — the two switches' clauses are exact mirrors, parity is mandatory), and changes the **not-taken** result from `false` to `[]` (the `(quote ())` value):
+
+- **Arity** (the file's existing special-form arity template with the name replaced): `(when)` → `eval: when expects at least 1 argument, got 0`; `(unless)` → `eval: unless expects at least 1 argument, got 0`. The check is `expr.length < 2` — the test is required, the body is not (the v0.2 rule, pinned by `test/tco.test.js`).
+- **Truthiness**: the §v0.2 `if` rule — anything except `#f` is truthy (`0` and `""` are truthy). `when` takes the body when the test `!== false`; `unless` when the test `=== false`.
+- **Taken**: body forms evaluate left-to-right via the existing begin/implicit-progn path (all but the last via `evalOperand` / `yield* evalOperandGen`; the last is the TCO tail in both switches) and the **last** value is returned. Taken with an empty body (`(when #t)`) → `false` — the `(begin)` → `false` rule, unchanged from v0.2.
+- **Not taken**: returns `[]` — the `(quote ())` value (the v0.19 change; v0.2–v0.18 returned `false`).
+- **No new scope**: the body runs in the current frame — body definitions/mutations are visible after the form (the v0.2 rule).
+
+**Supersession (pinned).** The §v0.2.4 equivalence `(when test body…) ≡ (cond (test body…))` / `(unless test body…) ≡ (cond ((not test) body…))` held for v0.2–v0.18 (a no-match `cond` yields `#f`). v0.19 diverges: the not-taken result becomes `()`. Consequences pinned: `examples/v02.sxpr`'s line `(display (unless (> 3 2) "no"))` now prints `()` (the §v0.2.9 header's line-14 `#f` is superseded by `()` from v0.19 onward — the file itself is byte-identical; only its rendered stdout changes); `test/tco.test.js`'s two not-taken rows move from `false` to `[]` (the file is in v0.19's touched set — `node:assert/strict`'s `equal` is strict, so `[]` cannot pass an `equal(…, false)` pin).
+
+**Reference implementation — `runLoop` (the `default:` clause replaced; `evalGen` mirrors it with `yield* evalOperandGen` at every `evalOperand` site):**
+
+```js
+case 'when': {
+  // (when test body…) — v0.19: explicit case replacing the v0.2–v0.18 shared
+  // default implementation. Arity template unchanged; v0.2 truthiness; the
+  // NOT-taken result is now the empty list [] (was false); taken-with-empty-body
+  // keeps the (begin) → false rule; taken body: all but last via evalOperand,
+  // last is the TCO tail (the v0.2 tail rule).
+  if (expr.length < 2) {
+    throw new SxprError('eval', `when expects at least 1 argument, got ${expr.length - 1}`);
+  }
+  if (evalOperand(expr[1], frame) === false) {
+    return []; // v0.19: the not-taken result is () — was false
+  }
+  if (expr.length === 2) {
+    return false; // taken, empty body — the (begin) → false rule, unchanged
+  }
+  for (let i = 2; i <= expr.length - 2; i++) {
+    evalOperand(expr[i], frame);
+  }
+  expr = expr[expr.length - 1];
+  continue;
+}
+case 'unless': {
+  // (unless test body…) — the mirror: the body runs when the test IS false;
+  // a truthy test returns [].
+  if (expr.length < 2) {
+    throw new SxprError('eval', `unless expects at least 1 argument, got ${expr.length - 1}`);
+  }
+  if (evalOperand(expr[1], frame) !== false) {
+    return []; // v0.19: the not-taken result is () — was false
+  }
+  if (expr.length === 2) {
+    return false; // taken, empty body — the (begin) → false rule, unchanged
+  }
+  for (let i = 2; i <= expr.length - 2; i++) {
+    evalOperand(expr[i], frame);
+  }
+  expr = expr[expr.length - 1];
+  continue;
+}
+```
+
+**Reference implementation — `evalGen` (exact mirror of the two clauses above):**
+
+```js
+case 'when': {
+  // (when test body…) — v0.19: the generator mirror of the runLoop case; every
+  // evalOperand site becomes yield* evalOperandGen; same checks, same returns.
+  if (expr.length < 2) {
+    throw new SxprError('eval', `when expects at least 1 argument, got ${expr.length - 1}`);
+  }
+  if ((yield* evalOperandGen(expr[1], frame)) === false) {
+    return []; // v0.19: the not-taken result is () — was false
+  }
+  if (expr.length === 2) {
+    return false; // taken, empty body — the (begin) → false rule, unchanged
+  }
+  for (let i = 2; i <= expr.length - 2; i++) {
+    yield* evalOperandGen(expr[i], frame);
+  }
+  expr = expr[expr.length - 1];
+  continue;
+}
+case 'unless': {
+  // (unless test body…) — the mirror.
+  if (expr.length < 2) {
+    throw new SxprError('eval', `unless expects at least 1 argument, got ${expr.length - 1}`);
+  }
+  if ((yield* evalOperandGen(expr[1], frame)) !== false) {
+    return []; // v0.19: the not-taken result is () — was false
+  }
+  if (expr.length === 2) {
+    return false; // taken, empty body — the (begin) → false rule, unchanged
+  }
+  for (let i = 2; i <= expr.length - 2; i++) {
+    yield* evalOperandGen(expr[i], frame);
+  }
+  expr = expr[expr.length - 1];
+  continue;
+}
+```
+
+**Pinned value rows.** `(when #t 1 2)` → `2` (last body value) · `(when #f 1)` → `()` · `(when 0 "z")` → `z` and `(when "" 7)` → `7` (`0` and `""` truthy per the §v0.2 `if` rule) · `(define x 5)` + `(when #t (set! x 6))` + `x` → `6` (multi-body side effects — `set!` visible after the form, no new scope) · `(when #t (when #t 1 2) 3)` → `3` (nested) · `(when #t)` → `#f` (taken, empty body — the `(begin)` rule) · `(unless #f 1 2)` → `2` · `(unless #t 1)` → `()` · `(unless #t)` → `()` · `(unless #f)` → `#f` (taken, empty body) · `(unless "" 9)` → `()` (`""` truthy → not taken) · `(unless #f 9)` → `9`.
+
+### v0.19.4 Exact-errors table (every v0.19 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `(string-upcase)` | `builtin: string-upcase expects 1 argument, got 0` |
+| builtin | `(string-upcase "a" "b")` | `builtin: string-upcase expects 1 argument, got 2` |
+| builtin | `(string-upcase 5)` | `builtin: string-upcase expects a string, got 5` |
+| builtin | `(string-upcase (quote foo))` | `builtin: string-upcase expects a string, got foo` |
+| builtin | `(string-upcase (quote (a)))` | `builtin: string-upcase expects a string, got (a)` |
+| builtin | `(string-downcase)` | `builtin: string-downcase expects 1 argument, got 0` |
+| builtin | `(string-downcase "a" "b")` | `builtin: string-downcase expects 1 argument, got 2` |
+| builtin | `(string-downcase 5)` | `builtin: string-downcase expects a string, got 5` |
+| builtin | `(string-downcase (quote foo))` | `builtin: string-downcase expects a string, got foo` |
+| builtin | `(string-downcase (quote (a)))` | `builtin: string-downcase expects a string, got (a)` |
+| builtin | `(number->string)` | `builtin: number->string expects 1 argument, got 0` |
+| builtin | `(number->string 1 2)` | `builtin: number->string expects 1 argument, got 2` |
+| builtin | `(number->string "x")` | `builtin: number->string expects a number, got x` |
+| builtin | `(number->string #t)` | `builtin: number->string expects a number, got #t` |
+| builtin | `(number->string (quote (1)))` | `builtin: number->string expects a number, got (1)` |
+| builtin | `(number->string (quote foo))` | `builtin: number->string expects a number, got foo` |
+| eval | `(when)` | `eval: when expects at least 1 argument, got 0` |
+| eval | `(unless)` | `eval: unless expects at least 1 argument, got 0` |
+
+(Non-errors that never throw: `(string-upcase "")` → `""`; `(string-downcase "")` → `""`; `(number->string 0)` → `"0"`; `(when #f 1)` → `()`; `(unless #t 1)` → `()`; `(when #t)` → `#f`; `(unless #f)` → `#f` — the taken-empty-body rule.)
+
+### v0.19.5 `examples/v19.sxpr` — feature tour with pinned stdout
+
+Every value-producing non-`define` form is wrapped in `(display …)` so the §5 echo rule adds nothing; the single `define` line prints nothing, so the 9-line program yields exactly 8 stdout lines (one per `display`). File content (pinned):
+
+```
+; v19.sxpr — v0.19 feature tour (SPEC.md §v0.19)
+; Run: node bin/sxpr.js examples/v19.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; HELLO W4RLD
+; hello w4rld
+; 42
+; -3.5
+; 7
+; ()
+; not-big
+; 3
+
+(display (string-upcase (quote "HeLLo W4rld")))
+(display (string-downcase (quote "HeLLo W4rld")))
+(display (number->string 42))
+(display (number->string -3.5))
+(define x 5)
+(display (when (> x 3) (quote big) 7))
+(display (when (< x 3) (quote small)))
+(display (unless (> x 10) (quote not-big)))
+(display (unless (> x 10) 1 2 3))
+```
+
+Derivation notes: `(string-upcase (quote "HeLLo W4rld"))` → `"HELLO W4RLD"` (display renders the string raw per §3 `format`); `(string-downcase (quote "HeLLo W4rld"))` → `"hello w4rld"`; `(number->string 42)` → `"42"`; `(number->string -3.5)` → `"-3.5"`; the `(define x 5)` line is silent per §5; `(when (> x 3) (quote big) 7)` — test `#t`, body runs left-to-right, last value `7`; `(when (< x 3) (quote small))` — test `#f`, not taken → `[]` → `()`; `(unless (> x 10) (quote not-big))` — test `#f`, taken → `(quote not-big)` → `not-big`; `(unless (> x 10) 1 2 3)` — taken, last body value `3`.
+
+### v0.19.6 v0.1–v0.18 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending two keys cannot break it (the §v0.13–§v0.18 precedent); `strArity`/`checkString` reused with their exact templates.
+- `test/conversions.test.js`: the `number->string` entry byte-identical → its arity/type rows pass unchanged (the messages match §v0.19.4 exactly).
+- `test/strings.test.js` / `test/stringext.test.js`: `str-upcase`/`str-downcase` and the v0.13 entries byte-identical → pass; the new keys are distinct.
+- `test/tco.test.js`: modified in v0.19 — the two not-taken rows move from `false` to `[]` (the §v0.19.3 supersession); the taken rows (`(when #t 1 2)` → `2`, `(unless #f 1 2)` → `2`), the two arity throws and every other test in the file byte-identical → pass.
+- `test/letforms.test.js` / `test/fiber.test.js` / `test/do.test.js` / `test/apply.test.js` / `test/evalfn.test.js` / `test/import.test.js` / `test/case.test.js` / `test/output.test.js` / `test/handler.test.js`: the `let*`/`letrec`/`do`/`fiber`/`resume`/`with-output-to-string`/`try`/`eval`/`import`/`case`/`begin`/`if`/`set!`/`define`/`lambda`/`quote`/`cond`/`macro`/`quasiquote`/`unquote`/`for`/`while`/`apply`/`yield` cases byte-identical → pass; the new `when`/`unless` cases alter no other path.
+- `examples/v02.sxpr`: byte-identical; its rendered stdout changes on one line (`#f` → `()` from the `(display (unless (> 3 2) "no"))` line) — the §v0.19.3 supersession, pinned in this section; `test/cli.test.js` pins only the square/fib stdouts → unaffected.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched → `heap-dump` output gains the two new names in sorted position (the §v0.12–§v0.18 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import (`runSource`, `SxprError`, `installGlobals`, `evaluate`, `format`, `Sym`) — no barrel change.

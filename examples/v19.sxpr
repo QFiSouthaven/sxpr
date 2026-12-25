@@ -1,0 +1,21 @@
+; v19.sxpr — v0.19 feature tour (SPEC.md §v0.19)
+; Run: node bin/sxpr.js examples/v19.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; HELLO W4RLD
+; hello w4rld
+; 42
+; -3.5
+; 7
+; ()
+; not-big
+; 3
+
+(display (string-upcase (quote "HeLLo W4rld")))
+(display (string-downcase (quote "HeLLo W4rld")))
+(display (number->string 42))
+(display (number->string -3.5))
+(define x 5)
+(display (when (> x 3) (quote big) 7))
+(display (when (< x 3) (quote small)))
+(display (unless (> x 10) (quote not-big)))
+(display (unless (> x 10) 1 2 3))
