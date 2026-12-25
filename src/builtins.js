@@ -1125,6 +1125,51 @@ const truncateFn = (args) => {
   return Math.trunc(args[0]);
 };
 
+// v0.28 — string → list of characters (the §v0.10 vector->list string sibling; the
+// exact inverse of §v0.28.2 list->string). strArity('string->list', args, 1) +
+// checkString('string->list', args[0]) — the §v0.13 pair, strUpcaseFn's exact shape
+// with the name replaced. Returns s.split('') — a list of one-character strings;
+// format renders list strings RAW (src/ast.js: typeof v === 'string' returns v
+// verbatim), so ("abc") displays as (a b c); ("") → (); ("a b") → ("a" " " "b") →
+// `(a   b)` — the space element adds one space on each side of its join space.
+const stringToListFn = (args) => {
+  strArity('string->list', args, 1);
+  checkString('string->list', args[0]);
+  return args[0].split(''); // UTF-16 code-unit split — pinned (differs from string-reverse's [...s] codepoint iteration only for astral characters)
+};
+
+// v0.28 — list → string (the single-arg classic sibling of §v0.13 string-join; the
+// exact inverse of §v0.28.1 string->list). strArity('list->string', args, 1) +
+// checkListArg('list->string', '', lst) — the §v0.13/§v0.2 pair, stringJoinFn's
+// arity/list checks with the name replaced. Element handling copied from
+// stringJoinFn verbatim: strings pass, Sym stringifies to el.name (the
+// (quote (a b c)) joins to "a-b-c" precedent), else `list->string expects strings,
+// got <formatted el>` — the first offending element, stringJoinFn's element-error
+// wording with the name replaced. Joins with '' — equivalent to (string-join lst "").
+const listToStringFn = (args) => {
+  strArity('list->string', args, 1);
+  const [lst] = args;
+  checkListArg('list->string', '', lst);
+  const parts = [];
+  for (const el of lst) {
+    if (typeof el === 'string') parts.push(el);
+    else if (el instanceof Sym) parts.push(el.name); // symbols stringify to their names — (quote (a b c)) joins to "a-b-c"
+    else throw new SxprError('builtin', `list->string expects strings, got ${format(el)}`); // first offending element
+  }
+  return parts.join(''); // [] → '' — display renders it as a blank line (the v0.15 convention)
+};
+
+// v0.28 — emptiness predicate (the string sibling of §v0.1 null?; the named form of
+// the (string=? s "") idiom). strArity('string-empty?', args, 1) +
+// checkString('string-empty?', args[0]) — both §v0.13 helpers, strUpcaseFn's
+// wording with the name replaced. Returns s === '': ("") → #t; ("x") → #f;
+// (" ") → #f.
+const stringEmptyQFn = (args) => {
+  strArity('string-empty?', args, 1);
+  checkString('string-empty?', args[0]);
+  return args[0] === '';
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1433,6 +1478,9 @@ export const BUILTIN_TABLE = {
   'string-starts-with?': stringStartsWithFn,
   'string-ends-with?': stringEndsWithFn,
   truncate: truncateFn,
+  'string->list': stringToListFn,
+  'list->string': listToStringFn,
+  'string-empty?': stringEmptyQFn,
 };
 
 export function installGlobals(opts = {}) {

@@ -1,0 +1,21 @@
+; v28.sxpr — v0.28 feature tour (SPEC.md §v0.28)
+; Run: node bin/sxpr.js examples/v28.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (a b c)
+; ()
+; abc
+;
+; #t
+; #f
+; (h i)
+; sxpr
+
+(display (string->list "abc"))
+(display (string->list ""))
+(display (list->string (quote (a b c))))
+(display (list->string (quote ())))
+(display (string-empty? ""))
+(display (string-empty? "x"))
+(define l (string->list "hi"))
+(display l)
+(display (list->string (string->list "sxpr")))

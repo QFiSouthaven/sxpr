@@ -6174,3 +6174,217 @@ Derivation notes: line 1 `(string-starts-with? "hello" "he")` → `#t`; line 2 `
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string-starts-with?`, `string-ends-with?`, `truncate` in sorted position (the §v0.12–§v0.26 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Sym` and `format` are imported from `../src/ast.js` directly (the §v0.25 `test/butlast.test.js` import precedent) — no barrel change.
+
+---
+
+## v0.28 — string->list, list->string, string-empty?
+
+**Scope.** v0.28 adds exactly three features — **`string->list`** (a new `BUILTIN_TABLE` entry, 162 → 165: the string→list conversion sibling of §v0.10 `vector->list` — `s.split('')`, the exact inverse of `list->string`), **`list->string`** (a new entry: the single-arg classic sibling of §v0.13 `string-join` — elements joined with `''`, `stringJoinFn`'s element handling copied verbatim with the name replaced), and **`string-empty?`** (a new entry: the emptiness predicate for strings — the string sibling of §v0.1 `null?` and the named form of the `(string=? s "")` idiom) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.27 remain in force verbatim; this section extends §3.10 (builtin table: 162 → 165 entries); it adds no new value class, no new `format` case, no new error phase (every v0.28 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.27.
+
+**Files touched by v0.28** (every other path in the tree stays byte-identical to v0.27):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (162 → 165: `'string->list'`, `'list->string'`, `'string-empty?'`); the 162 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.27 named-const precedent — `stringToListFn` (the §v0.13 `strArity` 1 + `checkString` pair, `strUpcaseFn`'s exact shape with `return args[0].split('')`), `listToStringFn` (`strArity` 1 + the §v0.2 `checkListArg` + `stringJoinFn`'s element handling verbatim with the name replaced — strings pass, `Sym` stringifies to `el.name`, else `list->string expects strings, got <formatted el>` — joined with `''`), `stringEmptyQFn` (`strArity` 1 + `checkString` + `return args[0] === ''`); **no import changes** — `SxprError`, `format` and `Sym` are already imported from `./errors.js`/`./ast.js` |
+| `test/stringlist.test.js` | create — the §v0.28.1/§v0.28.2 battery: `string->list` value rows (`"abc"` → `format` `"(a b c)"`, `""` → `"()"`, `"a b"` → `"(a   b)"`, `"x"` → `"(x)"`) and error rows (arity `0`/`2` → `...got 0` / `...got 2`; `5` → `string->list expects a string, got 5`), then `list->string` value rows (`(quote (a b c))` → `"abc"`, `(quote ())` → `""`, `(list "hi" "there")` → `"hithere"`, mixed `(list "a" (quote b))` → `"ab"`) and error rows (`(list "a" 5)` → `list->string expects strings, got 5`; `(list 5 "a")` → `...got 5`; `(vector 1 2)` → `list->string expects a list, got #(1 2)`; arity `0`/`2`), all via direct + `runSource` (the §v0.27 `test/startswith.test.js` shape) |
+| `test/stringempty.test.js` | create — the §v0.28.3 battery: `string-empty?` value rows (`""` → `#t`, `"x"` → `#f`, `" "` → `#f`, `"ab"` → `#f`) and error rows (`5` → `string-empty? expects a string, got 5`; arity `0`/`2` → `string-empty? expects 1 argument, got 0` / `...got 2`), via direct + `runSource` |
+| `examples/v28.sxpr` | create — the §v0.28.5 program; header comment pins the 8-line expected stdout (the fourth line encoded as a bare `;` per the §v0.15 empty-line convention) |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.27 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.27 precedent) |
+
+**Name-collision check (re-verified against the current 162-key table).** All three names — `string->list`, `list->string`, `string-empty?` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against the shipped `src/builtins.js`: the conversion set carries exactly `string->symbol`/`symbol->string`/`number->string`/`string->number`/`number->hex`/`hex->number`/`number->binary`/`binary->number`/`number->octal`/`octal->number`/`vector->list`/`list->vector`/`to-json`/`from-json` with **no `string<->list` forms** — neither `string->list` nor `list->string` exists as a key (`vector->list`/`list->vector` are the only `->list`/`list->` conversion keys); the predicate family carries `number?`/`string?`/`boolean?`/`symbol?`/`list?`/`closure?`/`macro?`/`hash?`/`fiber?`/`watcher?`/`procedure?`/`pair?` (the `predicateQ` family) plus `null?`/`member?`/`equal?`/`eq?`/`file-exists?`/`hash-has?` with **no `string-empty?`** — `string?` exists but `string-empty?` does not. This confirms the orchestrator's check of the 162-key table (the conversion set has string->symbol/symbol->string/number->string/string->number/number->hex/hex->number/number->binary/binary->number/number->octal/octal->number/vector->list/list->vector/to-json/from-json but no string<->list forms; the predicate family has string? but no string-empty?). The three new keys add no aliasing and change no existing lookup. Table count: 162 → 165.
+
+**ALIAS CONVENTION.** v0.28 ships exactly three keys — `string->list`, `list->string`, `string-empty?` — with no `str-` twins, following the §v0.23 `str-repeat`, §v0.24 `number->hex`, §v0.25 `string-pad`, §v0.26 `string-lastindexof` and §v0.27 `string-starts-with?` single-key precedent (the codebase carries no mandatory alias rule — `str-upcase` and `string-upcase` coexist only because §v0.19 added the `string-` name alongside the shipped v0.2 `str-` entry, not as a rule). `string->list`/`list->string` are arrow-conversion keys beside `vector->list`/`list->vector`/`string->symbol` (quoted table keys, exactly as `'vector->list': vectorToListFn,` is spelled); `string-empty?` is a `?`-suffixed predicate key beside `string?`/`null?` (quoted, exactly as `'null?': ...` is spelled).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.13 — the string-family arity helper (stringToListFn and stringEmptyQFn call it
+//   with n = 1 exactly as strUpcaseFn does — `strArity('string-upcase', args, 1)` —
+//   composing `builtin: <name> expects 1 argument, got <n>` byte-identical to
+//   str-upcase's with the name replaced; listToStringFn uses it too — the
+//   stringJoinFn precedent of pairing strArity with checkListArg):
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+
+// v0.13 — the string-family type check (called with 'string->list' / 'string-empty?';
+//   strUpcaseFn's wording with the name replaced — `builtin: <name> expects a string,
+//   got <format(v)>`; the per-arg wording, distinct from strCompare's two-string
+//   wording — string-empty? is a one-arg predicate, so checkString applies):
+function checkString(name, v) {
+  if (typeof v !== 'string') {
+    throw new SxprError('builtin', `${name} expects a string, got ${format(v)}`);
+  }
+}
+
+// v0.2 — the list-arg check (listToStringFn calls it with pos '' — the bare
+//   `builtin: list->string expects a list, got <format(v)>` shape stringJoinFn uses;
+//   a Vector arg reports `got #(1 2)` via format — the butlast precedent):
+function checkListArg(name, pos, v) {
+  if (!Array.isArray(v)) {
+    throw new SxprError('builtin', `${name} expects a list${pos ? ` as its ${pos} argument` : ''}, got ${format(v)}`);
+  }
+}
+
+// v0.13 — the reference entry listToStringFn copies its element handling from
+//   (strings pass, Sym stringifies to el.name, else the first-offending-element
+//   error — `string-join expects strings, got <formatted>` becomes `list->string
+//   expects strings, got <formatted>` with the name replaced; note stringJoinFn
+//   checks the ELEMENTS before the SEPARATOR — list->string has no separator, so
+//   its element loop is the only content check after arity and list):
+const stringJoinFn = (args) => {
+  strArity('string-join', args, 2);
+  const [lst, sep] = args;
+  checkListArg('string-join', '', lst); // `string-join expects a list, got <format(v)>` — the v0.2 helper, exact match
+  const parts = [];
+  for (const el of lst) {
+    if (typeof el === 'string') parts.push(el);
+    else if (el instanceof Sym) parts.push(el.name); // symbols stringify to their names — (quote (a b c)) joins to "a-b-c"
+    else throw new SxprError('builtin', `string-join expects strings, got ${format(el)}`); // first offending element
+  }
+  if (typeof sep !== 'string') throw new SxprError('builtin', `string-join expects a string separator, got ${format(sep)}`);
+  return parts.join(sep); // [] → ''
+};
+```
+
+### v0.28.1 `string->list` — string → list of characters (src/builtins.js)
+
+`(string->list s)` — exactly one argument (else `builtin: string->list expects 1 argument, got <n>` — the §v0.13 `strArity` helper, `strUpcaseFn`'s wording with the name replaced); then `checkString('string->list', s)` (else `builtin: string->list expects a string, got <formatted value>` — the §v0.13 `checkString` helper, `str-upcase`'s wording with the name replaced: `5` → `got 5`, `new Sym('a')` → `got a`). Returns `s.split('')` — a list of one-character strings: `("abc")` → `("a" "b" "c")` — `format` renders list strings **RAW** (`src/ast.js` `format`: `typeof v === 'string'` returns `v` verbatim), so `display` shows `(a b c)`; `("")` → `()`; `("a b")` → `("a" " " "b")` which `format` renders as `(a   b)` — the space element adds one space on each side of its join space (pinned via `format` in the test). The string→list conversion sibling of `vector->list` (v0.10) and the exact inverse of `list->string` (§v0.28.2).
+
+**Reference implementation (appended to `BUILTIN_TABLE` after `truncate: truncateFn,`; the §v0.20–§v0.27 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.28 — string → list of characters (the §v0.10 vector->list string sibling; the
+// exact inverse of §v0.28.2 list->string). strArity('string->list', args, 1) +
+// checkString('string->list', args[0]) — the §v0.13 pair, strUpcaseFn's exact shape
+// with the name replaced. Returns s.split('') — a list of one-character strings;
+// format renders list strings RAW (src/ast.js: typeof v === 'string' returns v
+// verbatim), so ("abc") displays as (a b c); ("") → (); ("a b") → ("a" " " "b") →
+// `(a   b)` — the space element adds one space on each side of its join space.
+const stringToListFn = (args) => {
+  strArity('string->list', args, 1);
+  checkString('string->list', args[0]);
+  return args[0].split(''); // UTF-16 code-unit split — pinned (differs from string-reverse's [...s] codepoint iteration only for astral characters)
+};
+```
+
+**Pinned value rows.** `(string->list "abc")` → `("a" "b" "c")` — `format` → `"(a b c)"` · `(string->list "")` → `()` — `format` → `"()"` · `(string->list "a b")` → `("a" " " "b")` — `format` → `"(a   b)"` (the space element contributes one space on each side of its join space) · `(string->list "x")` → `("x")` — `format` → `"(x)"` · `(display (string->list "abc"))` prints `(a b c)`.
+
+### v0.28.2 `list->string` — list → string (src/builtins.js)
+
+`(list->string lst)` — exactly one argument (else `builtin: list->string expects 1 argument, got <n>` — the §v0.13 `strArity` helper, `strUpcaseFn`'s wording with the name replaced); then `checkListArg('list->string', '', lst)` (else `builtin: list->string expects a list, got <formatted value>` — the §v0.2 helper; a `Vector` arg reports `got #(1 2)` via `format` — the `butlast` precedent). Element handling copied from `stringJoinFn` (v0.13) verbatim with the name replaced: string elements pass through, `Sym` elements stringify to their name (`el.name` — the `(quote (a b c))` joins to `"a-b-c"` precedent), anything else throws `builtin: list->string expects strings, got <formatted el>` (the first offending element — `stringJoinFn`'s `string-join expects strings, got <formatted>` wording with the name replaced). Returns the elements joined with `''` (equivalent to `(string-join lst "")`): `(quote (a b c))` → `"abc"` (Syms stringified); `(quote ())` → `""` (`display` renders it as a blank line — the v0.15 bare-`;` header convention); `(list "hi" "there")` → `"hithere"`; `(list "a" (quote b))` → `"ab"`. The single-arg classic sibling of `string-join` and the exact inverse of `string->list` (§v0.28.1).
+
+**Reference implementation (copies `stringJoinFn`'s element handling verbatim with the name replaced; joins with `''`):**
+
+```js
+// v0.28 — list → string (the single-arg classic sibling of §v0.13 string-join; the
+// exact inverse of §v0.28.1 string->list). strArity('list->string', args, 1) +
+// checkListArg('list->string', '', lst) — the §v0.13/§v0.2 pair, stringJoinFn's
+// arity/list checks with the name replaced. Element handling copied from
+// stringJoinFn verbatim: strings pass, Sym stringifies to el.name (the
+// (quote (a b c)) joins to "a-b-c" precedent), else `list->string expects strings,
+// got <formatted el>` — the first offending element, stringJoinFn's element-error
+// wording with the name replaced. Joins with '' — equivalent to (string-join lst "").
+const listToStringFn = (args) => {
+  strArity('list->string', args, 1);
+  const [lst] = args;
+  checkListArg('list->string', '', lst);
+  const parts = [];
+  for (const el of lst) {
+    if (typeof el === 'string') parts.push(el);
+    else if (el instanceof Sym) parts.push(el.name); // symbols stringify to their names — (quote (a b c)) joins to "a-b-c"
+    else throw new SxprError('builtin', `list->string expects strings, got ${format(el)}`); // first offending element
+  }
+  return parts.join(''); // [] → '' — display renders it as a blank line (the v0.15 convention)
+};
+```
+
+**Pinned value rows.** `(list->string (quote (a b c)))` → `"abc"` (Syms stringified to their names) · `(list->string (quote ()))` → `""` (`display` prints a blank line — the §v0.15 empty-line convention) · `(list->string (list "hi" "there"))` → `"hithere"` · `(list->string (list "a" (quote b)))` → `"ab"` (mixed strings + Sym) · `(display (list->string (quote (a b c))))` prints `abc` · `(display (list->string (quote ())))` prints the blank line.
+
+### v0.28.3 `string-empty?` — emptiness predicate (src/builtins.js)
+
+`(string-empty? s)` — exactly one argument (else `builtin: string-empty? expects 1 argument, got <n>` — the §v0.13 `strArity` helper, `strUpcaseFn`'s wording with the name replaced); then `checkString('string-empty?', s)` (else `builtin: string-empty? expects a string, got <formatted value>` — the §v0.13 `checkString` helper: `5` → `got 5`, `new Sym('a')` → `got a`). Returns `s === ''`: `("")` → `#t`; `("x")` → `#f`; `(" ")` → `#f` (a single space is not empty); `("ab")` → `#f`. The emptiness predicate for strings — the string sibling of `null?` (lists, v0.1) and the named form of the `(string=? s "")` idiom (v0.6 `strCompare` family — `string-empty?` is one-arg, so it uses `checkString`'s per-arg wording, not `strCompare`'s two-string wording).
+
+**Reference implementation:**
+
+```js
+// v0.28 — emptiness predicate (the string sibling of §v0.1 null?; the named form of
+// the (string=? s "") idiom). strArity('string-empty?', args, 1) +
+// checkString('string-empty?', args[0]) — both §v0.13 helpers, strUpcaseFn's
+// wording with the name replaced. Returns s === '': ("") → #t; ("x") → #f;
+// (" ") → #f.
+const stringEmptyQFn = (args) => {
+  strArity('string-empty?', args, 1);
+  checkString('string-empty?', args[0]);
+  return args[0] === '';
+};
+```
+
+**Pinned value rows.** `(string-empty? "")` → `#t` · `(string-empty? "x")` → `#f` · `(string-empty? " ")` → `#f` (a single space is not empty) · `(string-empty? "ab")` → `#f` · `(display (string-empty? ""))` prints `#t` · `(display (string-empty? "x"))` prints `#f`.
+
+Table entries (appended after `truncate: truncateFn,`): `'string->list': stringToListFn,` · `'list->string': listToStringFn,` · `'string-empty?': stringEmptyQFn,`
+
+### v0.28.4 Exact-errors table (every v0.28 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('string->list')([])` | `builtin: string->list expects 1 argument, got 0` |
+| builtin | `env.get('string->list')(['a', 'b'])` | `builtin: string->list expects 1 argument, got 2` |
+| builtin | `env.get('string->list')([5])` | `builtin: string->list expects a string, got 5` |
+| builtin | `env.get('string->list')([new Sym('a')])` | `builtin: string->list expects a string, got a` |
+| builtin | `env.get('list->string')([])` | `builtin: list->string expects 1 argument, got 0` |
+| builtin | `env.get('list->string')([['a'], ['b']])` | `builtin: list->string expects 1 argument, got 2` |
+| builtin | `env.get('list->string')([5])` | `builtin: list->string expects a list, got 5` |
+| builtin | `env.get('list->string')([new Vector([1, 2])])` | `builtin: list->string expects a list, got #(1 2)` (a Vector is not an Array — `format` renders `#(1 2)`; the `butlast` precedent) |
+| builtin | `env.get('list->string')([['a', 5]])` | `builtin: list->string expects strings, got 5` (first offending element — `stringJoinFn`'s element-error wording with the name replaced) |
+| builtin | `env.get('list->string')([[5, 'a']])` | `builtin: list->string expects strings, got 5` (the FIRST element offends — `5` is reported, not `a`) |
+| builtin | `env.get('string-empty?')([])` | `builtin: string-empty? expects 1 argument, got 0` |
+| builtin | `env.get('string-empty?')(['', ''])` | `builtin: string-empty? expects 1 argument, got 2` |
+| builtin | `env.get('string-empty?')([5])` | `builtin: string-empty? expects a string, got 5` |
+| builtin | `env.get('string-empty?')([new Sym('a')])` | `builtin: string-empty? expects a string, got a` |
+
+(All v0.28 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(string->list 5)`, `(list->string (vector 1 2))` or `(string-empty? 1 2)` reach the table entries and produce the same messages as the direct calls above. `string->list` and `string-empty?` inherit both their messages from the §v0.13 `strArity`/`checkString` pair with the name replaced — zero new wording. `list->string` inherits its arity message from `strArity`, its list message from the §v0.2 `checkListArg` helper, and its element message from `stringJoinFn`'s element-error wording — all with the name replaced; zero new wording. `stringJoinFn` checks the elements BEFORE the separator; `list->string` has no separator, so its element loop is the only content check after arity and list. The arity rows the tests pin are `0` and `2` args for all three names.)
+
+### v0.28.5 `examples/v28.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; the FOURTH line is empty — `(list->string (quote ()))` → `""` renders as a blank line, encoded as a bare `;` in the header comment per the §v0.15 empty-line convention). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). File content (pinned):
+
+```
+; v28.sxpr — v0.28 feature tour (SPEC.md §v0.28)
+; Run: node bin/sxpr.js examples/v28.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; (a b c)
+; ()
+; abc
+;
+; #t
+; #f
+; (h i)
+; sxpr
+
+(display (string->list "abc"))
+(display (string->list ""))
+(display (list->string (quote (a b c))))
+(display (list->string (quote ())))
+(display (string-empty? ""))
+(display (string-empty? "x"))
+(define l (string->list "hi"))
+(display l)
+(display (list->string (string->list "sxpr")))
+```
+
+Derivation notes: line 1 `(string->list "abc")` → `("a" "b" "c")` → `format` renders list strings raw → `(a b c)`; line 2 `(string->list "")` → `()`; line 3 `(list->string (quote (a b c)))` → `"abc"` (Syms stringify to their names — the `string-join` precedent) → `format` renders the string raw → `abc`; line 4 `(list->string (quote ()))` → `""` → `display` writes an empty line (the §v0.15 convention — encoded as a bare `;` in the header); line 5 `(string-empty? "")` → `#t`; line 6 `(string-empty? "x")` → `#f`; line 7 `(define l (string->list "hi"))` prints nothing (the §5 echo rule silences `define`); line 8 `(display l)` → `l` is `("h" "i")` → `(h i)`; line 9 `(list->string (string->list "sxpr"))` → the round-trip → `"sxpr"` → `sxpr`.
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.28 brief was pre-grounded against the shipped code, with no corrections needed this round: `src/ast.js` `format`'s string branch (`if (typeof v === 'string') return v;`) returns strings verbatim, so `(string->list "abc")` displays as `(a b c)`, not `("a" "b" "c")` — the brief's claim verified against the shipped code (the §v0.13 `(string-split "a,b,c" ",")` → `(a b c)` rendering precedent); `stringJoinFn` checks the ELEMENTS before the SEPARATOR and stringifies `Sym` elements to `el.name` — `list->string` copies that element handling verbatim with the name replaced (the brief's `(list->string (quote (a b c)))` → `"abc"` row follows from the shipped `(quote (a b c))` joins to `"a-b-c"` precedent). The v0.27 round's open item (`("HELLO","LO")` → `#f` vs JS `#t`) was closed in §v0.27.5; no new brief-vs-shipped divergence exists for v0.28.
+
+### v0.28.6 v0.1–v0.27 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.27 precedent); `strArity`, `checkString` and `checkListArg` are reused with their exact templates, not refactored.
+- `test/stringlist.test.js` / `test/stringempty.test.js`: created in v0.28 — the §v0.28.1–§v0.28.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.27 `test/startswith.test.js` shape).
+- `test/strings.test.js` / `test/stringext.test.js` / `test/casing.test.js` / `test/repeat.test.js` / `test/pad.test.js` / `test/lastindexof.test.js` / `test/startswith.test.js`: every existing string entry byte-identical → pass; `string->list`/`list->string`/`string-empty?` are distinct new keys (`stringJoinFn` gains a sibling entry, not a signature change — `string-join` untouched).
+- `test/conversions.test.js`: the conversion family gains `string->list`/`list->string` — every existing conversion entry (`string->symbol`/`symbol->string`/`number->string`/`string->number`/`vector->list`/`list->vector`/`to-json`/`from-json` and the radix set) byte-identical → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string->list`, `list->string`, `string-empty?` in sorted position (the §v0.12–§v0.27 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Sym` and `Vector` are imported from `../src/ast.js` directly (the §v0.26 `test/lastindexof.test.js` / §v0.25 `test/butlast.test.js` import precedent) — no barrel change.
