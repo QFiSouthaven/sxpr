@@ -1,0 +1,21 @@
+; v39.sxpr — v0.39 feature tour (SPEC.md §v0.39)
+; Run: node bin/sxpr.js examples/v39.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #t
+; #t
+; #t
+; #f
+; #t
+; #t
+
+(display (symbol=? (quote a) (quote a)))
+(display (symbol=? (quote a) (quote b)))
+(display (symbol=? (string->symbol "ab") (quote ab)))
+(display (string=? "a" "a"))
+(display (boolean=? #t #t))
+(display (boolean=? #t #f))
+(display (boolean=? #f #f))
+(display (boolean=? (not #f) #t))
+(define v39 (quote ok))

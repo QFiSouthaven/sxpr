@@ -8860,3 +8860,190 @@ The prior open discrepancies (the §v0.36 `fold` value, §v0.30 `("banana","a")`
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `assv`, `string-copy`, `substring` in sorted position (the §v0.12–§v0.37 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`) — no barrel change.
+
+## v0.39 — symbol=?, boolean=?
+
+**Scope.** v0.39 adds exactly two features — **`symbol=?`** (a new `BUILTIN_TABLE` entry, 195 → 197: Racket's `symbol=?` — the typed-equality sibling of §v0.13 `string=?` (the `strCompare` family, table entry line 1806) and §v0.8 `symbol->string` (the named const `symbolToStringFn` at lines 493–498, whose table entry stays byte-identical); stack: `strArity('symbol=?', args, 2)` → `symbol=? expects 2 arguments, got <n>` (the §v0.13 `strArity` helper at line 94 — `symbolToStringFn`'s own arity form with the name swapped) + the `instanceof Sym` check on `a` THEN `b`, the wording copied from `symbolToStringFn` (line 496) with the name swapped — `symbol=? expects a symbol, got <format(v)>` (the per-arg pattern; the `strCompare` two-string variant `expects two strings, got …` is string-specific and does NOT apply to symbols — documented at §v0.39.1 note 1) + `return a.name === b.name` (symbols compare by name — the `eqValues` Sym rule, line 673)), and **`boolean=?`** (a new entry: Racket's `boolean=?` — the typed-equality sibling for booleans; `booleanQFn` (line 520) defines booleans as JS `true`/`false` and `format` renders them `#t`/`#f` (src/ast.js line 72); stack: `strArity('boolean=?', args, 2)` → `boolean=? expects 2 arguments, got <n>` + the boolean check on `a` THEN `b` — no boolean-check helper exists (`booleanQFn` is a predicate, not a checker), so the wording is COMPOSED per the §v0.36 `append-map` result-check precedent (line 1546 — a new message composed and documented when no helper applies): `boolean=? expects a boolean, got <format(a)>` (documented as new wording at §v0.39.2 note 2; `format` renders `#t`/`#f` for booleans and other values raw) + `return a === b`) — two new `BUILTIN_TABLE` entries and nothing else. Both features complete the typed-equality family alongside the existing `string=?` (§v0.13) and `=` (numeric, §v0.1). The reader parses `#t`/`#f` boolean literals (verified this session: `(display #t)` → `#t`). §1–§7 and §v0.2–§v0.38 remain in force verbatim; this section extends §3.10 (builtin table: 195 → 197 entries); it adds no new value class, no new `format` case, no new error phase (every v0.39 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.38.
+
+**Files touched by v0.39** (every other path in the tree stays byte-identical to v0.38):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — two entries appended to `BUILTIN_TABLE` (195 → 197: `'symbol=?': symbolEqQFn,` · `'boolean=?': booleanEqQFn,` after `'substring': substringFn,` at line 2003); the 195 existing entries and every existing module helper byte-identical (the §v0.13–§v0.38 precedent); the new consts append after `substringFn` (line 1661) per the §v0.19–§v0.38 named-const precedent — `symbolEqQFn` (`strArity('symbol=?', args, 2)` + `const [a, b] = args;` + `if (!(a instanceof Sym)) throw new SxprError('builtin', \`symbol=? expects a symbol, got ${format(a)}\`)` + the same check on `b` + `return a.name === b.name;` — the per-arg wording copied from `symbolToStringFn` (line 496) with the name swapped; `a` BEFORE `b`), `booleanEqQFn` (`strArity('boolean=?', args, 2)` + `const [a, b] = args;` + `if (!(a === true \|\| a === false)) throw new SxprError('builtin', \`boolean=? expects a boolean, got ${format(a)}\`)` + the same check on `b` + `return a === b;` — the per-arg wording COMPOSED per the §v0.36 `append-map` result-check precedent, line 1546); **no import changes** — `SxprError` and `format` are already imported (lines 1–2), `Sym` is already imported (the `symbolToStringFn`/`symbolQFn` usage proves it) and `strArity` (line 94) is this module's own helper |
+| `test/symbolequality.test.js` | create — the §v0.39.1–§v0.39.2 batteries in one file (per the brief's fixed work-item list): `symbol=?` value rows (`((quote a) (quote a))` → `#t`; `((quote a) (quote b))` → `#f`; `((string->symbol "ab") (quote ab))` → `#t` — the `string->symbol` round-trip) + error rows (`((quote a))` → `symbol=? expects 2 arguments, got 1`; `(5 (quote a))` → `symbol=? expects a symbol, got 5` (`a` checked FIRST); `((quote a) 5)` → `...got 5`; `((quote a) (quote a) 5)` → `...got 3`; `((quote a) "a")` → `...got a` — a string is NOT a Sym; the value renders RAW) AND `boolean=?` value rows (`(#t #t)` → `#t`; `(#t #f)` → `#f`; `(#f #f)` → `#t`; `((not #f) #t)` → `#t` — composition via the `not` builtin) + error rows (`(#t)` → `boolean=? expects 2 arguments, got 1`; `(5 #t)` → `boolean=? expects a boolean, got 5` (`a` checked first); `(#t 5)` → `...got 5`; `(#t #t #t)` → `...got 3`; `(#t "a")` → `...got a`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `examples/v39.sxpr` | create — the §v0.39.4 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.38 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no barrel or bin change (the §v0.13–§v0.38 precedent) |
+
+**Name-collision check (re-verified against the current 195-key table).** Both names — `symbol=?` and `boolean=?` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here against `src/builtins.js` (the §v0.26/§v0.30/§v0.34/§v0.36/§v0.37/§v0.38 method): a programmatic extraction of the `BUILTIN_TABLE` object literal counts exactly **195** keys and finds zero occurrences of the keys `'symbol=?'` or `'boolean=?'` — and zero of the camelCase const names `symbolEqQFn`/`booleanEqQFn` — anywhere in the module. The predicate family carries `boolean?`/`symbol?`/`string?`/`number?`/`list?`/`pair?`/`vector?`/`hash?`/`closure?`/`macro?`/`fiber?`/`watcher?`/`procedure?` and the equality family carries `string=?`/`string<?`/`string>?`/`string<=?`/`string>=?`/`=`/`<`/`>`/`<=`/`>=`/`eq?`/`equal?` — but no `symbol=?` and no `boolean=?`. This confirms the orchestrator's check of the current 195-key table. The two new keys add no aliasing conflict and change no existing lookup. Table count: 195 → 197.
+
+**TYPED-EQUALITY CONVENTION.** v0.39 ships exactly two keys — `symbol=?` and `boolean=?` — with no alternate twins, following the §v0.23–§v0.38 single-key precedent. Both are quoted in the table exactly as `'substring': substringFn,` is spelled: `'symbol=?': symbolEqQFn,` · `'boolean=?': booleanEqQFn,`. These are not aliases — they are new typed-equality members completing the family alongside `string=?` (§v0.13 `strCompare` family, line 1806) and `=` (numeric, §v0.1): Racket's `symbol=?` and `boolean=?` are the typed siblings of `string=?`, each checking its own argument type and comparing within it. `symbol=?` copies its wording from `symbolToStringFn` (line 493) with the name swapped (a separate const, NOT a shared reference — the §v0.19.1 named-const pattern applied to wording reuse); `boolean=?` composes its per-arg wording per the §v0.36 `append-map` result-check precedent (line 1546 — the dialect's established practice of composing and documenting a new message when no helper applies), since `booleanQFn` (line 520) is a predicate, not a checker.
+
+**Helpers and originals reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.13 — strArity (line 94) — the arity helper symbol->string/string=?/string-copy
+// call; symbolEqQFn and booleanEqQFn call it with their names. It stays byte-identical:
+function strArity(name, args, n) {
+  if (args.length !== n) {
+    throw new SxprError('builtin', `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`);
+  }
+}
+//   n=2 → `symbol=? expects 2 arguments, got 1` · `boolean=? expects 2 arguments, got 1` · `...got 3`
+
+// v0.8 — symbolToStringFn (lines 493–498) — the named const whose per-arg wording
+//   symbolEqQFn copies with the name swapped; it stays byte-identical:
+const symbolToStringFn = (args) => {
+  strArity('symbol->string', args, 1);
+  const [v] = args;
+  if (!(v instanceof Sym)) throw new SxprError('builtin', `symbol->string expects a symbol, got ${format(v)}`);
+  return v.name; // exact inverse of v0.8 string->symbol
+};
+//   → `symbol=? expects a symbol, got <format(v)>` (the per-arg pattern with the name swapped)
+
+// v0.13 — strCompare (line 177) — the factory behind string=? (line 1806) and the
+//   string comparison family. Its TWO message forms are quoted here because the brief
+//   names them: the arity form `<name> expects 2 arguments, got <n>` (identical to
+//   strArity's) and the two-string form `<name> expects two strings, got <formatted>`.
+//   The two-string form is STRING-SPECIFIC and does NOT transfer to symbol=?/boolean=?;
+//   the per-arg pattern (one check per argument, naming the expected type) does:
+function strCompare(name, fn) {
+  return (args) => {
+    if (args.length !== 2) throw new SxprError('builtin', `${name} expects 2 arguments, got ${args.length}`);
+    const [a, b] = args;
+    if (typeof a !== 'string' || typeof b !== 'string') {
+      throw new SxprError('builtin', `${name} expects two strings, got ${format(typeof a === 'string' ? b : a)}`);
+    }
+    return fn(a, b);
+  };
+}
+//   symbol=? does NOT call strCompare (its check is `instanceof Sym`, not
+//   `typeof 'string'`); it reuses strArity's arity wording + symbolToStringFn's
+//   per-arg wording — the per-arg pattern transfers, the two-string variant does not.
+
+// v0.14 — booleanQFn (line 520) — defines booleans as JS true/false; it is a PREDICATE
+//   (the predicateQ factory at line 512), not a checker, so boolean=? cannot reuse it
+//   as a guard. Its test `(v) => v === true || v === false` is the boolean domain
+//   booleanEqQFn checks against; format renders the two values #t/#f (src/ast.js line 72):
+const booleanQFn = predicateQ('boolean?', (v) => v === true || v === false);
+
+// v0.36 — appendMapFn's result check (line 1546) — the composed-wording precedent
+//   booleanEqQFn follows (a new message composed and documented when no helper applies):
+    if (!Array.isArray(r)) throw new SxprError('builtin', 'append-map expects a list, got ' + format(r)); // the result check — checkListArg's wording applied to f's RESULT (the only result validation in the dialect)
+//   boolean=? composes the same SHAPE for the boolean type: `boolean=? expects a boolean,
+//   got <format(v)>` — documented as new wording at §v0.39.2 note 2 (the append-map precedent).
+```
+
+### v0.39.1 `symbol=?` — Racket's typed symbol equality, the sibling of §v0.13 `string=?` and §v0.8 `symbol->string` (src/builtins.js)
+
+`(symbol=? a b)` — exactly two arguments (else `builtin: symbol=? expects 2 arguments, got <n>` — the §v0.13 `strArity` wording at line 94, `symbolToStringFn`'s own arity form with the name swapped; arity before the type checks — the §v0.13 contract). `a` is checked FIRST, then `b`: each must be a `Sym` (else `builtin: symbol=? expects a symbol, got <formatted>` — the wording copied from `symbolToStringFn` (line 496) with the name swapped; the `strCompare` two-string variant `expects two strings, got …` (line 182) is string-specific and does NOT apply here — `symbol=?` reuses the per-arg pattern, not the factory; §v0.39.2 note 1). A string is NOT a `Sym`: `(symbol=? (quote a) "a")` → `symbol=? expects a symbol, got a` (`format` renders the string RAW — src/ast.js line 71). Both valid → `return a.name === b.name` (symbols compare by name — the `eqValues` Sym rule at line 673; `(quote a)` and `(string->symbol "ab")` denote the same symbol iff their names match).
+
+**Reference implementation (a new module const appended after `substringFn` at line 1661; the §v0.19–§v0.38 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.39 — symbol=? (Racket's symbol=? — the typed-equality sibling of §v0.13 string=?
+// (the strCompare family, table entry line 1806) and §v0.8 symbol->string (the named
+// const at lines 493–498, byte-identical)). Arity: strArity (line 94) with the name
+// swapped — symbolToStringFn's own form. Type checks: the instanceof Sym pattern copied
+// from symbolToStringFn (line 496) with the name swapped, a THEN b (the strCompare
+// two-string wording is string-specific and does NOT apply — §v0.39.2 note 1):
+const symbolEqQFn = (args) => {
+  strArity('symbol=?', args, 2); // `symbol=? expects 2 arguments, got <n>` — the v0.13 helper, symbolToStringFn's arity form with the name swapped
+  const [a, b] = args;
+  if (!(a instanceof Sym)) throw new SxprError('builtin', `symbol=? expects a symbol, got ${format(a)}`); // a BEFORE b — wording copied from symbolToStringFn (line 496), name swapped
+  if (!(b instanceof Sym)) throw new SxprError('builtin', `symbol=? expects a symbol, got ${format(b)}`); // b checked second — same wording
+  return a.name === b.name; // symbols compare by name — the eqValues Sym rule (line 673)
+};
+```
+
+**Pinned value rows.** `(symbol=? (quote a) (quote a))` → `#t` · `(symbol=? (quote a) (quote b))` → `#f` · `(symbol=? (string->symbol "ab") (quote ab))` → `#t` (the `string->symbol` round-trip — `(string->symbol "ab")` and `(quote ab)` are the same symbol by name).
+
+**Pinned error rows.** `(symbol=? (quote a))` → `builtin: symbol=? expects 2 arguments, got 1` · `(symbol=? 5 (quote a))` → `builtin: symbol=? expects a symbol, got 5` (`a` checked FIRST) · `(symbol=? (quote a) 5)` → `builtin: symbol=? expects a symbol, got 5` (`b` checked second) · `(symbol=? (quote a) (quote a) 5)` → `builtin: symbol=? expects 2 arguments, got 3` (arity before the type checks) · `(symbol=? (quote a) "a")` → `builtin: symbol=? expects a symbol, got a` (a string is NOT a `Sym` — the value renders RAW).
+
+### v0.39.2 `boolean=?` — Racket's typed boolean equality (src/builtins.js)
+
+`(boolean=? a b)` — exactly two arguments (else `builtin: boolean=? expects 2 arguments, got <n>` — the §v0.13 `strArity` wording with the name swapped, same form as `symbol=?`; arity before the type checks). `a` is checked FIRST, then `b`: each must be a boolean — JS `true`/`false`, the domain `booleanQFn` (line 520) defines (`(v) => v === true || v === false`; `format` renders them `#t`/`#f`, src/ast.js line 72). No boolean-check helper exists (`booleanQFn` is a predicate, not a checker), so the per-arg wording is COMPOSED per the §v0.36 `append-map` result-check precedent (line 1546 — a new message composed and documented when no helper applies): `boolean=? expects a boolean, got <format(a)>` — documented as new wording (note 2 below; the only v0.39 message not copied from an existing helper). Both valid → `return a === b` (JS identity on the two-value domain: `true === true`, `false === false`).
+
+**Reference implementation (a new module const appended after `symbolEqQFn`; the §v0.19–§v0.38 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.39 — boolean=? (Racket's boolean=? — the typed-equality sibling for booleans).
+// Booleans are JS true/false (booleanQFn's test, line 520); format renders them #t/#f
+// (src/ast.js line 72). Arity: strArity (line 94) with the name swapped. The boolean
+// check has NO helper to copy (booleanQFn is a predicate, not a checker), so the
+// per-arg wording is COMPOSED per the §v0.36 append-map result-check precedent
+// (line 1546 — compose and document a new message when no helper applies):
+const booleanEqQFn = (args) => {
+  strArity('boolean=?', args, 2); // `boolean=? expects 2 arguments, got <n>` — the v0.13 helper, same form as symbol=?
+  const [a, b] = args;
+  if (!(a === true || a === false)) throw new SxprError('builtin', `boolean=? expects a boolean, got ${format(a)}`); // a BEFORE b — composed wording (§v0.36 append-map precedent)
+  if (!(b === true || b === false)) throw new SxprError('builtin', `boolean=? expects a boolean, got ${format(b)}`); // b checked second — same wording
+  return a === b; // JS identity on the two-value domain
+};
+```
+
+**Pinned value rows.** `(boolean=? #t #t)` → `#t` · `(boolean=? #t #f)` → `#f` · `(boolean=? #f #f)` → `#t` · `(boolean=? (not #f) #t)` → `#t` (composition — the `not` builtin (line 1676) returns JS `true` for `(not #f)`, which `boolean=?` accepts as its first argument).
+
+**Pinned error rows.** `(boolean=? #t)` → `builtin: boolean=? expects 2 arguments, got 1` · `(boolean=? 5 #t)` → `builtin: boolean=? expects a boolean, got 5` (`a` checked first) · `(boolean=? #t 5)` → `builtin: boolean=? expects a boolean, got 5` (`b` checked second) · `(boolean=? #t #t #t)` → `builtin: boolean=? expects 2 arguments, got 3` (arity before the type checks) · `(boolean=? #t "a")` → `builtin: boolean=? expects a boolean, got a` (a string is not a boolean — `format` renders it RAW).
+
+### v0.39.3 Exact-errors table (every v0.39 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('symbol=?')([new Sym('a')])` | `builtin: symbol=? expects 2 arguments, got 1` (the `(symbol=? (quote a))` row — the §v0.13 `strArity` wording, `symbolToStringFn`'s own form with the name swapped) |
+| builtin | `env.get('symbol=?')([5, new Sym('a')])` | `builtin: symbol=? expects a symbol, got 5` (the `(symbol=? 5 (quote a))` row — wording copied from `symbolToStringFn` line 496 with the name swapped; `a` checked FIRST) |
+| builtin | `env.get('symbol=?')([new Sym('a'), 5])` | `builtin: symbol=? expects a symbol, got 5` (the `(symbol=? (quote a) 5)` row — `b` checked second, same wording) |
+| builtin | `env.get('symbol=?')([new Sym('a'), new Sym('a'), 5])` | `builtin: symbol=? expects 2 arguments, got 3` (the `(symbol=? (quote a) (quote a) 5)` row — arity before the type checks) |
+| builtin | `env.get('symbol=?')([new Sym('a'), "a"])` | `builtin: symbol=? expects a symbol, got a` (the `(symbol=? (quote a) "a")` row — a string is NOT a `Sym`; `format` renders the string RAW) |
+| builtin | `env.get('boolean=?')([true])` | `builtin: boolean=? expects 2 arguments, got 1` (the `(boolean=? #t)` row — the §v0.13 `strArity` wording with the name swapped) |
+| builtin | `env.get('boolean=?')([5, true])` | `builtin: boolean=? expects a boolean, got 5` (the `(boolean=? 5 #t)` row — COMPOSED wording per the §v0.36 append-map precedent; `a` checked first) |
+| builtin | `env.get('boolean=?')([true, 5])` | `builtin: boolean=? expects a boolean, got 5` (the `(boolean=? #t 5)` row — `b` checked second, same wording) |
+| builtin | `env.get('boolean=?')([true, true, true])` | `builtin: boolean=? expects 2 arguments, got 3` (the `(boolean=? #t #t #t)` row — arity before the type checks) |
+| builtin | `env.get('boolean=?')([true, "a"])` | `builtin: boolean=? expects a boolean, got a` (the `(boolean=? #t "a")` row — a string is not a boolean; `format` renders it RAW) |
+
+(All v0.39 rows are `builtin` phase — neither name is a special form, so source-form calls like `(symbol=? (quote a))` or `(boolean=? #t)` reach the table entries and produce the same messages as the direct calls above. `symbol=?` composes `strArity` (line 94) + the `instanceof Sym` wording copied from `symbolToStringFn` (line 496) with the name swapped — zero new wording beyond the name swap. `boolean=?` composes `strArity` (line 94) + the per-arg boolean wording `boolean=? expects a boolean, got <format(v)>` — NEW wording, composed per the §v0.36 `append-map` result-check precedent (line 1546), the only v0.39 message not copied from an existing helper.)
+
+### v0.39.4 `examples/v39.sxpr` — feature tour with pinned stdout + brief-vs-shipped notes
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.39 brief — do not alter it. File content (pinned):
+
+```
+; v39.sxpr — v0.39 feature tour (SPEC.md §v0.39)
+; Run: node bin/sxpr.js examples/v39.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #t
+; #f
+; #t
+; #t
+; #t
+; #f
+; #t
+; #t
+
+(display (symbol=? (quote a) (quote a)))
+(display (symbol=? (quote a) (quote b)))
+(display (symbol=? (string->symbol "ab") (quote ab)))
+(display (string=? "a" "a"))
+(display (boolean=? #t #t))
+(display (boolean=? #t #f))
+(display (boolean=? #f #f))
+(display (boolean=? (not #f) #t))
+(define v39 (quote ok))
+```
+
+Derivation notes: line 1 `(symbol=? (quote a) (quote a))` → `true` → `#t`; line 2 `(symbol=? (quote a) (quote b))` → `false` → `#f`; line 3 `(symbol=? (string->symbol "ab") (quote ab))` → `true` → `#t` (the `string->symbol` round-trip); line 4 `(string=? "a" "a")` → `true` → `#t` (the §v0.13 sibling, exercised for family continuity); line 5 `(boolean=? #t #t)` → `true` → `#t`; line 6 `(boolean=? #t #f)` → `false` → `#f`; line 7 `(boolean=? #f #f)` → `true` → `#t`; line 8 `(boolean=? (not #f) #t)` → `(not #f)` → `true` → `boolean=? true true` → `#t` (composition via the `not` builtin); line 9 `(define v39 (quote ok))` prints nothing (the §5 echo rule silences `define`).
+
+**Brief-vs-shipped notes (the standing "the codebase wins" lesson).** The v0.39 brief was pre-grounded against the shipped code this session, and every line reference and pinned row above was re-derived against `src/builtins.js` with ZERO corrections: the table holds exactly 195 keys; `symbolToStringFn` is at lines 493–498; `booleanQFn` is at line 520; `strArity` is at line 94; `strCompare` is at line 177 with its table entry `'string=?': strCompare('string=?', (a, b) => a === b),` at line 1806; `appendMapFn`'s result check is at line 1546; `not` is at line 1676; `format` renders booleans `#t`/`#f` at src/ast.js line 72 — all exactly as the brief states (the v0.37 lesson — where the workflow text once listed line 7 as `ABC` and the shipped example correctly rendered `ABc`, here the brief and the file agree). Two documentation notes, neither a semantic change to the feature set:
+
+1. **The `strCompare` two-string wording does NOT transfer to `symbol=?`.** The §v0.13 factory's second message form — `<name> expects two strings, got <formatted>` (line 182) — is string-specific (it names the `string` type and reports `a` when `a` is not a string, else `b`). `symbol=?` cannot call the factory (its check is `instanceof Sym`, not `typeof 'string'`), so it reuses the factory's FIRST form via `strArity` and copies `symbolToStringFn`'s per-arg form with the name swapped — `symbol=? expects a symbol, got <format(v)>` — checking `a` THEN `b`. The per-arg pattern transfers; the two-string variant does not. Documented so the coder does not "normalize" `symbol=?` onto `strCompare`.
+2. **`boolean=?`'s per-arg wording is new, composed per the §v0.36 append-map precedent.** No boolean-check helper exists in the module (`booleanQFn` at line 520 is a predicate built by `predicateQ`, not a checker like `checkString`), so `boolean=? expects a boolean, got <format(v)>` is composed and documented — the same practice as the §v0.36 `append-map` result check (line 1546: a new message composed and documented when no helper applies). `format` renders booleans `#t`/`#f` (src/ast.js line 72) and other values raw, so `(boolean=? 5 #t)` reports `got 5` and `(boolean=? #t "a")` reports `got a`.
+
+The prior open discrepancies (the §v0.36 `fold` value, §v0.30 `("banana","a")` → `3`-vs-`2`, §v0.29 `(list-tail (quote (a b)) 5)` → `()`, §v0.27 `("HELLO","LO")` → `#f`, §v0.26 `("ababab","b")` → `3`) are unchanged and none of them touches v0.39. The v0.28/v0.31–v0.35 rounds shipped with zero corrections; v0.37 shipped four documentation notes; v0.38 shipped with zero corrections; v0.39 ships with ZERO corrections — the brief's line references and pinned rows all match the shipped file, and the two notes above document the wording provenance per the brief's instruction ("the codebase wins and the spec section documents the truth").
+
+### v0.39.5 v0.1–v0.38 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending two keys cannot break it (the §v0.13–§v0.38 precedent); `strArity` (line 94), `format`, the `Sym` import and the `SxprError` import are reused with their exact templates, not refactored.
+- `test/symbolequality.test.js`: created in v0.39 — the §v0.39.1–§v0.39.2 batteries in one file (both `symbol=?` and `boolean=?` rows, per the brief's fixed work-item list), direct + `runSource` shape (the §v0.32 `test/index.test.js` / §v0.38 `test/stringcopy.test.js` two-feature-in-one-file precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows construct `new Sym('a')` from the barrel's `Sym` export; `boolean=?` direct rows pass JS `true`/`false` directly.
+- `test/predicates.test.js` / `test/strings.test.js` / `test/eq.test.js` / `test/equal.test.js`: `booleanQFn` (line 520), `symbolToStringFn` (line 493), `'string=?': strCompare('string=?', (a, b) => a === b),` (line 1806) and the `eq?`/`equal?` entries stay byte-identical → pass; the two new consts copy their wordings with new names, not a refactor (the §v0.19 `stringDowncaseFn`-mirrors-`str-downcase` precedent).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `symbol=?`, `boolean=?` in sorted position (the §v0.12–§v0.38 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`, `Sym`) — no barrel change.

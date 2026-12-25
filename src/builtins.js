@@ -1660,6 +1660,34 @@ const substringFn = (args) => {
   return s.slice(f, clampedT);
 };
 
+// v0.39 — symbol=? (Racket's symbol=? — the typed-equality sibling of §v0.13 string=?
+// (the strCompare family, table entry line 1806) and §v0.8 symbol->string (the named
+// const at lines 493–498, byte-identical)). Arity: strArity (line 94) with the name
+// swapped — symbolToStringFn's own form. Type checks: the instanceof Sym pattern copied
+// from symbolToStringFn (line 496) with the name swapped, a THEN b (the strCompare
+// two-string wording is string-specific and does NOT apply — §v0.39.2 note 1):
+const symbolEqQFn = (args) => {
+  strArity('symbol=?', args, 2); // `symbol=? expects 2 arguments, got <n>` — the v0.13 helper, symbolToStringFn's arity form with the name swapped
+  const [a, b] = args;
+  if (!(a instanceof Sym)) throw new SxprError('builtin', `symbol=? expects a symbol, got ${format(a)}`); // a BEFORE b — wording copied from symbolToStringFn (line 496), name swapped
+  if (!(b instanceof Sym)) throw new SxprError('builtin', `symbol=? expects a symbol, got ${format(b)}`); // b checked second — same wording
+  return a.name === b.name; // symbols compare by name — the eqValues Sym rule (line 673)
+};
+
+// v0.39 — boolean=? (Racket's boolean=? — the typed-equality sibling for booleans).
+// Booleans are JS true/false (booleanQFn's test, line 520); format renders them #t/#f
+// (src/ast.js line 72). Arity: strArity (line 94) with the name swapped. The boolean
+// check has NO helper to copy (booleanQFn is a predicate, not a checker), so the
+// per-arg wording is COMPOSED per the §v0.36 append-map result-check precedent
+// (line 1546 — compose and document a new message when no helper applies):
+const booleanEqQFn = (args) => {
+  strArity('boolean=?', args, 2); // `boolean=? expects 2 arguments, got <n>` — the v0.13 helper, same form as symbol=?
+  const [a, b] = args;
+  if (!(a === true || a === false)) throw new SxprError('builtin', `boolean=? expects a boolean, got ${format(a)}`); // a BEFORE b — composed wording (§v0.36 append-map precedent)
+  if (!(b === true || b === false)) throw new SxprError('builtin', `boolean=? expects a boolean, got ${format(b)}`); // b checked second — same wording
+  return a === b; // JS identity on the two-value domain
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2001,6 +2029,8 @@ export const BUILTIN_TABLE = {
   'assv': assvFn,
   'string-copy': stringCopyFn,
   'substring': substringFn,
+  'symbol=?': symbolEqQFn,
+  'boolean=?': booleanEqQFn,
 };
 
 export function installGlobals(opts = {}) {
