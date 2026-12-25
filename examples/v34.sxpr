@@ -1,0 +1,21 @@
+; v34.sxpr — v0.34 feature tour (SPEC.md §v0.34)
+; Run: node bin/sxpr.js examples/v34.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #(1 2)
+; #(1)
+; #()
+; #(1 2 3)
+; ()
+; (1)
+; #f
+; (a)
+
+(define h (hash))
+(display (vector-append (vector 1) (vector 2)))
+(display (vector-append (vector 1) (vector)))
+(display (vector-append (vector) (vector)))
+(display (vector-append (vector 1) (vector 2) (vector 3)))
+(display (hash-map (hash) (lambda (k v) v)))
+(display (hash-map (hash-set! h "a" 1) (lambda (k v) v)))
+(display (hash-for-each h (lambda (k v) v)))
+(display (hash-map h (lambda (k v) k)))

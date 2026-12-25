@@ -7548,3 +7548,268 @@ Derivation notes: line 1 `"banana".includes("nan")` → true → `#t`; line 2 `"
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `string-contains?`, `vector-map`, `vector-for-each` in sorted position (the §v0.12–§v0.32 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`); `Vector`/`Sym` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` import precedent) — no barrel change.
+
+## v0.34 — vector-append, hash-map, hash-for-each
+
+**Scope.** v0.34 adds exactly three features — **`vector-append`** (a new `BUILTIN_TABLE` entry, 180 → 183: the vector sibling of §v0.1 `append` — it mirrors `appendFn`'s variadic shape at line 360 (NO arity check at all — validate every argument, then concatenate): `for (const v of args) { if (!(v instanceof Vector)) throw new SxprError('builtin', 'vector-append expects vectors, got ' + format(v)); }` — the message is append's `append expects lists, got <formatted>` with the name and type swapped (the variadic plural form fits a variadic signature; it is NOT `checkVectorArg`'s per-arg `expects a vector` wording), returning `new Vector(args.flatMap((v) => v.items === undefined ? [] : v.items))` — `vectorCopyFn`'s `new Vector` construction at line 885 + the v0.32 `v.items === undefined` guard), **`hash-map`** (a new entry: the hash sibling of §v0.1 `map` — inline arity `hash-map expects 2 arguments, got <n>` + the `instanceof HashMap` check with `hashSizeFn`'s exact wording (line 225): `hash-map expects a hash map, got <formatted>` (two-word "a hash map") — **`h` checked FIRST**, then `checkCallableB('hash-map', f)` (line 532); the h-first/f-last order follows the hash family's own convention (`hash-ref (h k)`, `hash-set! (h k v)`, `hash-update! (h k f)` all check `h` before `f` — line 641's order: arity → instanceof → checkCallableB) AND Racket's `(hash-map h proc)` — the list/vector iteration family's f-first does NOT apply to hash ops (documented) — and `f` is called with TWO args per entry, `apply(f, [k, v])` with the stored pair (the `hash-update!` entry shape at line 650; the Racket proc-key-value convention), returning a plain list of the results in JS Map insertion order), and **`hash-for-each`** (a new entry: the same check stack — inline arity `hash-for-each expects 2 arguments, got <n>` + instanceof check `hash-for-each expects a hash map, got <formatted>` (h first) + `checkCallableB('hash-for-each', f)` — then `apply(f, [k, v])` per entry, the returns discarded, errors propagate, and `return false` (the inline for-each lambda's return — the v0.33 `vectorForEachFn` precedent)) — three new `BUILTIN_TABLE` entries and nothing else. §1–§7 and §v0.2–§v0.33 remain in force verbatim; this section extends §3.10 (builtin table: 180 → 183 entries); it adds no new value class, no new `format` case, no new error phase (every v0.34 builtin error uses the existing `'builtin'` phase), no new guard constant, and `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.33.
+
+**Files touched by v0.34** (every other path in the tree stays byte-identical to v0.33):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three entries appended to `BUILTIN_TABLE` (180 → 183: `'vector-append'`, `'hash-map'`, `'hash-for-each'`); the 180 existing entries and every existing module helper byte-identical incl. v0.1's pinned quirks; the new entries follow the §v0.20–§v0.33 named-const precedent — `vectorAppendFn` (appendFn's variadic validation shape at line 360 — `for (const v of args) { if (!(v instanceof Vector)) throw new SxprError('builtin', 'vector-append expects vectors, got ' + format(v)); }` — NO arity check at all, the message is append's `append expects lists, got <formatted>` with the name and type swapped (the variadic plural form fits a variadic signature; NOT `checkVectorArg`'s per-arg `expects a vector` wording) — + `return new Vector(args.flatMap((v) => (v.items === undefined ? [] : v.items)))` — `vectorCopyFn`'s new-`Vector` construction at line 885 + the v0.32 `v.items === undefined` guard applied per arg), `hashMapFn` (inline arity `hash-map expects 2 arguments, got <n>` + inline `instanceof HashMap` check `hash-map expects a hash map, got <formatted>` — `hashSizeFn`'s two-word "a hash map" wording at line 228 with the name replaced — **h checked FIRST**, then `checkCallableB('hash-map', f)` (the §v0.14 helper at line 532) — the h-first/f-last order follows the hash family's own convention (`hash-update!` line 641: arity → instanceof → checkCallableB) AND Racket's `(hash-map h proc)`; the list/vector iteration family's f-first does NOT apply to hash ops — then `apply(f, [k, v])` per stored pair (the `hashSetFn` line 209 / `hashUpdateFn` line 650 entry shape; the Racket proc-key-value convention) → returns a plain list of results in JS Map insertion order — the `hashValuesFn` line 632 return-shape precedent), `hashForEachFn` (the same checks — inline arity `hash-for-each expects 2 arguments, got <n>` + instanceof check `hash-for-each expects a hash map, got <formatted>` (h first) + `checkCallableB('hash-for-each', f)` — then `apply(f, [k, v])` per entry, returns discarded, errors propagate, and `return false` (the inline for-each lambda's return at table line 1606 — the v0.33 `vectorForEachFn` precedent)); **no import changes** — `SxprError`, `format`, `Closure`, `HashMap`, `Vector` and `apply` are all already imported (lines 1–4) and `checkCallableB` is this module's own helper |
+| `test/vectorappend.test.js` | create — the §v0.34.1 battery: value rows (`((vector 1) (vector 2))` → `"#(1 2)"`, `((vector 1) (vector))` → `"#(1)"`, `((vector) (vector))` → `"#()"`, `((vector 1) (vector 2) (vector 3))` → `"#(1 2 3)"` (three args), `()` → `"#()"` (zero args — the append precedent: no arity check, so zero args is legal), `((vector (quote a)) (vector (quote b)))` → `"#(a b)"` — Sym items render RAW via `format`) + error rows (`((vector 1) 5)` → `vector-append expects vectors, got 5`; `(5 (vector 1))` → `...got 5` — first arg checked first, the second never reached; `((vector 1) (quote (1)))` → `...got (1)` — a list is not a Vector; `(5 5)` → `...got 5` — first offending arg wins) — all via direct + `runSource` (the §v0.32 `test/index.test.js` shape; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson) |
+| `test/hashiter.test.js` | create — the §v0.34.2/§v0.34.3 battery: `hash-map` value rows (`((hash), (lambda (k v) v))` → `"()"` — empty hash → `[]` → `format` → `()`; via `runSource` `(define h (hash)) (hash-set! h "a" 1)` then `(hash-map h (lambda (k v) v))` → `"(1)"` and `(hash-map h (lambda (k v) k))` → `"(a)"` — the string key renders RAW (ast.js line 71 returns strings verbatim); a two-entry hash (`"a"`→1 then `"b"`→2) → `"(1 2)"` — JS Map insertion order, the `hashValuesFn` precedent) + error rows (`(hash-map 5 (lambda (k v) v))` → `hash-map expects a hash map, got 5` — h checked FIRST, the f check never runs; `(hash-map (hash) 5)` → `hash-map expects a function, got 5`; `(hash-map)` → `hash-map expects 2 arguments, got 0`; `(hash-map (hash) (lambda (k v) v) 2)` → `...expects 2 arguments, got 3`) AND `hash-for-each` value rows (`((hash), (lambda (k v) v))` → `#f`; a populated hash → `#f` with a display-capturing `runSource` row — `(define h (hash)) (hash-set! h "a" 1) (display (hash-for-each h (lambda (k v) v)))` → `"#f\n"` — proving f runs per entry and f's returns are discarded while the builtin's own `#f` is what the outer display prints, the v0.33 `vector-for-each` precedent) + error rows (`(hash-for-each 5 (lambda (k v) v))` → `hash-for-each expects a hash map, got 5`; `(hash-for-each (hash) 5)` → `hash-for-each expects a function, got 5`; `(hash-for-each)` → `...expects 2 arguments, got 0`; `(hash-for-each (hash) (lambda (k v) v) 2)` → `...got 3`) — all via direct + `runSource` |
+| `examples/v34.sxpr` | create — the §v0.34.5 program (FIXED by the brief); header comment pins the 8-line expected stdout |
+| `src/eval.js`, `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.33 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no barrel or bin change (the §v0.13–§v0.33 precedent) |
+
+**Name-collision check (re-verified against the current 180-key table).** All three names — `vector-append`, `hash-map`, `hash-for-each` — are **NOT** existing `BUILTIN_TABLE` keys. Re-verified here by importing the shipped table and enumerating its 180 keys (the §v0.26/§v0.30 method): the vector family carries `vector`/`vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?`/`vector-index`/`vector-map`/`vector-for-each` (plus `list->vector`) with **no `vector-append`**; the hash family carries `hash`/`hash?`/`hash-size`/`hash-ref`/`hash-set!`/`hash-has?`/`hash-keys`/`hash-values`/`hash->list`/`hash-copy`/`hash-clear!`/`hash-remove!`/`hash-update!`/`hash-empty?` with **no `hash-map`** and **no `hash-for-each`** — the table's only for-each entry is the inline `'for-each'` lambda at line 1596, which takes a list, not a hash. This confirms the orchestrator's check of the 180-key table (the vector family has vector/vector?/vector-length/vector-ref/vector-set!/vector-copy/vector-fill!/vector->list/vector-empty?/vector-index/vector-map/vector-for-each but no vector-append; the hash family has hash/hash?/hash-size/hash-ref/hash-set!/hash-has?/hash-keys/hash-values/hash->list/hash-copy/hash-clear!/hash-remove!/hash-update!/hash-empty? but no hash-map and no hash-for-each). The three new keys add no aliasing and change no existing lookup. Table count: 180 → 183.
+
+**ALIAS CONVENTION.** v0.34 ships exactly three keys — `vector-append`, `hash-map`, `hash-for-each` — with no alternate twins, following the §v0.23–§v0.33 single-key precedent (the codebase carries no mandatory alias rule). All three are plain lowercase keys, quoted in the table exactly as `'vector-index': vectorIndexFn,` is spelled: `'vector-append': vectorAppendFn,` · `'hash-map': hashMapFn,` · `'hash-for-each': hashForEachFn,`. `hash-map` is **NOT** an alias of §v0.1 `map` — `map` takes `(f list)` and calls `f` with one arg per element; `hash-map` takes `(h f)`, checks `h` first (the hash family's order), and calls `f` with TWO args (`[k, v]`) per entry. `hash-for-each` is likewise **NOT** an alias of the inline `'for-each'` lambda (line 1596) — that entry takes a list; `hash-for-each` takes a `HashMap` and is a new named const that copies the lambda's `return false`, not a refactor of it (the §v0.33 `vector-for-each`-beside-`for-each` coexistence precedent). `vector-append` is **NOT** an alias of §v0.1 `append` — `append` takes lists and returns a list; `vector-append` takes `Vector`s and returns a `Vector` (the §v0.33 `vector-map`-beside-`map` precedent).
+
+**Helpers reused — exact wording copied from `src/builtins.js` (none is refactored):**
+
+```js
+// v0.1 — appendFn (line 360) — the variadic validation shape vectorAppendFn mirrors
+//   with the name and type swapped. NO arity check at all — validate every arg, then
+//   concatenate. The message `append expects lists, got <formatted>` is the variadic
+//   plural form; vectorAppendFn composes `vector-append expects vectors, got
+//   <formatted>` — NOT checkVectorArg's per-arg `expects a vector` wording (the
+//   variadic plural form fits a variadic signature). appendFn itself stays
+//   byte-identical:
+const appendFn = (args) => {
+  for (const v of args) {
+    if (!Array.isArray(v)) throw new SxprError('builtin', `append expects lists, got ${format(v)}`);
+  }
+  const out = [];
+  for (const l of args) out.push(...l);
+  return out;
+};
+
+// v0.14 — the builtin-phase callable check (line 532 — the exact v0.11 handler-push!
+//   contract; NOT checkFunction — that helper's `expects a function as its first
+//   argument` shape belongs to map/filter/fold). hashMapFn/hashForEachFn call it with
+//   'hash-map'/'hash-for-each' — the name replaced, the wording `a function` verbatim,
+//   f checked AFTER h (the hash family's order, the hashUpdateFn line 641 precedent):
+function checkCallableB(name, v) {
+  if (!(typeof v === 'function' || v instanceof Closure)) {
+    throw new SxprError('builtin', `${name} expects a function, got ${format(v)}`);
+  }
+}
+
+// v0.10 — hashSizeFn (line 225) — the two-word "a hash map" instanceof wording
+//   hashMapFn/hashForEachFn copy with the name replaced — `hash-map expects a hash
+//   map, got <formatted>` / `hash-for-each expects a hash map, got <formatted>`
+//   (never "a hash"); hashSizeFn stays byte-identical:
+const hashSizeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-size expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-size expects a hash map, got ${format(h)}`);
+  return h.map.size;
+};
+
+// v0.16 — hashUpdateFn (line 641) — the hash family's check order hashMapFn/
+//   hashForEachFn copy: arity → instanceof h → … → checkCallableB f (h BEFORE f).
+//   Line 650 shows the stored [k, v] pair shape hashMapFn destructures into
+//   apply(f, [k, v]) (the Racket proc-key-value convention); hashSetFn's line 209
+//   `h.map.set(normalizeKey(k), [k, v])` stores the same pair. hashUpdateFn stays
+//   byte-identical:
+const hashUpdateFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `hash-update! expects 3 arguments, got ${args.length}`);
+  const [h, k, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-update! expects a hash map, got ${format(h)}`);
+  const tag = normalizeKey(k); // unsupported type → `hash-set!: unsupported key type: …`
+  const entry = h.map.get(tag);
+  if (entry === undefined) throw new SxprError('builtin', `hash-update!: key not found: ${format(k)}`); // key rendered raw
+  checkCallableB('hash-update!', f); // `hash-update! expects a function, got …` — the v0.11 handler-push! contract wording
+  const next = apply(f, [entry[1]]); // f's errors propagate; the set happens only after apply returns
+  h.map.set(tag, [entry[0], next]); // stored key datum preserved
+  return h;
+};
+
+// v0.21 — vectorCopyFn (line 881) — the new-Vector construction vectorAppendFn
+//   reuses at line 885 over the flatMapped items:
+const vectorCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `vector-copy expects 1 argument, got ${args.length}`); // the vector family's 1-arg arity template — vector-length's wording with the name replaced
+  const [v] = args;
+  checkVectorArg('vector-copy', v); // `vector-copy expects a vector, got <format(v)>` — the vector family's type-check wording, name replaced
+  return new Vector(v.items.slice()); // shallow: NEW Vector, same item references (the list-copy/hash-copy precedent)
+};
+
+// v0.32 — the v.items === undefined guard (vectorIndexFn line 1351) — `new Vector()`
+//   with no argument leaves items undefined (the ast.js constructor at line 64 takes
+//   no default and stays byte-identical); vectorAppendFn applies the same guard per
+//   arg inside the flatMap:
+  const items = v.items === undefined ? [] : v.items; // guard: `new Vector()` with no argument leaves items undefined — the §v0.32.3 precedent
+
+// v0.1 (table line 1596) — the inline for-each lambda whose `return false` (line
+//   1606) hashForEachFn returns after its per-entry loop (the v0.33 vectorForEachFn
+//   precedent — a new named const copying the lambda's return, not a refactor):
+  'for-each': (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `for-each expects 2 arguments, got ${args.length}`);
+  const [f, lst] = args;
+  if (!(typeof f === 'function' || f instanceof Closure)) {
+    throw new SxprError('builtin', `for-each expects a function, got ${format(f)}`);
+  }
+  if (!Array.isArray(lst)) throw new SxprError('builtin', `for-each expects a list, got ${format(lst)}`);
+  for (const x of lst) {
+    apply(f, [x]); // f's return values are discarded; errors propagate
+  }
+  return false;
+},
+```
+
+### v0.34.1 `vector-append` — concatenate vectors (src/builtins.js)
+
+`(vector-append v ...)` — **variadic with NO arity check at all**, mirroring `appendFn`'s shape at line 360 (validate every arg, then concatenate): `for (const v of args) { if (!(v instanceof Vector)) throw new SxprError('builtin', 'vector-append expects vectors, got ' + format(v)); }` — the message is append's `append expects lists, got <formatted>` with the name and type swapped (the variadic plural form fits a variadic signature; it is NOT `checkVectorArg`'s per-arg `expects a vector` wording). The first offending arg wins — `(5 (vector 1))` reports `got 5` from the first arg and never reaches the second; `((vector 1) 5)` reports `got 5` from the second; `(5 5)` reports `got 5` once. Zero args is legal (the append precedent): `()` → `new Vector([])` → `#()`. The body returns `new Vector(args.flatMap((v) => (v.items === undefined ? [] : v.items)))` — `vectorCopyFn`'s `new Vector` construction at line 885 with the v0.32 `v.items === undefined` guard applied per arg (`new Vector()` with no argument leaves `items` undefined; the `Vector` constructor at `src/ast.js` line 64 takes no default and stays byte-identical). The vector sibling of §v0.1 `append` — `append` takes lists and returns a list, `vector-append` takes `Vector`s and returns a `Vector` (the §v0.33 `vector-map`-beside-`map` precedent).
+
+**Reference implementation (a new module const appended after `vectorForEachFn` at line 1398; the §v0.20–§v0.33 named-const precedent — existing entries byte-identical):**
+
+```js
+// v0.34 — vector-append (the vector sibling of §v0.1 append). appendFn's variadic
+// shape (line 360) — NO arity check at all; validate every arg, then concatenate —
+// with the message's name and type swapped: `vector-append expects vectors, got
+// <formatted>` (the variadic plural form fits a variadic signature; NOT
+// checkVectorArg's per-arg `expects a vector` wording). The body is
+// vectorCopyFn's new-Vector construction (line 885) over the flatMapped items with
+// the v0.32 v.items === undefined guard (vectorIndexFn line 1351):
+const vectorAppendFn = (args) => {
+  for (const v of args) {
+    if (!(v instanceof Vector)) throw new SxprError('builtin', `vector-append expects vectors, got ${format(v)}`); // appendFn's variadic validation (line 360) — name and type swapped; first offending arg wins
+  }
+  return new Vector(args.flatMap((v) => (v.items === undefined ? [] : v.items))); // vectorCopyFn's new-Vector construction (line 885) + the v0.32 v.items === undefined guard
+};
+```
+
+**Pinned value rows.** `((vector 1) (vector 2))` → `#(1 2)` · `((vector 1) (vector))` → `#(1)` (the second arg's `items` is `[]` via `vectorFn`; the guard covers a directly-constructed `new Vector()`) · `((vector) (vector))` → `#()` · `((vector 1) (vector 2) (vector 3))` → `#(1 2 3)` (three args — the variadic signature) · `()` → `#()` (zero args — the append precedent: no arity check, so zero args is legal) · `((vector (quote a)) (vector (quote b)))` → `#(a b)` (Sym items render RAW — ast.js line 73 returns the name; line 80 joins with spaces inside `#(...)`) · `(display (vector-append (vector 1) (vector 2)))` prints `#(1 2)`.
+
+**Pinned error rows.** `((vector 1) 5)` → `builtin: vector-append expects vectors, got 5` (second arg bad — the loop checks args in order) · `(5 (vector 1))` → `builtin: vector-append expects vectors, got 5` (first arg checked first — the loop order; the second arg is never reached) · `((vector 1) (quote (1)))` → `builtin: vector-append expects vectors, got (1)` (a list is not a Vector — `format` renders `(1)`) · `(5 5)` → `builtin: vector-append expects vectors, got 5` (both args bad — the first offending arg wins).
+
+### v0.34.2 `hash-map` — map a hash to a list (src/builtins.js)
+
+`(hash-map h f)` — exactly two arguments (else `builtin: hash-map expects 2 arguments, got <n>` — the hash family's inline arity, the `hashSizeFn` line 225 wording with the name replaced); then `h` must be a `HashMap` (else `builtin: hash-map expects a hash map, got <formatted>` — `hashSizeFn`'s exact two-word "a hash map" wording at line 228 with the name replaced, never "a hash"; **`h` checked FIRST**) and only then `f` must be callable (else `builtin: hash-map expects a function, got <formatted>` — `checkCallableB` at line 532 with the name replaced). The h-first/f-last order follows the hash family's own convention — `hash-ref (h k)`, `hash-set! (h k v)`, `hash-update! (h k f)` all check `h` before `f` (line 641's order: arity → instanceof → checkCallableB) — AND Racket's `(hash-map h proc)`; the list/vector iteration family's f-first (the §v0.15 `higherOrder` / §v0.33 `vector-map` precedent) does NOT apply to hash ops — documented. So `(hash-map 5 5)` reports the hash error, never the function error. The body iterates `h.map.values()` and calls `f` with TWO args per entry — `apply(f, [k, v])` where `[k, v]` is the stored pair (the `hashSetFn` line 209 / `hashUpdateFn` line 650 entry shape; the Racket proc-key-value convention) — and returns a plain list of the results in JS Map insertion order (the `hashValuesFn` line 632 return-shape precedent). `f`'s errors propagate unchanged (the v0.20 `apply`/`hash-update!` precedent). The hash sibling of §v0.1 `map` — `map` takes `(f list)` and calls `f` with one arg per element; `hash-map` takes `(h f)` and calls `f` with `[k, v]` per entry.
+
+**Reference implementation (appended after `vectorAppendFn`):**
+
+```js
+// v0.34 — hash-map (the hash sibling of §v0.1 map). The hash family's check order —
+// hashUpdateFn's order at line 641: arity → instanceof h → checkCallableB f (h
+// BEFORE f — the hash family's own convention AND Racket's (hash-map h proc); the
+// list/vector iteration family's f-first does NOT apply to hash ops). Inline arity
+// `hash-map expects 2 arguments, got <n>` (hashSizeFn's wording, line 225, name
+// replaced) + inline instanceof check `hash-map expects a hash map, got <formatted>`
+// (hashSizeFn's exact two-word wording, line 228, name replaced) +
+// checkCallableB('hash-map', f) (line 532). f is called with TWO args per entry —
+// apply(f, [k, v]) with the stored pair (hashSetFn line 209 / hashUpdateFn line 650;
+// the Racket proc-key-value convention) — and returns a plain list of results in
+// JS Map insertion order (the hashValuesFn line 632 return-shape precedent):
+const hashMapFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-map expects 2 arguments, got ${args.length}`); // the hash family's inline arity — hashSizeFn's wording (line 225), name replaced
+  const [h, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-map expects a hash map, got ${format(h)}`); // h BEFORE f — hashSizeFn's exact two-word wording (line 228), name replaced
+  checkCallableB('hash-map', f); // `hash-map expects a function, got <format(f)>` — the §v0.14 helper (line 532), name replaced
+  const out = [];
+  for (const [k, v] of h.map.values()) {
+    out.push(apply(f, [k, v])); // the stored [k, v] pair (hashSetFn line 209 / hashUpdateFn line 650) — the Racket proc-key-value convention; f's errors propagate
+  }
+  return out; // plain list of results in JS Map insertion order — the hashValuesFn precedent (line 632)
+};
+```
+
+**Pinned value rows.** `((hash), (lambda (k v) v))` → `()` (empty hash → `[]` → `format` renders `()`) · via `runSource` `(define h (hash)) (hash-set! h "a" 1)` then `(hash-map h (lambda (k v) v))` → `(1)` (f receives the stored pair `["a", 1]` and returns `v` → `[1]`) · `(hash-map h (lambda (k v) k))` → `(a)` (f returns `k` → `["a"]`; the string key renders RAW — ast.js line 71 returns strings verbatim, so the list renders `(a)`, never `("a")`) · a two-entry hash (`(hash-set! h2 "a" 1)` then `(hash-set! h2 "b" 2)`) → `(1 2)` (JS Map insertion order — the `hashValuesFn`/`hashKeysFn` precedent) · `(display (hash-map (hash) (lambda (k v) v)))` prints `()`.
+
+### v0.34.3 `hash-for-each` — visit every hash entry (src/builtins.js)
+
+`(hash-for-each h f)` — the same check stack as §v0.34.2 with the name replaced: inline arity `builtin: hash-for-each expects 2 arguments, got <n>` (the `hashSizeFn` line 225 wording) → inline instanceof check `builtin: hash-for-each expects a hash map, got <formatted>` (h first — the two-word "a hash map" wording) → `checkCallableB('hash-for-each', f)` (`builtin: hash-for-each expects a function, got <formatted>`; so `(hash-for-each 5 5)` reports the hash error). The body applies `f` via the §v0.2.7 `apply` path to every stored pair — `apply(f, [k, v])` — **f's return values discarded**, errors propagate — and the builtin returns `false` (the inline `for-each` lambda's `return false` at table line 1606 — the v0.33 `vectorForEachFn` precedent), which `format` renders as `#f`. The hash sibling of the list `for-each` (the §v0.33 `vector-for-each`-beside-`for-each` coexistence precedent).
+
+**Reference implementation (appended after `hashMapFn`):**
+
+```js
+// v0.34 — hash-for-each (the hash sibling of the table's inline for-each lambda at
+// line 1596). The same check stack as hashMapFn — inline arity `hash-for-each expects
+// 2 arguments, got <n>` + instanceof check `hash-for-each expects a hash map, got
+// <formatted>` (h first — hashSizeFn's two-word wording) + checkCallableB('hash-for-each',
+// f) — then apply(f, [k, v]) per stored pair (the Racket proc-key-value convention),
+// returns discarded, errors propagate, and `return false` (the inline for-each
+// lambda's return at table line 1606 — the v0.33 vectorForEachFn precedent):
+const hashForEachFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-for-each expects 2 arguments, got ${args.length}`); // the hash family's inline arity — hashSizeFn's wording (line 225), name replaced
+  const [h, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-for-each expects a hash map, got ${format(h)}`); // h BEFORE f — hashSizeFn's exact two-word wording (line 228), name replaced
+  checkCallableB('hash-for-each', f); // `hash-for-each expects a function, got <format(f)>` — the §v0.14 helper (line 532), name replaced
+  for (const [k, v] of h.map.values()) {
+    apply(f, [k, v]); // f's return values are discarded; errors propagate (the inline for-each lambda's body, table line 1604)
+  }
+  return false; // the inline for-each lambda's return (table line 1606) — renders #f (the v0.33 vectorForEachFn precedent)
+};
+```
+
+**Pinned value rows.** `((hash), (lambda (k v) v))` → `#f` (empty hash — the loop never runs) · a populated hash → `#f` (f runs on every stored pair, returns discarded) · via `runSource` `(define h (hash)) (hash-set! h "a" 1) (display (hash-for-each h (lambda (k v) v)))` prints `#f\n` (f's return `1` is discarded and the builtin's own `#f` is what the outer display prints — the v0.33 `vector-for-each` display-capturing precedent).
+
+Table entries (appended after `'vector-for-each': vectorForEachFn,`): `'vector-append': vectorAppendFn,` · `'hash-map': hashMapFn,` · `'hash-for-each': hashForEachFn,`
+
+### v0.34.4 Exact-errors table (every v0.34 error case)
+
+| phase | source | composed message |
+|---|---|---|
+| builtin | `env.get('vector-append')([new Vector([1]), 5])` | `builtin: vector-append expects vectors, got 5` (second arg bad — the loop checks args in order; the first arg passes) |
+| builtin | `env.get('vector-append')([5, new Vector([1])])` | `builtin: vector-append expects vectors, got 5` (first arg checked first — the loop order; the second arg is never reached) |
+| builtin | `env.get('vector-append')([5, 5])` | `builtin: vector-append expects vectors, got 5` (both args bad — the first offending arg wins) |
+| builtin | `env.get('vector-append')([new Vector([1]), [1]])` | `builtin: vector-append expects vectors, got (1)` (a list is not a Vector — `format` renders `(1)`) |
+| builtin | `env.get('vector-append')([])` | **no error** — returns `new Vector([])` → `#()` (`appendFn` has NO arity check; zero args is legal — the append precedent; this is a value row, not an error row) |
+| builtin | `env.get('hash-map')([])` | `builtin: hash-map expects 2 arguments, got 0` |
+| builtin | `env.get('hash-map')([new HashMap(), env.get('abs'), 2])` | `builtin: hash-map expects 2 arguments, got 3` |
+| builtin | `env.get('hash-map')([5, env.get('abs')])` | `builtin: hash-map expects a hash map, got 5` (`h` checked FIRST — the hash family's order (line 641); the `f` check never runs) |
+| builtin | `env.get('hash-map')([5, 5])` | `builtin: hash-map expects a hash map, got 5` (both args bad — `h`'s error wins; arity passes, the instanceof fires before `checkCallableB`) |
+| builtin | `env.get('hash-map')([new HashMap(), 5])` | `builtin: hash-map expects a function, got 5` (`h` is a valid `HashMap` — `checkCallableB` fires on `f`; the wording is `a function`, never `a callable`) |
+| builtin | `env.get('hash-for-each')([])` | `builtin: hash-for-each expects 2 arguments, got 0` |
+| builtin | `env.get('hash-for-each')([new HashMap(), env.get('abs'), 2])` | `builtin: hash-for-each expects 2 arguments, got 3` |
+| builtin | `env.get('hash-for-each')([5, env.get('abs')])` | `builtin: hash-for-each expects a hash map, got 5` (`h` checked FIRST; the `f` check never runs) |
+| builtin | `env.get('hash-for-each')([5, 5])` | `builtin: hash-for-each expects a hash map, got 5` (both args bad — `h`'s error wins) |
+| builtin | `env.get('hash-for-each')([new HashMap(), 5])` | `builtin: hash-for-each expects a function, got 5` |
+
+(All v0.34 rows are `builtin` phase — none of the three names is a special form, so source-form calls like `(vector-append (vector 1) 5)`, `(hash-map 5 (lambda (k v) v))` or `(hash-for-each (hash) 5)` reach the table entries and produce the same messages as the direct calls above. `vector-append` has **no arity rows at all** — `appendFn`'s precedent (line 360) means no arity check exists, so `()` is a value row (`#()`), not an error; its only message is the variadic plural `vector-append expects vectors, got <formatted>` (append's wording with the name and type swapped, NOT `checkVectorArg`'s per-arg `expects a vector`). `hash-map`/`hash-for-each` compose the hash family's inline arity (the `hashSizeFn` line 225 shape) + the inline instanceof check with the two-word "a hash map" wording (line 228) + `checkCallableB` (line 532) — zero new wording anywhere; the arity rows the tests pin are `0` and `3` args for both names. `f`-call errors propagate unchanged (the v0.20 `apply`/`hash-update!` precedent).)
+
+### v0.34.5 `examples/v34.sxpr` — feature tour with pinned stdout
+
+Every line of the program is a `display` or `define` form, so the §5 echo rule adds nothing — the 9-form program yields exactly 8 stdout lines (the `define` line computes but prints nothing; every displayed value is non-empty). `bin/sxpr.js` is untouched (the v0.21 lesson: the program contains no bare value or mutation form, so no echo line exists to dispute). The program is FIXED by the v0.34 brief — do not alter it. File content (pinned):
+
+```
+; v34.sxpr — v0.34 feature tour (SPEC.md §v0.34)
+; Run: node bin/sxpr.js examples/v34.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; #(1 2)
+; #(1)
+; #()
+; #(1 2 3)
+; ()
+; (1)
+; #f
+; (a)
+
+(define h (hash))
+(display (vector-append (vector 1) (vector 2)))
+(display (vector-append (vector 1) (vector)))
+(display (vector-append (vector) (vector)))
+(display (vector-append (vector 1) (vector 2) (vector 3)))
+(display (hash-map (hash) (lambda (k v) v)))
+(display (hash-map (hash-set! h "a" 1) (lambda (k v) v)))
+(display (hash-for-each h (lambda (k v) v)))
+(display (hash-map h (lambda (k v) k)))
+```
+
+Derivation notes: line 1 `(define h (hash))` prints nothing (the §5 echo rule silences `define`); line 2 `new Vector([1, 2])` → `#(1 2)`; line 3 items `[1]` + `[]` → `new Vector([1])` → `#(1)`; line 4 `[]` + `[]` → `new Vector([])` → `#()`; line 5 three args → `new Vector([1, 2, 3])` → `#(1 2 3)`; line 6 empty hash → `[]` → `format` → `()`; line 7 `(hash-set! h "a" 1)` returns `h` (the `hashSetFn` return contract) and `hash-map` over the one-entry hash with `(lambda (k v) v)` → `[1]` → `(1)`; line 8 `(hash-for-each h (lambda (k v) v))` — `h` now holds one entry (mutated in place by line 7's `hash-set!`), `f` runs once with `["a", 1]`, its return `1` is discarded, the builtin returns `false` → `#f`; line 9 `(hash-map h (lambda (k v) k))` → `["a"]` → `format` renders the string RAW (ast.js line 71) → `(a)`.
+
+**Brief-vs-shipped note (the standing "the codebase wins" lesson).** The v0.34 brief was pre-grounded against the shipped code and every pinned row above was re-derived against `src/builtins.js`: `vector-append` reproduces under `appendFn`'s variadic validation shape (line 360 — no arity check) with the name/type swapped + `vectorCopyFn`'s new-`Vector` construction (line 885) + the v0.32 `v.items === undefined` guard; `hash-map`/`hash-for-each` reproduce under the hash family's h-first/f-last check order (`hashUpdateFn` line 641) + `hashSizeFn`'s two-word "a hash map" wording (line 225) + `checkCallableB` (line 532) + `apply(f, [k, v])` over the stored `[k, v]` pair (line 650); and the 8-line stdout matches the brief's pinned block exactly. **Zero corrections this round** (the §v0.28/§v0.31/§v0.32/§v0.33 precedent) — no brief claim contradicted the shipped code. The name-collision check was re-run against the shipped 180-key table and confirmed all three names absent (table count 180 → 183). The prior open discrepancies (the §v0.30 `("banana","a")` → `3`-vs-`2` arithmetic slip, §v0.29 `(list-tail (quote (a b)) 5)` → `()`-vs-`(a b)`, §v0.27 `("HELLO","LO")` → `#f`-vs-`#t`, §v0.26 `("ababab","b")` → `3`-vs-`5`) are unchanged and none of them touches v0.34.
+
+### v0.34.6 v0.1–v0.33 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.33 precedent); `appendFn`, `checkCallableB`, `hashSizeFn`, `hashSetFn`, `hashUpdateFn`, `vectorCopyFn`, `Vector`, `HashMap` and the `apply` import are reused with their exact templates, not refactored.
+- `test/vectorappend.test.js` / `test/hashiter.test.js`: created in v0.34 — the §v0.34.1–§v0.34.3 batteries (direct-call value + error rows via the `env.get(name)(args)` pattern, plus `runSource` rows — the §v0.32 `test/index.test.js` shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson).
+- `test/vector.test.js` / `test/vext.test.js` / `test/vectormap.test.js` / `test/index.test.js` / `test/collectionempty.test.js`: the vector family (`vector`/`vector?`/`vector-length`/`vector-ref`/`vector-set!`/`vector-copy`/`vector-fill!`/`vector->list`/`vector-empty?`/`vector-index`/`vector-map`/`vector-for-each`) is byte-identical → pass; `vectorCopyFn`'s new-`Vector` construction and the `v.items === undefined` guard pattern each gain new callers, not a change.
+- `test/hash.test.js` / `test/hashext.test.js`: the hash family (`hash`/`hash?`/`hash-size`/`hash-ref`/`hash-set!`/`hash-has?`/`hash-keys`/`hash-values`/`hash->list`/`hash-copy`/`hash-clear!`/`hash-remove!`/`hash-update!`/`hash-empty?`) is byte-identical → pass; `hashSizeFn`'s instanceof wording and the stored `[k, v]` pair shape each gain new callers, not a change.
+- `test/foreach.test.js`: the inline `'for-each'` lambda (table line 1596) stays byte-identical — `hash-for-each` is a new named const that copies its `return false`, not a refactor of the lambda → pass.
+- `test/apply.test.js`: the §v0.2.7 `apply` path gains new callers (`hashMapFn`/`hashForEachFn` call `apply(f, [k, v])` — the two-arg call shape `fold` uses at table line 1510), not a change → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `vector-append`, `hash-map`, `hash-for-each` in sorted position (the §v0.12–§v0.33 precedent).
+- `src/index.js` unchanged: the barrel already exports every name the new tests import from it (`runSource`, `SxprError`, `installGlobals`, `format`); `Vector`/`Sym`/`HashMap` are imported from `../src/ast.js` directly (the §v0.32 `test/index.test.js` / §v0.33 `test/vectormap.test.js` import precedent) — no barrel change.

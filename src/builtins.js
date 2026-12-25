@@ -1397,6 +1397,61 @@ const vectorForEachFn = (args) => {
   return false; // the inline for-each lambda's return (table line 1564) — renders #f
 };
 
+// v0.34 — vector-append (the vector sibling of §v0.1 append). appendFn's variadic
+// shape (line 360) — NO arity check at all; validate every arg, then concatenate —
+// with the message's name and type swapped: `vector-append expects vectors, got
+// <formatted>` (the variadic plural form fits a variadic signature; NOT
+// checkVectorArg's per-arg `expects a vector` wording). The body is
+// vectorCopyFn's new-Vector construction (line 885) over the flatMapped items with
+// the v0.32 v.items === undefined guard (vectorIndexFn line 1351):
+const vectorAppendFn = (args) => {
+  for (const v of args) {
+    if (!(v instanceof Vector)) throw new SxprError('builtin', `vector-append expects vectors, got ${format(v)}`); // appendFn's variadic validation (line 360) — name and type swapped; first offending arg wins
+  }
+  return new Vector(args.flatMap((v) => (v.items === undefined ? [] : v.items))); // vectorCopyFn's new-Vector construction (line 885) + the v0.32 v.items === undefined guard
+};
+
+// v0.34 — hash-map (the hash sibling of §v0.1 map). The hash family's check order —
+// hashUpdateFn's order at line 641: arity → instanceof h → checkCallableB f (h
+// BEFORE f — the hash family's own convention AND Racket's (hash-map h proc); the
+// list/vector iteration family's f-first does NOT apply to hash ops). Inline arity
+// `hash-map expects 2 arguments, got <n>` (hashSizeFn's wording, line 225, name
+// replaced) + inline instanceof check `hash-map expects a hash map, got <formatted>`
+// (hashSizeFn's exact two-word wording, line 228, name replaced) +
+// checkCallableB('hash-map', f) (line 532). f is called with TWO args per entry —
+// apply(f, [k, v]) with the stored pair (hashSetFn line 209 / hashUpdateFn line 650;
+// the Racket proc-key-value convention) — and returns a plain list of results in
+// JS Map insertion order (the hashValuesFn line 632 return-shape precedent):
+const hashMapFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-map expects 2 arguments, got ${args.length}`); // the hash family's inline arity — hashSizeFn's wording (line 225), name replaced
+  const [h, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-map expects a hash map, got ${format(h)}`); // h BEFORE f — hashSizeFn's exact two-word wording (line 228), name replaced
+  checkCallableB('hash-map', f); // `hash-map expects a function, got <format(f)>` — the §v0.14 helper (line 532), name replaced
+  const out = [];
+  for (const [k, v] of h.map.values()) {
+    out.push(apply(f, [k, v])); // the stored [k, v] pair (hashSetFn line 209 / hashUpdateFn line 650) — the Racket proc-key-value convention; f's errors propagate
+  }
+  return out; // plain list of results in JS Map insertion order — the hashValuesFn precedent (line 632)
+};
+
+// v0.34 — hash-for-each (the hash sibling of the table's inline for-each lambda at
+// line 1596). The same check stack as hashMapFn — inline arity `hash-for-each expects
+// 2 arguments, got <n>` + instanceof check `hash-for-each expects a hash map, got
+// <formatted>` (h first — hashSizeFn's two-word wording) + checkCallableB('hash-for-each',
+// f) — then apply(f, [k, v]) per stored pair (the Racket proc-key-value convention),
+// returns discarded, errors propagate, and `return false` (the inline for-each
+// lambda's return at table line 1606 — the v0.33 vectorForEachFn precedent):
+const hashForEachFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `hash-for-each expects 2 arguments, got ${args.length}`); // the hash family's inline arity — hashSizeFn's wording (line 225), name replaced
+  const [h, f] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-for-each expects a hash map, got ${format(h)}`); // h BEFORE f — hashSizeFn's exact two-word wording (line 228), name replaced
+  checkCallableB('hash-for-each', f); // `hash-for-each expects a function, got <format(f)>` — the §v0.14 helper (line 532), name replaced
+  for (const [k, v] of h.map.values()) {
+    apply(f, [k, v]); // f's return values are discarded; errors propagate (the inline for-each lambda's body, table line 1604)
+  }
+  return false; // the inline for-each lambda's return (table line 1606) — renders #f (the v0.33 vectorForEachFn precedent)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -1723,6 +1778,9 @@ export const BUILTIN_TABLE = {
   'string-contains?': stringContainsQFn,
   'vector-map': vectorMapFn,
   'vector-for-each': vectorForEachFn,
+  'vector-append': vectorAppendFn,
+  'hash-map': hashMapFn,
+  'hash-for-each': hashForEachFn,
 };
 
 export function installGlobals(opts = {}) {
