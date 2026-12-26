@@ -2471,6 +2471,63 @@ const exactIntegerQFn = predicateQ('exact-integer?', (v) => { checkNumberB('exac
 // (JS -0 >= 0 is true).
 const exactNonNegIntQFn = predicateQ('exact-nonnegative-integer?', (v) => { checkNumberB('exact-nonnegative-integer?', v); return Number.isInteger(v) && v >= 0; });
 
+// v0.56 — bit-and (Racket's bit-and — listArity + two inline non-negative
+// checks, a before b (the gcdFn a-before-b order precedent at line 838; the
+// message shape is the makeListFn single-check form at line 2382, name-applied)
+// + Number(BigInt(a) & BigInt(b)) — the BigInt bridge fixes JS's 32-bit native
+// & (4294967296 & 4294967296 → 0) with exact arbitrary-precision AND for every
+// integer the dialect can represent):
+const bitAndFn = (args) => {
+  listArity('bit-and', args, 2); // `bit-and expects 2 arguments, got <n>` — the v0.2 helper, the gcdFn precedent (line 838)
+  const [a, b] = args;
+  if (!Number.isInteger(a) || a < 0) throw new SxprError('builtin', `bit-and expects a non-negative integer, got ${format(a)}`); // a before b — the makeListFn single-check shape (line 2382), name-applied
+  if (!Number.isInteger(b) || b < 0) throw new SxprError('builtin', `bit-and expects a non-negative integer, got ${format(b)}`); // b check — same shape
+  return Number(BigInt(a) & BigInt(b)); // BigInt bridge — exact for every value to 2^53
+};
+
+// v0.56 — bit-or (Racket's bit-or — the bitAndFn stack with | — same BigInt
+// bridge and a-before-b check order):
+const bitOrFn = (args) => {
+  listArity('bit-or', args, 2); // `bit-or expects 2 arguments, got <n>` — the v0.2 helper
+  const [a, b] = args;
+  if (!Number.isInteger(a) || a < 0) throw new SxprError('builtin', `bit-or expects a non-negative integer, got ${format(a)}`); // a before b — the makeListFn single-check shape, name-applied
+  if (!Number.isInteger(b) || b < 0) throw new SxprError('builtin', `bit-or expects a non-negative integer, got ${format(b)}`); // b check — same shape
+  return Number(BigInt(a) | BigInt(b)); // BigInt bridge — exact OR
+};
+
+// v0.56 — bit-xor (Racket's bit-xor — the bitAndFn stack with ^ — same BigInt
+// bridge and a-before-b check order):
+const bitXorFn = (args) => {
+  listArity('bit-xor', args, 2); // `bit-xor expects 2 arguments, got <n>` — the v0.2 helper
+  const [a, b] = args;
+  if (!Number.isInteger(a) || a < 0) throw new SxprError('builtin', `bit-xor expects a non-negative integer, got ${format(a)}`); // a before b — the makeListFn single-check shape, name-applied
+  if (!Number.isInteger(b) || b < 0) throw new SxprError('builtin', `bit-xor expects a non-negative integer, got ${format(b)}`); // b check — same shape
+  return Number(BigInt(a) ^ BigInt(b)); // BigInt bridge — exact XOR
+};
+
+// v0.56 — bit-not (Racket's bit-not — inline 1-arg arity in the exactFn
+// template form (line 2062) + the makeListFn single-check shape name-applied +
+// Number(~BigInt(v)) — Racket's (bit-not 5) → -6, (bit-not 0) → -1):
+const bitNotFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bit-not expects 1 argument, got ${args.length}`); // the exactFn inline arity form (line 2062), name-swapped
+  if (!Number.isInteger(args[0]) || args[0] < 0) throw new SxprError('builtin', `bit-not expects a non-negative integer, got ${format(args[0])}`); // the makeListFn single-check shape, name-applied
+  return Number(~BigInt(args[0])); // BigInt bridge — exact complement
+};
+
+// v0.56 — arithmetic-shift (Racket's arithmetic-shift — listArity + inline
+// non-negative check on n (Racket's contract: n exact-nonnegative-integer?) +
+// checkIntegerB('arithmetic-shift', m) (line 303 — m may be negative; Racket's
+// contract: m integer?) + the ARITHMETIC form, NOT JS's << (which masks the
+// shift count mod 32: 8 << -2 → 8 << 30 → 0; Racket's arithmetic-shift 8 -2
+// → 2):
+const arithmeticShiftFn = (args) => {
+  listArity('arithmetic-shift', args, 2); // `arithmetic-shift expects 2 arguments, got <n>` — the v0.2 helper
+  const [n, m] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `arithmetic-shift expects a non-negative integer, got ${format(n)}`); // n check — the makeListFn single-check shape, name-applied (Racket: n exact-nonnegative-integer?)
+  checkIntegerB('arithmetic-shift', m); // `arithmetic-shift expects an integer, got ${format(m)}` — the v0.12 helper (line 303); m may be negative (Racket: m integer?)
+  return m >= 0 ? n * 2 ** m : Math.floor(n / 2 ** -m); // arithmetic form — matches Racket for every n to 2^53
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2881,6 +2938,11 @@ export const BUILTIN_TABLE = {
   'integer?': integerQFn,
   'exact-integer?': exactIntegerQFn,
   'exact-nonnegative-integer?': exactNonNegIntQFn,
+  'bit-and': bitAndFn,
+  'bit-or': bitOrFn,
+  'bit-xor': bitXorFn,
+  'bit-not': bitNotFn,
+  'arithmetic-shift': arithmeticShiftFn,
 };
 
 export function installGlobals(opts = {}) {

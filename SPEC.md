@@ -12848,3 +12848,244 @@ hi
 - `test/numden.test.js` + `test/constructors.test.js` (the v0.54 batteries), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts (`numeratorFn`/`denominatorFn`/`makeListFn`/`makeVectorFn`, `realQFn`/`rationalQFn`/`nanQFn`/`infiniteQFn`/`finiteQFn`/`remvFn`/`remqFn`, `exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn`, `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`) stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.55 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `displayln`, `writeln`, `printf`, `complex?`, `integer?`, `exact-integer?`, `exact-nonnegative-integer?` in sorted position, all typed `builtin` (the §v0.12–§v0.54 precedent).
 - Full-suite verification this session: the v0.55 changes (the seven consts + seven table entries) were applied to a copy of the shipped tree and `node --test` ran **1231 tests — 1231 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1231, the v0.54 files included; the two new v0.55 test files add their blocks on top when the coder lands them) — every v0.1–v0.54 test passes unchanged, so the seven additions break nothing.
+
+## v0.56 — bit-and, bit-or, bit-xor, bit-not, arithmetic-shift (Racket bitwise family)
+
+**Scope.** v0.56 adds exactly five builtins — the Racket bitwise family, **all five new logic (no aliases)**: **`bit-and`** (`bitAndFn` — `listArity('bit-and', args, 2)` + two inline non-negative checks, a before b + `Number(BigInt(a) & BigInt(b))`; full contract §v0.56.1), **`bit-or`** (`bitOrFn` — the same stack with `|`; §v0.56.2), **`bit-xor`** (`bitXorFn` — the same stack with `^`; §v0.56.3), **`bit-not`** (`bitNotFn` — inline 1-arg arity in the `exactFn` template form (line 2062) + inline non-negative check + `Number(~BigInt(v))`; §v0.56.4) and **`arithmetic-shift`** (`arithmeticShiftFn` — `listArity('arithmetic-shift', args, 2)` + inline non-negative check on n + `checkIntegerB('arithmetic-shift', m)` + the arithmetic form `m >= 0 ? n * 2 ** m : Math.floor(n / 2 ** -m)`; §v0.56.5) — none of the five has a shipped antecedent (the table has `gcd`/`lcm`/`quotient`/`remainder`/`modulo`/`expt`/`sqrt` but no bitwise operations), so every const is fresh logic, not a name-swap of an existing implementation. The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `bitAndFn`, `bitOrFn`, `bitXorFn`, `bitNotFn`, `arithmeticShiftFn`. Table count: 264 → 269 (quoted keys — `'bit-and': bitAndFn,` · `'bit-or': bitOrFn,` · `'bit-xor': bitXorFn,` · `'bit-not': bitNotFn,` · `'arithmetic-shift': arithmeticShiftFn,` — appended after `'exact-nonnegative-integer?': exactNonNegIntQFn,` (line 2883 — the table's last entry; the v0.34–v0.55 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 264 existing entries and every existing module helper byte-identical).
+
+**Corrections made at authoring time (the v0.44/v0.53 correction-history precedent).** Zero corrections this session — every brief claim was re-verified against the shipped code and holds (the v0.45–v0.52 zero-correction precedent): the five names are not table keys (the live 264-key extraction this session — §v0.56 name-collision check below); the JS API claims (`BigInt` with `&`/`|`/`^`/`~` — ES2020 standard) were executed against node this session and hold (the v0.53 lesson); the 32-bit native-operator divergence is documented JS semantics, re-confirmed by execution (`4294967296 & 4294967296` → `0` natively vs `4294967296n` via the BigInt bridge; `8 << -2` → `8 << 30` → `0`); and the pinned stdout was re-derived by executing the spec's own algorithm on each example line and then confirmed by running the program through `bin/sxpr.js` on a patched copy (§v0.56.8). The brief's line citations were re-verified against the shipped file: `gcdFn` const at line 838 ✓ (the listArity + a-before-b check-order precedent for 2-arg numeric builtins), `checkIntegerB` at line 303 ✓ (the integer-check wording for arithmetic-shift's m), `exactFn` const at line 2061 with its inline 1-arg arity at line 2062 ✓ (the brief's "line 2062" names the arity line itself), `makeListFn` const at line 2379 with its inline non-negative-integer check at line 2382 ✓ (the non-negative message shape).
+
+All five are **pure functions**: no new value classes, no new error phase (every v0.56 error is `'builtin'` — the v0.12+ convention via `listArity` line 100, the inline arity template, and `checkIntegerB` line 303), and **no import change** — the new code uses only already-imported names (`SxprError` line 1; `format` line 2) plus module-local helpers (`listArity` line 100; `checkIntegerB` line 303). §1–§7 and §v0.2–§v0.55 remain in force verbatim; this section extends §3.10 (builtin table: 264 → 269 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.55 (single-file version — the v0.48–v0.55 precedent: `src/index.js` needs no change because the new test imports only `installGlobals`/`runSource`/`SxprError`, all already exported by the barrel).
+
+**Files touched by v0.56** (every other path in the tree stays byte-identical to v0.55):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — five new consts `bitAndFn` / `bitOrFn` / `bitXorFn` / `bitNotFn` / `arithmeticShiftFn`, appended after `exactNonNegIntQFn` (the v0.55 const, line 2472) and before the `// BUILTIN_TABLE entries:` comment (line 2474), per the §v0.19–§v0.55 named-const precedent and the §v0.56.1–§v0.56.5 code blocks; five entries appended to `BUILTIN_TABLE` (264 → 269, §v0.56.6); the 264 existing entries and every existing module helper byte-identical (the §v0.13–§v0.55 precedent); **no import change** — the new code uses only `SxprError` (line 1), `format` (line 2), `listArity` (line 100) and `checkIntegerB` (line 303) |
+| `test/bitwise.test.js` | create — the §v0.56.1–§v0.56.5 battery: value rows for all five (`bit-and`/`bit-or`/`bit-xor` on `12 10` → `8`/`14`/`6`; `bit-not 5` → `-6`, `bit-not 0` → `-1`; `arithmetic-shift` `(1 3)` → `8`, `(8 -2)` → `2`, `(3 -1)` → `1`, `(5 0)` → `5`) + the BigInt-exactness row (`bit-and 4294967296 4294967296` → `4294967296` — JS's native `&` gives `0`) + arity rows for all five (`'bit-and expects 2 arguments, got 0/1/3'`, `'bit-not expects 1 argument, got 0/2'`, `'arithmetic-shift expects 2 arguments, got 1'`) + non-negative rows (`'bit-and expects a non-negative integer, got -1'` / `'got 1.5'`, incl. the a-before-b order row `(bit-and 1 -1)` → `'got -1'`; `'bit-not expects a non-negative integer, got -1'`; `'arithmetic-shift expects a non-negative integer, got -1'`) + the `checkIntegerB` row for m (`'arithmetic-shift expects an integer, got 1.5'`). The v0.55 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson) |
+| `examples/v56.sxpr` | create — the §v0.56.8 program (FIXED by the brief); header comment pins the 6-line expected stdout (the `;`-comment style of `examples/v55.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.55 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the five new names are auto-defined with no `bin` change (the §v0.13–§v0.55 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 264-key table).** All five names — `bit-and`, `bit-or`, `bit-xor`, `bit-not`, `arithmetic-shift` — are **NOT** existing `BUILTIN_TABLE` keys, and the five const names (`bitAndFn`/`bitOrFn`/`bitXorFn`/`bitNotFn`/`arithmeticShiftFn`) are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.55 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **264** and membership checks for all five names return **false** — confirming the orchestrator's check. The table has `gcd`/`lcm`/`quotient`/`remainder`/`modulo`/`expt`/`sqrt` but none of the five. Table count: 264 → 269 (verified by execution this session — the five consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 269).
+
+### v0.56.1 `bit-and` — Racket's bit-and: the gcdFn check stack with the BigInt bridge (src/builtins.js)
+
+The new const, appended after `exactNonNegIntQFn` (the v0.55 const, line 2472) and before the `// BUILTIN_TABLE entries:` comment (line 2474):
+
+```js
+// v0.56 — bit-and (Racket's bit-and — listArity + two inline non-negative
+// checks, a before b (the gcdFn a-before-b order precedent at line 838; the
+// message shape is the makeListFn single-check form at line 2382, name-applied)
+// + Number(BigInt(a) & BigInt(b)) — the BigInt bridge fixes JS's 32-bit native
+// & (4294967296 & 4294967296 → 0) with exact arbitrary-precision AND for every
+// integer the dialect can represent):
+const bitAndFn = (args) => {
+  listArity('bit-and', args, 2); // `bit-and expects 2 arguments, got <n>` — the v0.2 helper, the gcdFn precedent (line 838)
+  const [a, b] = args;
+  if (!Number.isInteger(a) || a < 0) throw new SxprError('builtin', `bit-and expects a non-negative integer, got ${format(a)}`); // a before b — the makeListFn single-check shape (line 2382), name-applied
+  if (!Number.isInteger(b) || b < 0) throw new SxprError('builtin', `bit-and expects a non-negative integer, got ${format(b)}`); // b check — same shape
+  return Number(BigInt(a) & BigInt(b)); // BigInt bridge — exact for every value to 2^53
+};
+```
+
+Semantics and check stack: `listArity('bit-and', args, 2)` (the v0.2 helper at line 100 — `bit-and expects 2 arguments, got <n>`, `'builtin'` phase; `listArity` is the shipped 2-arg arity helper even for non-list builtins — the `gcdFn` precedent at line 838) + TWO inline non-negative checks, **a before b** (the `gcdFn` a-before-b check-order precedent: `(bit-and 1 -1)` reports `got -1` from the b-check only after a passes; the message shape is the `makeListFn` single-check form at line 2382 — `if (!Number.isInteger(v) || v < 0) throw new SxprError('builtin', \`X expects a non-negative integer, got ${format(v)}\`)` — name-applied) + `return Number(BigInt(a) & BigInt(b))`. **The BigInt bridge (documented):** JS's native `&` is a 32-bit operator — `4294967296 & 4294967296` evaluates to `0` (the operand is truncated to 32 bits) — while Racket's `bit-and` is arbitrary-precision; `BigInt(a) & BigInt(b)` is exact for every value the dialect can represent (integers to 2^53; beyond that `Number()` rounds and Racket returns bignums the dialect has no representation for anyway). Racket's contract (`exact-nonnegative-integer?` on both args) is reproduced by the two inline checks — `Number.isInteger(v) && v >= 0` is the dialect's exact-nonnegative-integer? test (the §v0.55.7 `exactNonNegIntQFn` predicate).
+
+| call | result | note |
+|---|---|---|
+| `(bit-and 12 10)` | `8` | example line 1 — `1100 & 1010 = 1000` |
+| `(bit-and 4294967296 4294967296)` | `4294967296` | the BigInt-exactness row — JS's native `&` gives `0`; the bridge fixes it |
+| `(bit-and 0 0)` | `0` | |
+| `(bit-and 7 7)` | `7` | |
+| `(bit-and 6 3)` | `2` | |
+
+Table entry: `'bit-and': bitAndFn,` (quoted key — the v0.34–v0.55 quoted-key table style).
+
+### v0.56.2 `bit-or` — Racket's bit-or: the bitAndFn stack with \| (src/builtins.js)
+
+The new const, appended after `bitAndFn`:
+
+```js
+// v0.56 — bit-or (Racket's bit-or — the bitAndFn stack with | — same BigInt
+// bridge and a-before-b check order):
+const bitOrFn = (args) => {
+  listArity('bit-or', args, 2); // `bit-or expects 2 arguments, got <n>` — the v0.2 helper
+  const [a, b] = args;
+  if (!Number.isInteger(a) || a < 0) throw new SxprError('builtin', `bit-or expects a non-negative integer, got ${format(a)}`); // a before b — the makeListFn single-check shape, name-applied
+  if (!Number.isInteger(b) || b < 0) throw new SxprError('builtin', `bit-or expects a non-negative integer, got ${format(b)}`); // b check — same shape
+  return Number(BigInt(a) | BigInt(b)); // BigInt bridge — exact OR
+};
+```
+
+Semantics and check stack: the `bitAndFn` stack (§v0.56.1) with the name swapped into every message and `|` in place of `&` — `listArity('bit-or', args, 2)` + the two inline non-negative checks, a before b (the `gcdFn` order precedent, the `makeListFn` message shape) + `Number(BigInt(a) | BigInt(b))` (the same BigInt bridge; Racket's contract `exact-nonnegative-integer?` on both args reproduced by the two checks).
+
+| call | result | note |
+|---|---|---|
+| `(bit-or 12 10)` | `14` | example line 2 — `1100 \| 1010 = 1110` |
+| `(bit-or 4294967296 1)` | `4294967297` | the bridge row — JS's native `\|` gives `1` |
+| `(bit-or 0 0)` | `0` | |
+| `(bit-or 6 3)` | `7` | |
+
+Table entry: `'bit-or': bitOrFn,` (quoted key).
+
+### v0.56.3 `bit-xor` — Racket's bit-xor: the bitAndFn stack with \^ (src/builtins.js)
+
+The new const, appended after `bitOrFn`:
+
+```js
+// v0.56 — bit-xor (Racket's bit-xor — the bitAndFn stack with ^ — same BigInt
+// bridge and a-before-b check order):
+const bitXorFn = (args) => {
+  listArity('bit-xor', args, 2); // `bit-xor expects 2 arguments, got <n>` — the v0.2 helper
+  const [a, b] = args;
+  if (!Number.isInteger(a) || a < 0) throw new SxprError('builtin', `bit-xor expects a non-negative integer, got ${format(a)}`); // a before b — the makeListFn single-check shape, name-applied
+  if (!Number.isInteger(b) || b < 0) throw new SxprError('builtin', `bit-xor expects a non-negative integer, got ${format(b)}`); // b check — same shape
+  return Number(BigInt(a) ^ BigInt(b)); // BigInt bridge — exact XOR
+};
+```
+
+Semantics and check stack: the `bitAndFn` stack (§v0.56.1) with the name swapped into every message and `^` in place of `&` — `listArity('bit-xor', args, 2)` + the two inline non-negative checks, a before b + `Number(BigInt(a) ^ BigInt(b))` (the same BigInt bridge; Racket's contract `exact-nonnegative-integer?` on both args reproduced by the two checks).
+
+| call | result | note |
+|---|---|---|
+| `(bit-xor 12 10)` | `6` | example line 3 — `1100 ^ 1010 = 0110` |
+| `(bit-xor 4294967296 0)` | `4294967296` | the bridge row — JS's native `^` gives `0` |
+| `(bit-xor 5 5)` | `0` | x ^ x = 0 |
+| `(bit-xor 0 7)` | `7` | |
+
+Table entry: `'bit-xor': bitXorFn,` (quoted key).
+
+### v0.56.4 `bit-not` — Racket's bit-not: the exactFn arity template with the BigInt complement (src/builtins.js)
+
+The new const, appended after `bitXorFn`:
+
+```js
+// v0.56 — bit-not (Racket's bit-not — inline 1-arg arity in the exactFn
+// template form (line 2062) + the makeListFn single-check shape name-applied +
+// Number(~BigInt(v)) — Racket's (bit-not 5) → -6, (bit-not 0) → -1):
+const bitNotFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bit-not expects 1 argument, got ${args.length}`); // the exactFn inline arity form (line 2062), name-swapped
+  if (!Number.isInteger(args[0]) || args[0] < 0) throw new SxprError('builtin', `bit-not expects a non-negative integer, got ${format(args[0])}`); // the makeListFn single-check shape, name-applied
+  return Number(~BigInt(args[0])); // BigInt bridge — exact complement
+};
+```
+
+Semantics and check stack: inline 1-arg arity in the `exactFn` template form (line 2062 — `if (args.length !== 1) throw new SxprError('builtin', \`X expects 1 argument, got ${args.length}\`)`, name-swapped; NOT `checkArity` — the v0.48 inline-arity shape) + the inline non-negative check in the `makeListFn` single-check shape (line 2382, name-applied) + `return Number(~BigInt(v))`. Racket's `(bit-not 5)` → `-6` (`~5n = -6n`); `(bit-not 0)` → `-1`. **Documented divergence from Racket:** Racket's own contract is `exact-integer?` (negative v is legal there — `(bit-not -6)` → `5`); the dialect restricts v to non-negative per the fixed check stack (the same contract family `bit-and`/`bit-or`/`bit-xor` impose on their operands), and the BigInt bridge is exact for every value to 2^53 (native `~4294967296` → `-1` via 32-bit truncation; the bridge gives `-4294967297`).
+
+| call | result | note |
+|---|---|---|
+| `(bit-not 5)` | `-6` | example line 4 — `~5n = -6n` |
+| `(bit-not 0)` | `-1` | |
+| `(bit-not 7)` | `-8` | |
+| `(bit-not 4294967296)` | `-4294967297` | the bridge row — native `~` gives `-1` |
+
+Table entry: `'bit-not': bitNotFn,` (quoted key).
+
+### v0.56.5 `arithmetic-shift` — Racket's arithmetic-shift: the arithmetic form, not JS's << (src/builtins.js)
+
+The new const, appended after `bitNotFn`:
+
+```js
+// v0.56 — arithmetic-shift (Racket's arithmetic-shift — listArity + inline
+// non-negative check on n (Racket's contract: n exact-nonnegative-integer?) +
+// checkIntegerB('arithmetic-shift', m) (line 303 — m may be negative; Racket's
+// contract: m integer?) + the ARITHMETIC form, NOT JS's << (which masks the
+// shift count mod 32: 8 << -2 → 8 << 30 → 0; Racket's arithmetic-shift 8 -2
+// → 2):
+const arithmeticShiftFn = (args) => {
+  listArity('arithmetic-shift', args, 2); // `arithmetic-shift expects 2 arguments, got <n>` — the v0.2 helper
+  const [n, m] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `arithmetic-shift expects a non-negative integer, got ${format(n)}`); // n check — the makeListFn single-check shape, name-applied (Racket: n exact-nonnegative-integer?)
+  checkIntegerB('arithmetic-shift', m); // `arithmetic-shift expects an integer, got ${format(m)}` — the v0.12 helper (line 303); m may be negative (Racket: m integer?)
+  return m >= 0 ? n * 2 ** m : Math.floor(n / 2 ** -m); // arithmetic form — matches Racket for every n to 2^53
+};
+```
+
+Semantics and check stack: `listArity('arithmetic-shift', args, 2)` (the v0.2 helper at line 100) + the inline non-negative check on **n** in the `makeListFn` single-check shape, name-applied (`arithmetic-shift expects a non-negative integer, got <format(n)>` — the n-before-m order is the `gcdFn` a-before-b precedent) + `checkIntegerB('arithmetic-shift', m)` (the v0.12 helper at line 303 — `arithmetic-shift expects an integer, got <format(m)>`; **m may be negative** — the checkIntegerB wording, not the non-negative wording, because Racket's contract on m is `integer?`) + `return m >= 0 ? n * 2 ** m : Math.floor(n / 2 ** -m)`. **The arithmetic-form-vs-JS-shift-operator divergence (documented):** JS's `<<` masks the shift count mod 32 (`8 << -2` → `8 << 30` → `0`) and truncates its operand to 32 bits, while Racket's `arithmetic-shift 8 -2` → `2`; the arithmetic form (`n * 2 ** m` for m ≥ 0, `Math.floor(n / 2 ** -m)` for m < 0) matches Racket for every n to 2^53. **Documented divergence from Racket on n:** Racket's own contract is `exact-integer?` (negative n is legal there — `(arithmetic-shift -1 1)` → `-2`); the dialect restricts n to non-negative per the fixed check stack (the same contract family `bit-and`/`bit-or`/`bit-xor` impose on their operands). Racket rows reproduced: `(arithmetic-shift 1 3)` → `8`, `(arithmetic-shift 8 -2)` → `2`, `(arithmetic-shift 3 -1)` → `1`, `(arithmetic-shift 5 0)` → `5`.
+
+| call | result | note |
+|---|---|---|
+| `(arithmetic-shift 1 3)` | `8` | example line 6 via `(define shifted (arithmetic-shift 1 3))` — `1 * 2**3` |
+| `(arithmetic-shift 8 -2)` | `2` | example line 7 — `Math.floor(8 / 2**2)`; JS's `8 << -2` would give `0` |
+| `(arithmetic-shift 3 -1)` | `1` | `Math.floor(3 / 2**1)` — floor matches Racket's floor-division semantics for negative shifts |
+| `(arithmetic-shift 5 0)` | `5` | m = 0 → identity |
+| `(arithmetic-shift 4294967296 1)` | `8589934592` | beyond the 32-bit native range — the arithmetic form is exact to 2^53 |
+
+Table entry: `'arithmetic-shift': arithmeticShiftFn,` (quoted key).
+
+### v0.56.6 Table entries (264 → 269)
+
+`'bit-and': bitAndFn,` · `'bit-or': bitOrFn,` · `'bit-xor': bitXorFn,` · `'bit-not': bitNotFn,` · `'arithmetic-shift': arithmeticShiftFn,` — quoted keys, appended after `'exact-nonnegative-integer?': exactNonNegIntQFn,` (line 2883 — the table's last entry; the v0.34–v0.55 quoted-key table style). Table count: 264 → 269, verified by execution this session (the five consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 269).
+
+### v0.56.7 Exact-errors table (every v0.56 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `bit-and` | `(bit-and)` | `builtin: bit-and expects 2 arguments, got 0` |
+| `bit-and` | `(bit-and 1)` | `builtin: bit-and expects 2 arguments, got 1` |
+| `bit-and` | `(bit-and 1 2 3)` | `builtin: bit-and expects 2 arguments, got 3` |
+| `bit-and` | `(bit-and -1 2)` | `builtin: bit-and expects a non-negative integer, got -1` |
+| `bit-and` | `(bit-and 1 -1)` | `builtin: bit-and expects a non-negative integer, got -1` (the a-before-b order row — a passes, the b-check fires) |
+| `bit-and` | `(bit-and 1.5 2)` | `builtin: bit-and expects a non-negative integer, got 1.5` |
+| `bit-and` | `(bit-and 1 1.5)` | `builtin: bit-and expects a non-negative integer, got 1.5` |
+| `bit-and` | `(bit-and "x" 2)` | `builtin: bit-and expects a non-negative integer, got x` |
+| `bit-or` | `(bit-or)` | `builtin: bit-or expects 2 arguments, got 0` |
+| `bit-or` | `(bit-or 1)` | `builtin: bit-or expects 2 arguments, got 1` |
+| `bit-or` | `(bit-or 1 2 3)` | `builtin: bit-or expects 2 arguments, got 3` |
+| `bit-or` | `(bit-or -1 2)` | `builtin: bit-or expects a non-negative integer, got -1` |
+| `bit-or` | `(bit-or 1 -1)` | `builtin: bit-or expects a non-negative integer, got -1` (the a-before-b order row) |
+| `bit-or` | `(bit-or 1 1.5)` | `builtin: bit-or expects a non-negative integer, got 1.5` |
+| `bit-xor` | `(bit-xor)` | `builtin: bit-xor expects 2 arguments, got 0` |
+| `bit-xor` | `(bit-xor 1)` | `builtin: bit-xor expects 2 arguments, got 1` |
+| `bit-xor` | `(bit-xor 1 2 3)` | `builtin: bit-xor expects 2 arguments, got 3` |
+| `bit-xor` | `(bit-xor -1 2)` | `builtin: bit-xor expects a non-negative integer, got -1` |
+| `bit-xor` | `(bit-xor 1 -1)` | `builtin: bit-xor expects a non-negative integer, got -1` (the a-before-b order row) |
+| `bit-xor` | `(bit-xor 1 1.5)` | `builtin: bit-xor expects a non-negative integer, got 1.5` |
+| `bit-not` | `(bit-not)` | `builtin: bit-not expects 1 argument, got 0` |
+| `bit-not` | `(bit-not 1 2)` | `builtin: bit-not expects 1 argument, got 2` |
+| `bit-not` | `(bit-not -1)` | `builtin: bit-not expects a non-negative integer, got -1` |
+| `bit-not` | `(bit-not 1.5)` | `builtin: bit-not expects a non-negative integer, got 1.5` |
+| `bit-not` | `(bit-not "x")` | `builtin: bit-not expects a non-negative integer, got x` |
+| `arithmetic-shift` | `(arithmetic-shift)` | `builtin: arithmetic-shift expects 2 arguments, got 0` |
+| `arithmetic-shift` | `(arithmetic-shift 1)` | `builtin: arithmetic-shift expects 2 arguments, got 1` |
+| `arithmetic-shift` | `(arithmetic-shift 1 2 3)` | `builtin: arithmetic-shift expects 2 arguments, got 3` |
+| `arithmetic-shift` | `(arithmetic-shift -1 2)` | `builtin: arithmetic-shift expects a non-negative integer, got -1` (the n row) |
+| `arithmetic-shift` | `(arithmetic-shift -1.5 2)` | `builtin: arithmetic-shift expects a non-negative integer, got -1.5` |
+| `arithmetic-shift` | `(arithmetic-shift "x" 2)` | `builtin: arithmetic-shift expects a non-negative integer, got x` |
+| `arithmetic-shift` | `(arithmetic-shift 1 1.5)` | `builtin: arithmetic-shift expects an integer, got 1.5` (the `checkIntegerB` row for m — the integer wording, not the non-negative wording) |
+
+All 32 rows verified by execution this session (the five consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson; strings raw — `got x`, never `"x"`, the v0.40 lesson). Every row is phase `'builtin'` (the v0.12+ convention — `listArity`'s wording for `bit-and`/`bit-or`/`bit-xor`/`arithmetic-shift`, the inline arity template for `bit-not`, the `makeListFn` single-check shape for the non-negative rows, and `checkIntegerB`'s `X expects an integer, got <format(v)>` wording for the arithmetic-shift m row).
+
+### v0.56.8 `examples/v56.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these seven lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line prints nothing and every other line is a `display` form, so no echo lines are emitted and no merge complications arise; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (bit-and 12 10))
+(display (bit-or 12 10))
+(display (bit-xor 12 10))
+(display (bit-not 5))
+(define shifted (arithmetic-shift 1 3))
+(display shifted)
+(display (arithmetic-shift 8 -2))
+```
+
+Pinned expected stdout — exactly 6 lines (the `define` line prints nothing):
+
+```
+8
+14
+6
+-6
+8
+2
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line: line 1 `bitAndFn([12, 10])` → `Number(BigInt(12) & BigInt(10))` → `8`; line 2 `bitOrFn([12, 10])` → `14`; line 3 `bitXorFn([12, 10])` → `6`; line 4 `bitNotFn([5])` → `Number(~BigInt(5))` → `-6`; line 5 `(define shifted (arithmeticShiftFn([1, 3])))` → `8`, `define` silent; line 6 `(display shifted)` → `8`; line 7 `arithmeticShiftFn([8, -2])` → `Math.floor(8 / 2**2)` → `2`. The v0.55 merge lesson (§v0.55.10) does not apply here: every non-`define` line is a `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each line contributes exactly its own `format(v) + '\n'` and nothing merges. Confirmed by execution this session: the program was run through `bin/sxpr.js` on a copy of the shipped module with the five consts and five table entries added — the captured stdout is `8\n14\n6\n-6\n8\n2\n`, exactly the six pinned lines. The v0.56 brief was pre-grounded against the shipped code this session (the full 264-key extraction plus the exact source bodies at lines 303/838/2062 and the `makeListFn` message shape at line 2382); every check stack is quoted in the brief and re-verified by direct read this session; the BigInt/`&`/`|`/`^`/`~` claims (ES2020-standard) and the 32-bit native-operator divergence were executed against node this session and hold (the v0.53 lesson).
+
+### v0.56.9 v0.1–v0.55 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending five keys cannot break it (the §v0.13–§v0.55 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/bitwise.test.js`: created in v0.56 — the §v0.56.1–§v0.56.5 battery (full description in the files table above); the v0.55 harness shape (`installGlobals({ write: () => {} })` + direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw, the v0.40 lesson).
+- `test/output.test.js` + `test/numberpredicates2.test.js` (the v0.55 batteries), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.56 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `bit-and`, `bit-or`, `bit-xor`, `bit-not`, `arithmetic-shift` in sorted position, all typed `builtin` (the §v0.12–§v0.55 precedent).
+- Full-suite verification this session: the v0.56 changes (the five consts + five table entries) were applied to a copy of the shipped tree and `node --test` ran **1245 tests — 1245 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1245, the v0.55 files included; the new v0.56 test file adds its blocks on top when the coder lands them) — every v0.1–v0.55 test passes unchanged, so the five additions break nothing.
