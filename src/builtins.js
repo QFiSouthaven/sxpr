@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3162,6 +3162,35 @@ const integerSqrtFn = (args) => {
   return Math.floor(Math.sqrt(args[0])); // verified this session: 25 → 5, 26 → 5, 0 → 0, 100 → 10, 2 → 1
 };
 
+// v0.66 — keyword? (Racket's keyword? — true iff v is a Keyword). The v0.14 predicateQ
+// factory (line 515), name-applied — the promiseQFn (line 3139) form.
+const keywordQFn = predicateQ('keyword?', (v) => v instanceof Keyword);
+
+// v0.66 — keyword->string (Racket's keyword->string — the v0.62 cubeFn (line 2837)
+// inline template-literal arity, name-swapped (`keyword->string expects 1 argument,
+// got <n>`) + the symbolToStringFn (line 496) type-gate wording (line 499),
+// name-applied — `keyword->string expects a keyword, got <format(v)>`, strings raw);
+// returns k.name.
+const keywordToStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `keyword->string expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  const [v] = args;
+  if (!(v instanceof Keyword)) throw new SxprError('builtin', `keyword->string expects a keyword, got ${format(v)}`); // symbolToStringFn's gate template (line 499), name-applied — 'a symbol' → 'a keyword'
+  return v.name; // the keyword's text — Racket's (keyword->string #:foo) → "foo"; display renders it RAW
+};
+
+// v0.66 — string->keyword (Racket's string->keyword — the dialect's only Keyword
+// constructor; the lexer has no #: syntax — the §v0.66.1 divergence). The v0.62 cubeFn
+// (line 2837) inline template-literal arity, name-swapped
+// (`string->keyword expects 1 argument, got <n>`) + the shipped string->symbol gate
+// wording (inline table entry, line 3329), name-applied — `string->keyword expects a
+// string, got <format(s)>`, strings raw); returns new Keyword(s).
+const stringToKeywordFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `string->keyword expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped — byte-identical to the shipped string->symbol arity line (line 3327)
+  const [s] = args;
+  if (typeof s !== 'string') throw new SxprError('builtin', `string->keyword expects a string, got ${format(s)}`); // the string->symbol gate (line 3329), name-applied — the inline typeof form copied from the shipped entry
+  return new Keyword(s); // the only constructor — no content validation (the string->symbol accepts-any-string precedent)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3629,6 +3658,9 @@ export const BUILTIN_TABLE = {
   'exact?': exactQFn,
   'inexact?': inexactQFn,
   'integer-sqrt': integerSqrtFn,
+  'keyword?': keywordQFn,
+  'keyword->string': keywordToStringFn,
+  'string->keyword': stringToKeywordFn,
 };
 
 export function installGlobals(opts = {}) {

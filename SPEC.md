@@ -15090,3 +15090,158 @@ Pinned expected stdout — exactly 9 lines:
 - `src/ast.js`: untouched in v0.65 (single-file version — the v0.62 precedent) → every existing `format()` row in every existing test is unaffected.
 - Every other v0.1–v0.64 test (`test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.65 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `deepEqual` all unchanged — the three consts are pure additions).
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.65 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the three new names in sorted position, typed `builtin` (the §v0.12–§v0.64 precedent).
+
+## v0.66 — keyword?, keyword->string, string->keyword (the Keyword value type)
+
+**Scope.** v0.66's feature set is FIXED by the brief at three Racket keyword names — `keyword?`, `keyword->string`, `string->keyword` — plus one new value type: "`src/ast.js` gains the `Keyword` class and `src/builtins.js` gains three builtins (the v0.61/v0.64 two-file precedent)". The value model gains one class: `src/ast.js` adds a `Keyword` class — `constructor(name)` storing `this.name` — placed between `Promise` (lines 84–91) and `Void` (line 93), the append-before-Void pattern set by `Bytes` (v0.61) and `Promise` (v0.64), and `format()` gains a `Keyword` branch rendering `'#:' + v.name` adjacent to the `Promise` branch (line 110) — Racket's rendering: a keyword renders as its literal text (`#:foo`); unlike the `Box` branch (`#<box 5>`) the content IS the rendering. `src/builtins.js`'s `ast.js` import line (line 2) gains `Keyword` (the v0.61/v0.64 precedent — that line gained `Bytes`, then `Promise`); three new consts and three new quoted `BUILTIN_TABLE` entries take the table from **321 → 324**; every existing builtin and its exact error messages is preserved verbatim. `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.65 — the barrel exports no `Keyword` and needs none (the §v0.61/v0.64 precedent — it exports no `Vector`/`HashMap`/`Bytes`/`Promise` either; the new test imports `Keyword` from `src/ast.js` directly), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the three new names with no `bin` change (the §v0.13–§v0.65 precedent). The three const names are FIXED by the orchestrator: `keywordQFn`, `keywordToStringFn`, `stringToKeywordFn`. The dialect's value surface today has no keyword type at all — Racket's keyword/symbol distinction (`#:foo` vs `foo`, disjoint types) is represented from v0.66 by a separate `Keyword` class whose only constructor is `string->keyword` (the lexer divergence, §v0.66.1/v0.66.4).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61/v0.62/v0.63/v0.64/v0.65 correction-history precedent).** **One correction this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61–v0.63 and v0.65 shipped zero spec corrections — v0.64 needed one fix round but no spec correction): the brief names `stringToSymbolFn` among "the shipped helpers the brief names with line numbers"; the shipped form is the inline table entry `'string->symbol': (args) => {…}` at `src/builtins.js` lines 3326–3331 (the v0.8 inline-entry precedent — no const named `stringToSymbolFn` exists in the file; grep this session: the only `string->symbol` occurrences are that entry and the `symbolToStringFn` docstring at line 500). The quoted wording — `string->symbol expects a string, got <format(v)>` — matches the shipped entry's line 3329 byte-for-byte, so `stringToKeywordFn`'s gate composes correctly; the master rule applies — the codebase wins and §v0.66.4 pins the inline-entry shape (inline `typeof s !== 'string'` throw, not the `checkString` helper) as the copy source. Every other citation in the brief was verified correct against the shipped files this session: the `ast.js` class list — `Sym` L5, `Closure` L12, `Macro` L25, `Fiber` L35, `Watcher` L45, `HashMap` L55, `Vector` L62, `Box` L69, `Bytes` L77, `Promise` L84, `Void` L93, `format()` L96 — all exact (the `Promise` class is lines 84–91, the v0.64 class shape replicated in §v0.66.1); `predicateQ` at line 515 ✓ (the v0.14 factory — `keywordQFn` copies it name-applied); `symbolToStringFn` at line 496 ✓ (its gate template at line 499 — `keywordToStringFn`'s wording source); `cubeFn` at line 2837 ✓ (its inline template-literal arity at line 2838 — the 1-arg form replicated for `keyword->string` and `string->keyword`); the table's last entry `'integer-sqrt': integerSqrtFn,` at line 3631 ✓. One citation note (not a brief claim): §v0.64/§v0.65 cite `src/ast.js` line 89 for the raw-string rule — the v0.64 `Promise` class shifted that line to **98** (`if (typeof v === 'string') return v;`), and v0.66 cites line 98. The v0.51 count lesson applied: the live test tree is **115** `.test.js` files (counted via `ls test/*.test.js | wc -l` this session — the v0.65 truth, matching §v0.65's predicted 115), and `test/keyword.test.js` takes it to **116**. The v0.61 raw-string rule carries: every v0.66 error row that embeds a string value is pinned raw (`got foo`, never `got "foo"` — `src/ast.js` line 98).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 321 keys (the v0.65 table — the v0.64 318 keys plus `exact?`, `inexact?`, `integer-sqrt`) and claims none of the three v0.66 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 321** — matching the brief's live extraction — and membership for all three names is **free**: `keyword?` → false, `keyword->string` → false, `string->keyword` → false. The three FIXED const names are likewise free — `keywordQFn`, `keywordToStringFn`, `stringToKeywordFn` — 0 occurrences each in `src/builtins.js` (grep this session; the existing `stringToBytesFn` line 2803 and `bytesToStringFn` line 2812 are distinct names), and the identifier `Keyword` has 0 occurrences in `src/builtins.js`. Three new consts → three new entries, 321 → 324.
+
+**Files touched by v0.66** (every other path in the tree stays byte-identical to v0.65):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Keyword` class (appended after `Promise`, lines 84–91, before `export class Void {}` line 93 — the append-before-Void pattern set by `Bytes` and `Promise`) + the `format()` `Keyword` branch (appended after the `Promise` branch line 110, before the `Void` branch line 111); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes`/`Promise` precedent — all three are absent from the typedef, so `Keyword` is not added to it either; the brief pins "the Keyword class and its format() branch ONLY"); §v0.66.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Keyword` (the v0.61/v0.64 precedent — that line gained `Bytes`, then `Promise`); three new consts appended after `integerSqrtFn` (line 3163) and before the `// BUILTIN_TABLE entries:` comment (line 3165), per the §v0.19–§v0.65 named-const precedent; three quoted entries appended to `BUILTIN_TABLE` after `'integer-sqrt': integerSqrtFn,` (line 3631 — the table's last entry; 321 → 324, §v0.66.5); every other existing builtin, const and module helper byte-for-byte |
+| `test/keyword.test.js` | create — the §v0.66 battery (full row list in the workItems brief and the §v0.66.6 table); the v0.64 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw); `Keyword` imported from `'../src/ast.js'` for the direct-construction rows (the `test/promise.test.js` precedent of importing `Promise` from `src/ast.js`) |
+| `examples/v66.sxpr` | create — the §v0.66.7 program (FIXED by the brief); header comment pins the 5-line expected stdout (the `;`-comment style of `examples/v65.sxpr`) |
+| `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.65 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no `bin` change (the §v0.13–§v0.65 precedent); the barrel exports no `Keyword` and needs none (the §v0.61/v0.64 precedent) |
+
+### v0.66.1 The `Keyword` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Promise` (lines 84–91) and before `export class Void {}` (line 93) — the append-before-Void pattern set by `Bytes` (v0.61) and `Promise` (v0.64). The constructor mirrors the shipped single-stored-field class style (`Sym` lines 5–10 / `Bytes` lines 78–82: JSDoc `@param`, store, no validation):
+
+```js
+export class Keyword {
+  /** @param {string} name */
+  constructor(name) {
+    this.name = name;
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(name)` stores the keyword's text in `this.name`; no validation in the constructor itself (the `Vector`/`Bytes` no-validation precedent — the gate lives in `stringToKeywordFn`, §v0.66.4). The `name` is a JS string (the `Sym`/`Box` stored-field precedent).
+
+`format()` gains one branch, appended after the `Promise` branch (line 110) and before the `Void` branch (line 111):
+
+```js
+  if (v instanceof Keyword) return '#:' + v.name; // Racket's rendering — a keyword renders as its literal text (e.g. #:foo); unlike the Box branch `#<box 5>` the content IS the rendering
+```
+
+Pinned renderings (the brief's contract; `'#:' + 'foo'` → `#:foo` executed this session): `new Keyword('foo')` → `#:foo`; `new Keyword('bar')` → `#:bar`; `new Keyword('')` → `#:` (the empty-name row — derivable from the concat, not in the fixed battery). The branch is string concatenation, not a template literal — the brief pins `'#:' + v.name` (the `truncateFn` line 1126 / `exactTruncateFn` line 2229 string-concat precedents; the composed output is identical to `` `#:${v.name}` ``). The `@typedef` on line 2 stays byte-identical — `Box`, `Bytes` and `Promise` are absent from it (the v0.50/v0.61/v0.64 precedent: the typedef is not exhaustive), so `Keyword` is not added to it either; the brief pins "the Keyword class and its format() branch ONLY".
+
+**Documented divergence (FIXED by the brief).** Racket's lexer reads `#:foo` as a self-evaluating keyword literal — `(display #:foo)` works with no constructor call. The dialect's lexer has no `#:` syntax (deferred — `src/lexer.js` stays byte-identical to v0.65), so `string->keyword` (§v0.66.4) is the only constructor. Racket's keyword/symbol distinction is preserved: `#:foo` and `foo` are disjoint types — the dialect's `Keyword` is a separate class from `Sym`, and `(keyword? (quote foo))` → `#f` (pinned by the example, §v0.66.7).
+
+### v0.66.2 `keyword?` — const `keywordQFn` (the v0.14 `predicateQ` factory at line 515, name-applied — the `promiseQFn` line 3139 form)
+
+```js
+// v0.66 — keyword? (Racket's keyword? — true iff v is a Keyword). The v0.14 predicateQ
+// factory (line 515), name-applied — the promiseQFn (line 3139) form.
+const keywordQFn = predicateQ('keyword?', (v) => v instanceof Keyword);
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` at line 517 → `keyword? expects 1 argument, got 0` / `got 2`) + `test(args[0])` — the `instanceof` test, the `promiseQFn`/`hashQFn`/`bytesQFn` family form. Racket rows (the test battery, §v0.66.6): `(keyword? k)` → `#t` (a `Keyword`); `(keyword? "foo")` / `(keyword? 5)` / `(keyword? (quote foo))` / `(keyword? VOID)` / `(keyword? (vector 1))` / `(keyword? (box 1))` / `(keyword? (make-bytes 1))` / `(keyword? p)` → `#f` (the cross-type precedent — every non-`Keyword` value answers `#f`; a `Sym` is NOT a `Keyword` — the v0.64 `promise?` battery shape).
+
+### v0.66.3 `keyword->string` — const `keywordToStringFn` (the v0.62 `cubeFn` inline 1-arg arity at line 2838 + the v0.13 `symbolToStringFn` type-gate wording at line 499)
+
+The arity line is `cubeFn`'s inline template-literal form (line 2838) name-swapped — `keyword->string expects 1 argument, got ${args.length}` — byte-identical to what `strArity('keyword->string', args, 1)` composes (`symbolToStringFn`'s own arity form, line 497; the brief pins the cubeFn inline form, the composed message is the same). The type gate is `symbolToStringFn`'s template (line 499, `` `symbol->string expects a symbol, got ${format(v)}` ``) with the name and type word swapped — `keyword->string expects a keyword, got ${format(v)}`, strings raw (the v0.61 rule, `src/ast.js` line 98):
+
+```js
+// v0.66 — keyword->string (Racket's keyword->string — the v0.62 cubeFn (line 2837)
+// inline template-literal arity, name-swapped (`keyword->string expects 1 argument,
+// got <n>`) + the symbolToStringFn (line 496) type-gate wording (line 499),
+// name-applied — `keyword->string expects a keyword, got <format(v)>`, strings raw);
+// returns k.name.
+const keywordToStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `keyword->string expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  const [v] = args;
+  if (!(v instanceof Keyword)) throw new SxprError('builtin', `keyword->string expects a keyword, got ${format(v)}`); // symbolToStringFn's gate template (line 499), name-applied — 'a symbol' → 'a keyword'
+  return v.name; // the keyword's text — Racket's (keyword->string #:foo) → "foo"; display renders it RAW
+};
+```
+
+Racket rows (the test battery, §v0.66.6): `(keyword->string k)` → `"foo"` — via the API the return is the JS string `'foo'`; via `display` it renders RAW (`foo`, never `"foo"` — the v0.61 raw-string rule); the non-keyword rows are the three gate rows in §v0.66.6.
+
+### v0.66.4 `string->keyword` — const `stringToKeywordFn` (the v0.62 `cubeFn` inline 1-arg arity at line 2838 + the shipped `string->symbol` type-gate wording at line 3329)
+
+The shipped `string->symbol` is an inline table entry (lines 3326–3331 — the v0.8 inline-entry precedent; the brief names it `stringToSymbolFn` — see the corrections note); its gate is an inline `typeof s !== 'string'` throw with the wording `string->symbol expects a string, got ${format(s)}` (line 3329 — `checkString`'s template composes the identical message). v0.66 lifts the shape to a named const (the §v0.19–§v0.65 named-const precedent), name-applied:
+
+```js
+// v0.66 — string->keyword (Racket's string->keyword — the dialect's only Keyword
+// constructor; the lexer has no #: syntax — the §v0.66.1 divergence). The v0.62 cubeFn
+// (line 2837) inline template-literal arity, name-swapped
+// (`string->keyword expects 1 argument, got <n>`) + the shipped string->symbol gate
+// wording (inline table entry, line 3329), name-applied — `string->keyword expects a
+// string, got <format(s)>`, strings raw); returns new Keyword(s).
+const stringToKeywordFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `string->keyword expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped — byte-identical to the shipped string->symbol arity line (line 3327)
+  const [s] = args;
+  if (typeof s !== 'string') throw new SxprError('builtin', `string->keyword expects a string, got ${format(s)}`); // the string->symbol gate (line 3329), name-applied — the inline typeof form copied from the shipped entry
+  return new Keyword(s); // the only constructor — no content validation (the string->symbol accepts-any-string precedent)
+};
+```
+
+Racket rows (the test battery, §v0.66.6): `(string->keyword "foo")` → a `Keyword` whose `format()` is `#:foo`; `(string->keyword "bar")` → `#:bar` (the example's line 4). **Documented divergence:** Racket's `string->keyword` validates the string is a legal keyword name (`(string->keyword "foo bar")` errors); the dialect does no content validation — the shipped `string->symbol` accepts any string (`""` → `Sym('')` precedent), so `(string->keyword "")` → `Keyword('')` → `#:`.
+
+### v0.66.5 Table entries (321 → 324)
+
+Three quoted entries appended after `'integer-sqrt': integerSqrtFn,` (line 3631 — the table's last entry), in headline order:
+
+```js
+  'keyword?': keywordQFn,
+  'keyword->string': keywordToStringFn,
+  'string->keyword': stringToKeywordFn,
+```
+
+### v0.66.6 Exact-errors table (every v0.66 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `keyword?` | `(keyword?)` | `builtin: keyword? expects 1 argument, got 0` |
+| `keyword?` | `(keyword? 1 2)` | `builtin: keyword? expects 1 argument, got 2` |
+| `keyword->string` | `(keyword->string)` | `builtin: keyword->string expects 1 argument, got 0` |
+| `keyword->string` | `(keyword->string 1 2)` | `builtin: keyword->string expects 1 argument, got 2` |
+| `keyword->string` | `(keyword->string "foo")` | `builtin: keyword->string expects a keyword, got foo` — raw (the v0.61 raw-string rule) |
+| `keyword->string` | `(keyword->string 5)` | `builtin: keyword->string expects a keyword, got 5` |
+| `keyword->string` | `(keyword->string (quote foo))` | `builtin: keyword->string expects a keyword, got foo` — a `Sym` renders as its name (the `format` Sym branch, line 100 — same rendering as the string row above) |
+| `string->keyword` | `(string->keyword)` | `builtin: string->keyword expects 1 argument, got 0` |
+| `string->keyword` | `(string->keyword 1 2)` | `builtin: string->keyword expects 1 argument, got 2` |
+| `string->keyword` | `(string->keyword 5)` | `builtin: string->keyword expects a string, got 5` |
+| `string->keyword` | `(string->keyword #t)` | `builtin: string->keyword expects a string, got #t` |
+
+All rows are phase `'builtin'` — `keyword?`'s two arity rows come from the factory's inline template (line 517); `keyword->string`'s and `string->keyword`'s arity rows are inline `SxprError('builtin', …)` templates (the `cubeFn` arity form); their type rows are the `symbolToStringFn` / `string->symbol` gate templates name-applied. `keyword?` has **no type-error rows by design** — the `predicateQ` family answers `#f` for every non-`Keyword` (the `promiseQFn` precedent). Every message above was reproduced by executing the spec's own function bodies against each row's arguments this session (the v0.55.10/v0.65 practice).
+
+### v0.66.7 `examples/v66.sxpr` — the FIXED program with pinned stdout
+
+The program is FIXED by the brief — exactly these six lines (one `define` + five `display` forms; the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line is silent and each `display` line contributes exactly its own `format(v) + '\n'`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define k (string->keyword "foo"))
+(display (keyword? k))
+(display (keyword->string k))
+(display (keyword? (string->keyword "bar")))
+(display (keyword? "foo"))
+(display (keyword? (quote foo)))
+```
+
+Pinned expected stdout — exactly 5 lines (the define line is silent):
+
+```
+#t
+foo
+#t
+#f
+#f
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session: line 1 `(define k (string->keyword "foo"))` — `define` → silent (the §5 echo rule); `stringToKeywordFn(['foo'])` → arity passes, `typeof 'foo' === 'string'` passes → `new Keyword('foo')` bound to `k`. Line 2 `(display (keyword? k))` → `keywordQFn([Keyword('foo')])` → `v instanceof Keyword` → `true` → `#t\n`. Line 3 `(display (keyword->string k))` → `keywordToStringFn([k])` → gate passes → returns `k.name` = `'foo'` → `display` renders strings RAW (`src/ast.js` line 98) → `foo\n`. Line 4 `(display (keyword? (string->keyword "bar")))` → `stringToKeywordFn(['bar'])` → `new Keyword('bar')` → `keywordQFn` → `true` → `#t\n`. Line 5 `(display (keyword? "foo"))` → a JS string is not a `Keyword` → `false` → `#f\n` (Racket agrees — `"foo"` is a string, not a keyword). Line 6 `(display (keyword? (quote foo)))` → `Sym('foo')` is not a `Keyword` → `false` → `#f\n` (a `Sym` is not a keyword — the v0.64 `promise?` cross-type precedent). (All five `format()` results and every §v0.66.6 error message were executed via node this session against the shipped `format` plus the spec's own function bodies.)
+
+### v0.66.8 v0.1–v0.65 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.65 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/keyword.test.js`: created in v0.66 — the §v0.66 battery (full row list in the workItems brief and the §v0.66.6 table); the v0.64 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw); `Keyword` imported from `'../src/ast.js'` for the direct-construction rows (the `test/promise.test.js` precedent of importing `Promise` from `src/ast.js`).
+- `src/ast.js`: the `Keyword` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected; the `@typedef` line 2 stays byte-identical (the v0.61/v0.64 precedent — `Box`, `Bytes` and `Promise` are absent from it, so `Keyword` is not added either).
+- Every other v0.1–v0.65 test (`test/longtail2.test.js` v0.65, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.66 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `deepEqual` all unchanged — the three consts are pure additions).
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.66 (the barrel exports no `Keyword` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise` either, the §v0.61/v0.64 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the three new names in sorted position, typed `builtin` (the §v0.12–§v0.65 precedent).

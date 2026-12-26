@@ -90,6 +90,13 @@ export class Promise {
   }
 }
 
+export class Keyword {
+  /** @param {string} name */
+  constructor(name) {
+    this.name = name;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -108,6 +115,7 @@ export function format(v) {
   if (v instanceof Box) return v.mutable ? `#<box ${format(v.value)}>` : `#<box-immutable ${format(v.value)}>`;
   if (v instanceof Bytes) return `#u(${v.data.join(' ')})`;
   if (v instanceof Promise) return '#<promise>'; // Racket's rendering — the forced value is NOT shown (unlike the Box branch `#<box 5>`); unforced and forced render identically
+  if (v instanceof Keyword) return '#:' + v.name; // Racket's rendering — a keyword renders as its literal text (e.g. #:foo); unlike the Box branch `#<box 5>` the content IS the rendering
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);
