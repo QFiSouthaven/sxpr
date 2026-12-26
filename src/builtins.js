@@ -2528,6 +2528,83 @@ const arithmeticShiftFn = (args) => {
   return m >= 0 ? n * 2 ** m : Math.floor(n / 2 ** -m); // arithmetic form — matches Racket for every n to 2^53
 };
 
+// v0.57 — regexp-match (Racket's regexp-match — inline 2-arg arity in the
+// vectorRefFn form (line 244) + checkString('regexp-match', args[0]) (the v0.1
+// helper at line 106 — pattern checked first, the a-before-b order precedent) +
+// try/catch compile (invalid pattern → SxprError — the all-errors-are-SxprError
+// rule, the string->number precedent) + checkString('regexp-match', args[1])
+// (subject) + the exec result: null → false, else the full exec array as a list
+// ([...m] yields [full-match, group1, ...] — exactly Racket's result-list shape;
+// no /g — exec returns the FIRST match, matching Racket's regexp-match):
+const regexpMatchFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `regexp-match expects 2 arguments, got ${args.length}`); // the vectorRefFn inline arity form (line 244), name-swapped
+  checkString('regexp-match', args[0]); // `regexp-match expects a string, got <v>` — the v0.1 helper (line 106); pattern checked first (the a-before-b order precedent)
+  let re;
+  try {
+    re = new RegExp(args[0]); // no /g — exec returns the first match, matching Racket's regexp-match
+  } catch (e) {
+    throw new SxprError('builtin', `regexp-match expects a valid regular expression, got ${format(args[0])}`); // the all-errors-are-SxprError rule — the string->number precedent
+  }
+  checkString('regexp-match', args[1]); // subject check — same helper, same wording, name-applied
+  const m = re.exec(args[1]);
+  return m === null ? false : [...m]; // null → #f; else [full-match, group1, ...] — Racket's result-list shape
+};
+
+// v0.57 — regexp-replace (Racket's regexp-replace — inline 3-arg arity in the
+// vectorRefFn inline form at arity 3 (the vectorSetFn 3-arg shape at line 252) +
+// checkString('regexp-replace', args[0]) (subject first — Racket's arg order
+// (regexp-replace str rx replacement)) + checkString('regexp-replace', args[1])
+// (pattern) + try/catch compile → 'regexp-replace expects a valid regular
+// expression, got <v>' + checkString('regexp-replace', args[2]) (replacement) +
+// args[0].replace(new RegExp(args[1]), args[2]) — non-global replace = first
+// match only, matching Racket's regexp-replace; returns a string → format
+// renders it RAW):
+const regexpReplaceFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `regexp-replace expects 3 arguments, got ${args.length}`); // the vectorRefFn inline arity form at arity 3 (the vectorSetFn 3-arg shape at line 252), name-swapped
+  checkString('regexp-replace', args[0]); // subject first — Racket's order (regexp-replace str rx replacement); the v0.1 helper (line 106)
+  checkString('regexp-replace', args[1]); // pattern check — same helper, same wording
+  let re;
+  try {
+    re = new RegExp(args[1]); // no /g — first match only, matching Racket's regexp-replace
+  } catch (e) {
+    throw new SxprError('builtin', `regexp-replace expects a valid regular expression, got ${format(args[1])}`); // the all-errors-are-SxprError rule — the string->number precedent
+  }
+  checkString('regexp-replace', args[2]); // replacement check — same helper, same wording
+  return args[0].replace(re, args[2]); // non-global replace — first match only
+};
+
+// v0.57 — regexp-split (Racket's regexp-split — inline 2-arg arity in the
+// vectorRefFn form (line 244) + checkString('regexp-split', args[0]) (subject
+// first — Racket's order (regexp-split str rx)) + checkString('regexp-split',
+// args[1]) (pattern) + try/catch compile → 'regexp-split expects a valid
+// regular expression, got <v>' + args[0].split(new RegExp(args[1])) — array of
+// strings; Racket's (regexp-split "a-b-c" "-") → '("a" "b" "c") → renders
+// (a b c)):
+const regexpSplitFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `regexp-split expects 2 arguments, got ${args.length}`); // the vectorRefFn inline arity form (line 244), name-swapped
+  checkString('regexp-split', args[0]); // subject first — Racket's order (regexp-split str rx); the v0.1 helper (line 106)
+  checkString('regexp-split', args[1]); // pattern check — same helper, same wording
+  let re;
+  try {
+    re = new RegExp(args[1]);
+  } catch (e) {
+    throw new SxprError('builtin', `regexp-split expects a valid regular expression, got ${format(args[1])}`); // the all-errors-are-SxprError rule — the string->number precedent
+  }
+  return args[0].split(re); // array of strings — format renders it as a list
+};
+
+// v0.57 — regexp-quote (Racket's regexp-quote — inline 1-arg arity in the
+// exactFn template form (line 2062) + checkString('regexp-quote', args[0]) +
+// the canonical JS metacharacter-escape idiom String.replace(/…/g, '\\$&')
+// ($& replacement pattern — ES1-standard, verified against the shipped runtime
+// per the v0.53 lesson); Racket's (regexp-quote "a.b") → "a\\.b" → renders raw
+// as a\.b):
+const regexpQuoteFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `regexp-quote expects 1 argument, got ${args.length}`); // the exactFn inline arity form (line 2062), name-swapped
+  checkString('regexp-quote', args[0]); // `regexp-quote expects a string, got <v>` — the v0.1 helper (line 106)
+  return args[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // the canonical JS metacharacter-escape idiom — $& replacement pattern, ES1-standard
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2943,6 +3020,10 @@ export const BUILTIN_TABLE = {
   'bit-xor': bitXorFn,
   'bit-not': bitNotFn,
   'arithmetic-shift': arithmeticShiftFn,
+  'regexp-match': regexpMatchFn,
+  'regexp-replace': regexpReplaceFn,
+  'regexp-split': regexpSplitFn,
+  'regexp-quote': regexpQuoteFn,
 };
 
 export function installGlobals(opts = {}) {

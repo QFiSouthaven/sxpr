@@ -13089,3 +13089,232 @@ Pinned expected stdout — exactly 6 lines (the `define` line prints nothing):
 - `test/output.test.js` + `test/numberpredicates2.test.js` (the v0.55 batteries), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.56 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `bit-and`, `bit-or`, `bit-xor`, `bit-not`, `arithmetic-shift` in sorted position, all typed `builtin` (the §v0.12–§v0.55 precedent).
 - Full-suite verification this session: the v0.56 changes (the five consts + five table entries) were applied to a copy of the shipped tree and `node --test` ran **1245 tests — 1245 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1245, the v0.55 files included; the new v0.56 test file adds its blocks on top when the coder lands them) — every v0.1–v0.55 test passes unchanged, so the five additions break nothing.
+
+## v0.57 — regexp-match, regexp-replace, regexp-split, regexp-quote (Racket regexp family on the JS RegExp engine)
+
+**Scope.** v0.57 adds exactly four builtins — the Racket regexp family, **all four new logic (no aliases)**: **`regexp-match`** (`regexpMatchFn` — inline 2-arg arity in the `vectorRefFn` form (line 244) + `checkString('regexp-match', args[0])` (pattern checked first, the a-before-b order precedent) + try/catch compile + `checkString('regexp-match', args[1])` (subject) + `m === null ? false : [...m]` — the full exec array as a list, exactly Racket's result-list shape; no `/g` — first match only; full contract §v0.57.1), **`regexp-replace`** (`regexpReplaceFn` — inline 3-arg arity (the `vectorRefFn` inline form reused at arity 3 — the shipped 3-arg instance of the same template is `vectorSetFn` at line 252) + subject/pattern/replacement `checkString` in Racket's arg order + try/catch compile + `args[0].replace(re, args[2])` — non-global, first match only; §v0.57.2), **`regexp-split`** (`regexpSplitFn` — inline 2-arg arity + subject-first `checkString` + pattern `checkString` + try/catch compile + `args[0].split(re)`; §v0.57.3) and **`regexp-quote`** (`regexpQuoteFn` — inline 1-arg arity in the `exactFn` template form (line 2062) + `checkString('regexp-quote', args[0])` + the canonical JS metacharacter-escape idiom `args[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')`; §v0.57.4) — none of the four has a shipped antecedent (the table has `string-split`/`string-replace` — the v0.19-era string family — but no `regexp-*` key at all), so every const is fresh logic, not a name-swap of an existing implementation. The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `regexpMatchFn`, `regexpReplaceFn`, `regexpSplitFn`, `regexpQuoteFn`. Table count: 269 → 273 (quoted keys — `'regexp-match': regexpMatchFn,` · `'regexp-replace': regexpReplaceFn,` · `'regexp-split': regexpSplitFn,` · `'regexp-quote': regexpQuoteFn,` — appended after `'arithmetic-shift': arithmeticShiftFn,` (line 2945 — the table's last entry; the v0.34–v0.56 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 269 existing entries and every existing module helper byte-identical).
+
+**Documented engine divergence (fixed by the brief).** Racket ships its own regexp dialect; in this dialect the engine is **JS `RegExp`** — patterns are plain strings (no `pregexp`/`byte-regexp` variants, no `regexp` struct). Where Racket's regexp dialect and JS RegExp differ in syntax, the JS engine's semantics are the dialect's truth; the four names reproduce Racket's CONTRACTS (arg order, first-match-only semantics, result-list shape) on top of the JS engine.
+
+**Corrections made at authoring time (the v0.44/v0.53 correction-history precedent).** One correction this session: the brief's regexp-match checkString row `('x', 2) → 'got x'` is impossible against the shipped `checkString` (line 106 — `if (typeof v !== 'string') throw …`; `format` renders strings raw): with args `('x', 2)` the pattern check on `args[0] = 'x'` PASSES and the SUBJECT check fires, so the true message is `builtin: regexp-match expects a string, got 2` (the master rule — the codebase wins; the row is derived from the code, never beside it). The spec documents both true rows — `(regexp-match 2 'x')` → `got 2` (the pattern-first order row: a non-string `args[0]` fires the pattern check before `args[1]` is examined) and `(regexp-match 'x' 2)` → `got 2` (the subject row) — and the test battery asserts the corrected messages. The brief's other checkString rows (regexp-replace subject/pattern/replacement order rows, regexp-split subject-first row) verify as written. Everything else was re-verified and holds (the v0.45–v0.52, v0.54, v0.56 zero-correction precedent): the four names are not table keys (the live 269-key extraction this session — §v0.57 name-collision check below); the JS API claims (`RegExp`/`exec`/`replace`/`split`/`$&` — ES1-standard) were executed against node this session and hold (the v0.53 lesson — every JS API claim in the brief checked against the shipped runtime); the pinned stdout was re-derived by executing the spec's own algorithm on each example line and then confirmed by running the program through `bin/sxpr.js` on a patched copy (§v0.57.7). The brief's line citations were re-verified against the shipped file: `checkString` at line 106 ✓ (the v0.1 string-check wording `X expects a string, got <format(v)>`), `vectorRefFn` const at line 243 with its inline 2-arg arity at line 244 ✓ (the brief's "line 244" names the arity line itself — the v0.56 exactFn citation precedent), `exactFn` const at line 2061 with its inline 1-arg arity at line 2062 ✓, and the `SxprError` composition rule re-read from `src/errors.js` ✓ (`new SxprError('builtin', msg)` → `err.message === 'builtin: ' + msg` — tests assert the composed string).
+
+All four are **pure functions**: no new value classes (the match result is a plain JS array — the dialect's list representation; the replace/quote results are plain strings; the no-match result is `false` → `#f`), no new error phase (every v0.57 error is `'builtin'` — the v0.12+ convention via the inline arity templates, `checkString` line 106, and the try/catch → `SxprError` rethrow), and **no import change** — the new code uses only already-imported names (`SxprError` line 1; `format` line 2) plus the module-local helper `checkString` (line 106). §1–§7 and §v0.2–§v0.56 remain in force verbatim; this section extends §3.10 (builtin table: 269 → 273 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.56 (single-file version — the v0.48–v0.56 precedent: `src/index.js` needs no change because the new test imports only `installGlobals`/`runSource`/`SxprError`, all already exported by the barrel).
+
+**Files touched by v0.57** (every other path in the tree stays byte-identical to v0.56):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four new consts `regexpMatchFn` / `regexpReplaceFn` / `regexpSplitFn` / `regexpQuoteFn`, appended after `arithmeticShiftFn` (the v0.56 const, line 2529) and before the `// BUILTIN_TABLE entries:` comment (line 2531), per the §v0.19–§v0.56 named-const precedent and the §v0.57.1–§v0.57.4 code blocks; four entries appended to `BUILTIN_TABLE` (269 → 273, §v0.57.5); the 269 existing entries and every existing module helper byte-identical (the §v0.13–§v0.56 precedent); **no import change** — the new code uses only `SxprError` (line 1), `format` (line 2) and `checkString` (line 106) |
+| `test/regexp.test.js` | create — the §v0.57.1–§v0.57.4 battery: value rows for all four (match: `("b","abc")` → `["b"]` + the group row `("a(b)c","abc")` → `["abc","b"]` + `("z","abc")` → `false` + first-only `("a","aaa")` → `["a"]`; replace: `("abc","b","X")` → `"aXc"` + first-only `("aaa","a","z")` → `"zaa"`; split: `("a-b-c","-")` → `["a","b","c"]` + `("hello world"," ")` → `["hello","world"]`; quote: `("a.b")` → `"a\\.b"` + `("a+b")` → `"a\\+b"` + `("[x]")` → `"\\[x\\]"`) + arity rows for all four (`'regexp-match expects 2 arguments, got 0/1/3'`, `'regexp-replace expects 3 arguments, got 0/1/2/4'`, `'regexp-split expects 2 arguments, got 0/1/3'`, `'regexp-quote expects 1 argument, got 0/2'`) + checkString rows incl. the order rows (regexp-match `('x',2)` → `'got 2'` — the §v0.57 correction, plus the pattern-first row `(2,'x')` → `'got 2'`; regexp-replace `(1,'b','X')` → `'got 1'` subject-first, `('abc',1,'X')` → pattern row, `('abc','b',1)` → replacement row; regexp-split `(1,'-')` → subject-first) + invalid-pattern rows for the three compiling names (`'regexp-match expects a valid regular expression, got ['` etc.). The v0.56 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson) |
+| `examples/v57.sxpr` | create — the §v0.57.7 program (FIXED by the brief); header comment pins the 5-line expected stdout (the `;`-comment style of `examples/v56.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.56 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no `bin` change (the §v0.13–§v0.56 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 269-key table).** All four names — `regexp-match`, `regexp-replace`, `regexp-split`, `regexp-quote` — are **NOT** existing `BUILTIN_TABLE` keys, and the four const names (`regexpMatchFn`/`regexpReplaceFn`/`regexpSplitFn`/`regexpQuoteFn`) are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.56 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **269** and membership checks for all four names return **false** — confirming the orchestrator's check. The table's only near-neighbours are `string-split` and `string-replace` (the v0.19-era string family — different names, different semantics, no alias relationship); there is no `regexp-*` key at all. Table count: 269 → 273 (verified by execution this session — the four consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 273).
+
+### v0.57.1 `regexp-match` — Racket's regexp-match on the JS RegExp engine (src/builtins.js)
+
+The new const, appended after `arithmeticShiftFn` (the v0.56 const, line 2529) and before the `// BUILTIN_TABLE entries:` comment (line 2531):
+
+```js
+// v0.57 — regexp-match (Racket's regexp-match — inline 2-arg arity in the
+// vectorRefFn form (line 244) + checkString('regexp-match', args[0]) (the v0.1
+// helper at line 106 — pattern checked first, the a-before-b order precedent) +
+// try/catch compile (invalid pattern → SxprError — the all-errors-are-SxprError
+// rule, the string->number precedent) + checkString('regexp-match', args[1])
+// (subject) + the exec result: null → false, else the full exec array as a list
+// ([...m] yields [full-match, group1, ...] — exactly Racket's result-list shape;
+// no /g — exec returns the FIRST match, matching Racket's regexp-match):
+const regexpMatchFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `regexp-match expects 2 arguments, got ${args.length}`); // the vectorRefFn inline arity form (line 244), name-swapped
+  checkString('regexp-match', args[0]); // `regexp-match expects a string, got <v>` — the v0.1 helper (line 106); pattern checked first (the a-before-b order precedent)
+  let re;
+  try {
+    re = new RegExp(args[0]); // no /g — exec returns the first match, matching Racket's regexp-match
+  } catch (e) {
+    throw new SxprError('builtin', `regexp-match expects a valid regular expression, got ${format(args[0])}`); // the all-errors-are-SxprError rule — the string->number precedent
+  }
+  checkString('regexp-match', args[1]); // subject check — same helper, same wording, name-applied
+  const m = re.exec(args[1]);
+  return m === null ? false : [...m]; // null → #f; else [full-match, group1, ...] — Racket's result-list shape
+};
+```
+
+Semantics and check stack: inline 2-arg arity in the `vectorRefFn` form (line 244 — `if (args.length !== 2) throw new SxprError('builtin', \`X expects 2 arguments, got ${args.length}\`)`, name-swapped; NOT `listArity` — the brief fixes the inline form) + `checkString('regexp-match', args[0])` (the v0.1 helper at line 106 — `regexp-match expects a string, got <format(v)>`; **pattern checked first**, the a-before-b order precedent) + compile `args[0]` inside try/catch — on failure `throw new SxprError('builtin', \`regexp-match expects a valid regular expression, got ${format(args[0])}\`)` (the all-errors-are-SxprError rule, the `string->number` precedent — a JS `SyntaxError` never escapes) + `checkString('regexp-match', args[1])` (subject — same helper, same wording, name-applied) + `return m === null ? false : [...m]`. **The group-list return shape (documented):** the spread `[...m]` yields `[full-match, group1, ...]` — exactly Racket's result-list shape (Racket's `(regexp-match "a(b)c" "abc")` → `'("abc" "b")`; the dialect returns `("abc" "b")`). **First-match-only (documented):** no `/g` — `exec` returns the FIRST match, matching Racket's `regexp-match` (`(regexp-match "a" "aaa")` → `("a")`). Racket rows reproduced: `(regexp-match "b" "abc")` → `("b")`, `(regexp-match "z" "abc")` → `#f`, `(regexp-match "a" "aaa")` → `("a")`.
+
+| call | result | note |
+|---|---|---|
+| `(regexp-match "b" "abc")` | `("b")` | example line 1 — `exec("b","abc")` → `["b"]` |
+| `(regexp-match "z" "abc")` | `#f` | example line 2 — `exec("z","abc")` → `null` → `false` |
+| `(regexp-match "a(b)c" "abc")` | `("abc" "b")` | the group row — `[full-match, group1]`, Racket's result-list shape |
+| `(regexp-match "a" "aaa")` | `("a")` | first match only — no `/g` |
+
+Table entry: `'regexp-match': regexpMatchFn,` (quoted key — the v0.34–v0.56 quoted-key table style).
+
+### v0.57.2 `regexp-replace` — Racket's regexp-replace: non-global replace on the JS RegExp engine (src/builtins.js)
+
+The new const, appended after `regexpMatchFn`:
+
+```js
+// v0.57 — regexp-replace (Racket's regexp-replace — inline 3-arg arity in the
+// vectorRefFn inline form at arity 3 (the vectorSetFn 3-arg shape at line 252) +
+// checkString('regexp-replace', args[0]) (subject first — Racket's arg order
+// (regexp-replace str rx replacement)) + checkString('regexp-replace', args[1])
+// (pattern) + try/catch compile → 'regexp-replace expects a valid regular
+// expression, got <v>' + checkString('regexp-replace', args[2]) (replacement) +
+// args[0].replace(new RegExp(args[1]), args[2]) — non-global replace = first
+// match only, matching Racket's regexp-replace; returns a string → format
+// renders it RAW):
+const regexpReplaceFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `regexp-replace expects 3 arguments, got ${args.length}`); // the vectorRefFn inline arity form at arity 3 (the vectorSetFn 3-arg shape at line 252), name-swapped
+  checkString('regexp-replace', args[0]); // subject first — Racket's order (regexp-replace str rx replacement); the v0.1 helper (line 106)
+  checkString('regexp-replace', args[1]); // pattern check — same helper, same wording
+  let re;
+  try {
+    re = new RegExp(args[1]); // no /g — first match only, matching Racket's regexp-replace
+  } catch (e) {
+    throw new SxprError('builtin', `regexp-replace expects a valid regular expression, got ${format(args[1])}`); // the all-errors-are-SxprError rule — the string->number precedent
+  }
+  checkString('regexp-replace', args[2]); // replacement check — same helper, same wording
+  return args[0].replace(re, args[2]); // non-global replace — first match only
+};
+```
+
+Semantics and check stack: inline 3-arg arity — the `vectorRefFn` inline form (line 244) reused at arity 3 (the shipped 3-arg instance of the same template is `vectorSetFn` at line 252 — `vector-set! expects 3 arguments, got ${args.length}`; the brief pins the vectorRefFn form at arity 3) + `checkString('regexp-replace', args[0])` (**subject first** — Racket's arg order `(regexp-replace str rx replacement)`) + `checkString('regexp-replace', args[1])` (pattern) + try/catch compile → `regexp-replace expects a valid regular expression, got <format(args[1])>` + `checkString('regexp-replace', args[2])` (replacement) + `return args[0].replace(re, args[2])`. **First-match-only (documented):** non-global replace — `new RegExp(pattern)` without `/g` replaces the first match only, matching Racket's `regexp-replace` (Racket's `(regexp-replace "aaa" "a" "z")` → `"zaa"`). Returns a string → `format` renders it RAW (no quotes — the v0.1 format contract). Racket rows reproduced: `(regexp-replace "abc" "b" "X")` → `"aXc"`, `(regexp-replace "aaa" "a" "z")` → `"zaa"`.
+
+| call | result | note |
+|---|---|---|
+| `(regexp-replace "abc" "b" "X")` | `aXc` | example line 3 via `(define r …)` — raw string render |
+| `(regexp-replace "aaa" "a" "z")` | `zaa` | first-only row — Racket's `(regexp-replace "aaa" "a" "z")` → `"zaa"` |
+
+Table entry: `'regexp-replace': regexpReplaceFn,` (quoted key).
+
+### v0.57.3 `regexp-split` — Racket's regexp-split: subject-first split on the JS RegExp engine (src/builtins.js)
+
+The new const, appended after `regexpReplaceFn`:
+
+```js
+// v0.57 — regexp-split (Racket's regexp-split — inline 2-arg arity in the
+// vectorRefFn form (line 244) + checkString('regexp-split', args[0]) (subject
+// first — Racket's order (regexp-split str rx)) + checkString('regexp-split',
+// args[1]) (pattern) + try/catch compile → 'regexp-split expects a valid
+// regular expression, got <v>' + args[0].split(new RegExp(args[1])) — array of
+// strings; Racket's (regexp-split "a-b-c" "-") → '("a" "b" "c") → renders
+// (a b c)):
+const regexpSplitFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `regexp-split expects 2 arguments, got ${args.length}`); // the vectorRefFn inline arity form (line 244), name-swapped
+  checkString('regexp-split', args[0]); // subject first — Racket's order (regexp-split str rx); the v0.1 helper (line 106)
+  checkString('regexp-split', args[1]); // pattern check — same helper, same wording
+  let re;
+  try {
+    re = new RegExp(args[1]);
+  } catch (e) {
+    throw new SxprError('builtin', `regexp-split expects a valid regular expression, got ${format(args[1])}`); // the all-errors-are-SxprError rule — the string->number precedent
+  }
+  return args[0].split(re); // array of strings — format renders it as a list
+};
+```
+
+Semantics and check stack: inline 2-arg arity in the `vectorRefFn` form (line 244, name-swapped) + `checkString('regexp-split', args[0])` (**subject first** — Racket's order `(regexp-split str rx)`) + `checkString('regexp-split', args[1])` (pattern) + try/catch compile → `regexp-split expects a valid regular expression, got <format(args[1])>` + `return args[0].split(re)` — array of strings; Racket's `(regexp-split "a-b-c" "-")` → `'("a" "b" "c")` → renders `(a b c)`.
+
+| call | result | note |
+|---|---|---|
+| `(regexp-split "a-b-c" "-")` | `(a b c)` | example line 5 — `["a","b","c"]` |
+| `(regexp-split "hello world" " ")` | `(hello world)` | space-split row — `["hello","world"]` |
+
+Table entry: `'regexp-split': regexpSplitFn,` (quoted key).
+
+### v0.57.4 `regexp-quote` — Racket's regexp-quote: the canonical JS metacharacter-escape idiom (src/builtins.js)
+
+The new const, appended after `regexpSplitFn`:
+
+```js
+// v0.57 — regexp-quote (Racket's regexp-quote — inline 1-arg arity in the
+// exactFn template form (line 2062) + checkString('regexp-quote', args[0]) +
+// the canonical JS metacharacter-escape idiom String.replace(/…/g, '\\$&')
+// ($& replacement pattern — ES1-standard, verified against the shipped runtime
+// per the v0.53 lesson); Racket's (regexp-quote "a.b") → "a\\.b" → renders raw
+// as a\.b):
+const regexpQuoteFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `regexp-quote expects 1 argument, got ${args.length}`); // the exactFn inline arity form (line 2062), name-swapped
+  checkString('regexp-quote', args[0]); // `regexp-quote expects a string, got <v>` — the v0.1 helper (line 106)
+  return args[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // the canonical JS metacharacter-escape idiom — $& replacement pattern, ES1-standard
+};
+```
+
+Semantics and check stack: inline 1-arg arity in the `exactFn` template form (line 2062 — `if (args.length !== 1) throw new SxprError('builtin', \`X expects 1 argument, got ${args.length}\`)`, name-swapped) + `checkString('regexp-quote', args[0])` (the v0.1 helper at line 106) + `return args[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')` — the canonical JS metacharacter-escape idiom (String.replace with a `$&` replacement pattern — ES1-standard, verified against the shipped runtime per the v0.53 lesson). Racket's `(regexp-quote "a.b")` → `"a\\.b"` → renders raw as `a\.b`.
+
+| call | result | note |
+|---|---|---|
+| `(regexp-quote "a.b")` | `a\.b` | example line 6 — the dot escaped |
+| `(regexp-quote "a+b")` | `a\+b` | |
+| `(regexp-quote "[x]")` | `\[x\]` | |
+
+Table entry: `'regexp-quote': regexpQuoteFn,` (quoted key).
+
+### v0.57.5 Table entries (269 → 273)
+
+`'regexp-match': regexpMatchFn,` · `'regexp-replace': regexpReplaceFn,` · `'regexp-split': regexpSplitFn,` · `'regexp-quote': regexpQuoteFn,` — quoted keys, appended after `'arithmetic-shift': arithmeticShiftFn,` (line 2945 — the table's last entry; the v0.34–v0.56 quoted-key table style). Table count: 269 → 273, verified by execution this session (the four consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 273).
+
+### v0.57.6 Exact-errors table (every v0.57 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `regexp-match` | `(regexp-match)` | `builtin: regexp-match expects 2 arguments, got 0` |
+| `regexp-match` | `(regexp-match "b")` | `builtin: regexp-match expects 2 arguments, got 1` |
+| `regexp-match` | `(regexp-match "b" "abc" "x")` | `builtin: regexp-match expects 2 arguments, got 3` |
+| `regexp-match` | `(regexp-match 2 "abc")` | `builtin: regexp-match expects a string, got 2` (the pattern-first order row — args[0] checked before args[1]) |
+| `regexp-match` | `(regexp-match "x" 2)` | `builtin: regexp-match expects a string, got 2` (the subject row — pattern `"x"` passes `checkString` and compiles; the subject check fires — the brief's `('x',2) → 'got x'` corrected at authoring time) |
+| `regexp-match` | `(regexp-match "[" "abc")` | `builtin: regexp-match expects a valid regular expression, got [` |
+| `regexp-match` | `(regexp-match "[" 2)` | `builtin: regexp-match expects a valid regular expression, got [` (the compile-before-subject order row — the invalid-pattern error fires before the subject check) |
+| `regexp-replace` | `(regexp-replace)` | `builtin: regexp-replace expects 3 arguments, got 0` |
+| `regexp-replace` | `(regexp-replace "abc")` | `builtin: regexp-replace expects 3 arguments, got 1` |
+| `regexp-replace` | `(regexp-replace "abc" "b")` | `builtin: regexp-replace expects 3 arguments, got 2` |
+| `regexp-replace` | `(regexp-replace "abc" "b" "X" "Y")` | `builtin: regexp-replace expects 3 arguments, got 4` |
+| `regexp-replace` | `(regexp-replace 1 "b" "X")` | `builtin: regexp-replace expects a string, got 1` (the subject-first order row — Racket's arg order `(regexp-replace str rx replacement)`) |
+| `regexp-replace` | `(regexp-replace "abc" 1 "X")` | `builtin: regexp-replace expects a string, got 1` (the pattern row — subject passes, pattern check fires) |
+| `regexp-replace` | `(regexp-replace "abc" "b" 1)` | `builtin: regexp-replace expects a string, got 1` (the replacement row — subject and pattern pass, replacement check fires) |
+| `regexp-replace` | `(regexp-replace "abc" "[" "X")` | `builtin: regexp-replace expects a valid regular expression, got [` |
+| `regexp-split` | `(regexp-split)` | `builtin: regexp-split expects 2 arguments, got 0` |
+| `regexp-split` | `(regexp-split "a-b-c")` | `builtin: regexp-split expects 2 arguments, got 1` |
+| `regexp-split` | `(regexp-split "a-b-c" "-" "x")` | `builtin: regexp-split expects 2 arguments, got 3` |
+| `regexp-split` | `(regexp-split 1 "-")` | `builtin: regexp-split expects a string, got 1` (the subject-first order row — Racket's order `(regexp-split str rx)`) |
+| `regexp-split` | `(regexp-split "a-b-c" 1)` | `builtin: regexp-split expects a string, got 1` (the pattern row) |
+| `regexp-split` | `(regexp-split "a-b-c" "[")` | `builtin: regexp-split expects a valid regular expression, got [` |
+| `regexp-quote` | `(regexp-quote)` | `builtin: regexp-quote expects 1 argument, got 0` |
+| `regexp-quote` | `(regexp-quote "a" "b")` | `builtin: regexp-quote expects 1 argument, got 2` |
+| `regexp-quote` | `(regexp-quote 1)` | `builtin: regexp-quote expects a string, got 1` |
+
+All 24 rows verified by execution this session (the four consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson; strings raw — `got x`, never `"x"`, the v0.40 lesson). Every row is phase `'builtin'` (the v0.12+ convention — the inline arity templates for all four names, `checkString`'s `X expects a string, got <format(v)>` wording for the type rows, and the try/catch → `SxprError` rethrow wording `X expects a valid regular expression, got <v>` for the three compiling names — the `string->number` all-errors-are-SxprError precedent).
+
+### v0.57.7 `examples/v57.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these six lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line prints nothing and every other line is a `display` form, so no echo lines are emitted and no merge complications arise; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (regexp-match "b" "abc"))
+(display (regexp-match "z" "abc"))
+(define r (regexp-replace "abc" "b" "X"))
+(display r)
+(display (regexp-split "a-b-c" "-"))
+(display (regexp-quote "a.b"))
+```
+
+Pinned expected stdout — exactly 5 lines (the `define` line prints nothing):
+
+```
+(b)
+#f
+aXc
+(a b c)
+a\.b
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line: line 1 `regexpMatchFn(["b","abc"])` → `exec("b","abc")` → `["b"]` → `format` → `(b)`; line 2 `regexpMatchFn(["z","abc"])` → `null` → `false` → `#f`; line 3 `(define r (regexpReplaceFn(["abc","b","X"])))` → `"aXc"`, `define` silent; line 4 `(display r)` → `aXc` (strings render raw — the v0.1 format contract); line 5 `regexpSplitFn(["a-b-c","-"])` → `["a","b","c"]` → `(a b c)`; line 6 `regexpQuoteFn(["a.b"])` → `"a\.b"` → `a\.b`. The v0.55 merge lesson (§v0.55.10) does not apply here: every non-`define` line is a `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each line contributes exactly its own `format(v) + '\n'` and nothing merges. Confirmed by execution this session: the program was run through `bin/sxpr.js` on a copy of the shipped module with the four consts and four table entries added — the captured stdout is `(b)\n#f\naXc\n(a b c)\na\.b\n`, exactly the five pinned lines. The v0.57 brief was pre-grounded against the shipped code this session (the full 269-key extraction plus the exact source bodies at lines 106/244/2062 — `checkString`, `vectorRefFn`, `exactFn`); every check stack is quoted in the brief and re-verified by direct read this session; the `RegExp`/`exec`/`replace`/`split`/`$&` claims (ES1-standard) were executed against node this session and hold (the v0.53 lesson).
+
+### v0.57.8 v0.1–v0.56 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.56 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/regexp.test.js`: created in v0.57 — the §v0.57.1–§v0.57.4 battery (full description in the files table above); the v0.56 harness shape (`installGlobals({ write: () => {} })` + direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw, the v0.40 lesson).
+- `test/bitwise.test.js` (the v0.56 battery), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.57 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `regexp-match`, `regexp-replace`, `regexp-split`, `regexp-quote` in sorted position, all typed `builtin` (the §v0.12–§v0.56 precedent).
+- Full-suite verification this session: the v0.57 changes (the four consts + four table entries) were applied to a copy of the shipped tree and `node --test` ran **1255 tests — 1255 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1255, the v0.56 `test/bitwise.test.js` included; the new v0.57 test file adds its blocks on top when the coder lands them) — every v0.1–v0.56 test passes unchanged, so the four additions break nothing.

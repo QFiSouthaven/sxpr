@@ -1,0 +1,17 @@
+; v57.sxpr — v0.57 feature tour (SPEC.md §v0.57)
+; Run: node bin/sxpr.js examples/v57.sxpr
+; Pinned expected stdout — exactly the 5 lines after this comment block
+; (the (define r (regexp-replace "abc" "b" "X")) line prints nothing; every other
+; line is a display form, so no §5 echo lines are emitted and nothing merges):
+; (b)
+; #f
+; aXc
+; (a b c)
+; a\.b
+
+(display (regexp-match "b" "abc"))
+(display (regexp-match "z" "abc"))
+(define r (regexp-replace "abc" "b" "X"))
+(display r)
+(display (regexp-split "a-b-c" "-"))
+(display (regexp-quote "a.b"))
