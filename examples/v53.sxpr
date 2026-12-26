@@ -1,0 +1,26 @@
+; v53.sxpr — v0.53 feature tour (SPEC.md §v0.53)
+; Run: node bin/sxpr.js examples/v53.sxpr
+; Pinned expected stdout — exactly the 10 lines after this comment block
+; (the (define kept (remv 2 (quote (1 2 3 2)))) line prints nothing):
+; #t
+; #f
+; #t
+; #f
+; #t
+; #f
+; #t
+; #f
+; (1 3)
+; (1 3)
+
+(display (real? 5))
+(display (real? "five"))
+(display (rational? 3.5))
+(display (rational? (/ 0 0)))
+(display (nan? (/ 0 0)))
+(display (nan? 5))
+(display (infinite? (string->number "Infinity")))
+(display (finite? (string->number "Infinity")))
+(define kept (remv 2 (quote (1 2 3 2))))
+(display kept)
+(display (remq 2 (quote (1 2 3))))

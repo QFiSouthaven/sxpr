@@ -11959,3 +11959,315 @@ Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
 - `test/aliases.test.js` (the v0.51 battery), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/void.test.js` (v0.47), `test/finalnames.test.js` (v0.48): their consts (`andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`) stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.52 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `exact-round`, `exact-truncate`, `exact-floor`, `exact-ceiling`, `negate`, `square` in sorted position, all typed `builtin` (the §v0.12–§v0.51 precedent).
 - Full-suite verification this session: the v0.52 changes (the six consts + six table entries) were applied to a copy of the shipped tree and `node --test` ran **1200 tests — 1200 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count includes `test/aliases.test.js`'s 12 rows on top of the v0.51 spec's 1188) — every v0.1–v0.51 test passes unchanged, so the six additions break nothing; `test/mathaliases.test.js`'s own rows land on top when the coder creates it.
+
+## v0.53 — real?, rational?, nan?, infinite?, finite?, remv, remq (number-predicate tower + removal aliases)
+
+**Scope.** v0.53 adds exactly seven builtins — **`real?`** (`realQFn` — Racket's `real?`: `numberQFn`'s exact stack (the `predicateQ` factory at lines 511–517 — comment at 511, function at 512 — with the factory call copied and the name swapped: `predicateQ('real?', (v) => typeof v === 'number')`; a **pure alias** of `number?`'s test — Racket's `real?` is `#t` for every float including `NaN` and `±Infinity`, and the dialect's float-only number tower matches exactly), **`rational?`** (`rationalQFn` — the same factory with a refined test: `predicateQ('rational?', (v) => typeof v === 'number' && Number.isFinite(v))` — Racket's `(rational? +nan.0)` and `(rational? +inf.0)` are `#f`; the finiteness guard reproduces that, and in the dialect's float-only model every finite number IS a rational, so `rational?` ≡ `finite?` — the documented lattice relation the test cross-checks), **`nan?`** (`nanQFn` — the factory plus the v0.12 `checkNumberB` (line 300): `predicateQ('nan?', (v) => { checkNumberB('nan?', v); return Number.isNaN(v); })` — Racket's `(nan? 'a)` contract violation maps to the dialect's builtin-phase throw), **`infinite?`** (`infiniteQFn` — the factory plus `checkNumberB`; the test is `v === Infinity || v === -Infinity` — **JS has no `Number.isInfinite`**: the brief's `Number.isInfinite(v)` wording is corrected at authoring time per the master rule (the codebase/JS truth wins — verified by execution this session, `Number.isInfinite is not a function`); the corrected test is `#f` for `NaN` (matching Racket's `(infinite? +nan.0)` → `#f`) and `#t` for `±Infinity`), **`finite?`** (`finiteQFn` — the factory plus `checkNumberB`: `Number.isFinite` — `NaN` → `#f` (Racket agrees), `±Infinity` → `#f`, every other number → `#t`), **`remv`** (`remvFn` — `removeFn`'s exact stack (line 858 — `listArity` + `checkListArg` + `filter`) with the name swapped: `listArity('remv', args, 2); const [x, lst] = args; checkListArg('remv', '', lst); return lst.filter((el) => !deepEqual(el, x));` — the `deepEqual` comparison is correct because `eqvQFn` (line 2053) is itself `deepEqual(args[0], args[1])` — the v0.48 `eqv?` ≡ `equal?` fact — and Racket's `remv` filters by `eqv?`), and **`remq`** (`remqFn` — `removeFn`'s structure with the comparison swapped to `eqValues` (the shared comparator at lines 669–675 that `eqFn` at line 676 wraps — numbers/strings by `===`, `Sym` by name, everything else by reference identity): `lst.filter((el) => !eqValues(el, x))` — the headline divergence row: `(remv (quote (a)) (quote (1 (a) 2)))` → `(1 2)` but `(remq (quote (a)) (quote (1 (a) 2)))` → `(1 (a) 2)` — two distinct arrays are never `eqValues`-equal). Two are pure aliases (the v0.51 alias-batch precedent — the source stack copied with the name swapped into the arity message: `real?` from `number?`, `remv` from `remove`); `rational?`, `nan?`, `infinite?`, `finite?` are new predicate bodies built on the shipped `predicateQ` factory (`nan?`/`infinite?`/`finite?` additionally on the v0.12 `checkNumberB`), and `remq` is `remove`'s structure with the comparison swapped to `eqValues` (the `memq`-vs-`member` precedent, v0.32, applied to `remove`). All seven are **pure functions**: no port access, no new value classes, no new module helpers (every check reuses existing helpers — `predicateQ` line 512, `checkNumberB` line 300, `listArity` line 100, `checkListArg` line 112, `deepEqual` line 165, `eqValues` line 669), and no new error phase (every error uses the existing `'builtin'` phase — the v0.12+ convention). The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `realQFn`, `rationalQFn`, `nanQFn`, `infiniteQFn`, `finiteQFn`, `remvFn`, `remqFn`. Table count: 246 → 253 (quoted keys — `'real?': realQFn,` · `'rational?': rationalQFn,` · `'nan?': nanQFn,` · `'infinite?': infiniteQFn,` · `'finite?': finiteQFn,` · `'remv': remvFn,` · `'remq': remqFn,` — appended after `'square': squareFn,` at line 2655 — the v0.34–v0.52 quoted-key table style). §1–§7 and §v0.2–§v0.52 remain in force verbatim; this section extends §3.10 (builtin table: 246 → 253 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.52 (single-file version — the v0.48/v0.51/v0.52 precedent: `src/index.js` needs no change because the new tests import only `installGlobals`/`runSource`/`SxprError`/`format`/`Sym`, all already exported by the barrel).
+
+**Files touched by v0.53** (every other path in the tree stays byte-identical to v0.52):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — seven new consts `realQFn` / `rationalQFn` / `nanQFn` / `infiniteQFn` / `finiteQFn` / `remvFn` / `remqFn` appended after `squareFn` (the v0.52 const, lines 2258–2262) and before the `// BUILTIN_TABLE entries:` comment (line 2264), per the §v0.19–§v0.52 named-const precedent and the §v0.53.1–§v0.53.7 code blocks; seven entries appended to `BUILTIN_TABLE` (246 → 253, §v0.53.8); the 246 existing entries and every existing module helper byte-identical (the §v0.13–§v0.52 precedent); **no import change** — the seven consts use only module-local helpers (`predicateQ` line 512, `checkNumberB` line 300, `listArity` line 100, `checkListArg` line 112, `deepEqual` line 165, `eqValues` line 669) — not even `SxprError` is touched directly (every throw routes through a helper) |
+| `test/numberpredicates.test.js` | create — the §v0.53.1–§v0.53.5 battery (8 `test()` blocks): value rows for `real?` (incl. the `NaN` and `±Infinity` → `#t` rows), `rational?` (incl. `NaN` and `±Infinity` → `#f`), `nan?` (`NaN` → `#t`, `5` → `#f`, `Infinity` → `#f`), `infinite?` (`±Infinity` → `#t`, `NaN` → `#f`, `5` → `#f`), `finite?` (`5` → `#t`, `NaN` → `#f`, `±Infinity` → `#f`) + the `real?` ≡ `number?` cross-check over a value set + the `rational?` ≡ `finite?` cross-check over `[5, -3.5, 0, NaN, Infinity, -Infinity]` + arity and type error rows with exact messages for all five (the §v0.53.9 table — raw rendering; `real?`/`rational?` carry arity rows only, their tests accept any value) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 integrate-round lesson); the `-Infinity` `runSource` rows use `(string->number "-Infinity")` — the lexer has no `-Infinity` literal (it tokenizes as a symbol; `eval: unbound symbol: -Infinity`, verified this session); error rows assert `err.phase === 'builtin'` and the exact message |
+| `test/removal.test.js` | create — the §v0.53.6–§v0.53.7 battery (5 `test()` blocks): `remv` value rows (incl. the input-never-mutated proof) + `remv` ≡ `remove` cross-check over six `(x, lst)` pairs; `remq` value rows incl. the string row `(remq "ab" (quote ("ab" "cd")))` → `(cd)` and the headline `eq?`/`equal?` divergence row `(remv (quote (a)) (quote (1 (a) 2)))` → `(1 2)` vs. `(remq (quote (a)) (quote (1 (a) 2)))` → `(1 (a) 2)`; arity + list-check error rows for both names (the §v0.53.9 table — exact messages, raw rendering) |
+| `examples/v53.sxpr` | create — the §v0.53.10 program (FIXED by the brief); header comment pins the 10-line expected stdout (the `;`-comment style of `examples/v52.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.52 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the seven new names are auto-defined with no `bin` change (the §v0.13–§v0.52 precedent); `src/index.js` needs no change because the new tests import only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 246-key table).** `real?`, `rational?`, `nan?`, `infinite?`, `finite?`, `remv` and `remq` are **NOT** existing `BUILTIN_TABLE` keys, and `realQFn`/`rationalQFn`/`nanQFn`/`infiniteQFn`/`finiteQFn`/`remvFn`/`remqFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.52 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **246** and membership checks for all seven names return **false**. The table has `number?`/`equal?`/`eq?`/`eqv?`/`remove` but none of the seven — confirming the orchestrator's check. Table count: 246 → 253 (verified by execution this session — the seven consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 253).
+
+### v0.53.1 `real?` — Racket's real?: number?'s test under its Racket name (src/builtins.js)
+
+The new const, appended after `squareFn` (the v0.52 const, lines 2258–2262) and before the `// BUILTIN_TABLE entries:` comment (line 2264):
+
+```js
+// v0.53 — real? (Racket's real? — numberQFn's exact test (the predicateQ factory at
+// line 511/518) under its Racket name: predicateQ('real?', (v) => typeof v === 'number').
+// Racket's real? is #t for every float including NaN and ±Infinity — the dialect's
+// float-only number tower matches exactly.
+const realQFn = predicateQ('real?', (v) => typeof v === 'number');
+```
+
+Semantics and check stack: `numberQFn`'s exact stack (line 518 — the `predicateQ` factory at lines 511–517, whose arity message is `X expects 1 argument, got <n>` at the `'builtin'` phase) with the name swapped: `predicateQ('real?', (v) => typeof v === 'number')`. The factory supplies the arity check (`real? expects 1 argument, got <n>`); the test is `numberQFn`'s own — a **pure alias** of `number?`'s test (the v0.51 alias-batch precedent: a new factory call with the name swapped, NOT a shared reference to `numberQFn`). Racket's `real?` is `#t` for every float including `NaN` and `±Infinity` — the dialect's float-only number tower matches exactly (there is no non-real number to diverge on).
+
+| call | result | note |
+|---|---|---|
+| `(real? 5)` | `#t` | example program line 1 |
+| `(real? "five")` | `#f` | example program line 2 |
+| `(real? -3.5)` | `#t` | |
+| `(real? 0)` | `#t` | |
+| `(real? (/ 0 0))` | `#t` | `(/ 0 0)` → `NaN` (fold's raw JS division, line 28) — `NaN` is a number → `#t` (Racket's `(real? +nan.0)` → `#t`) |
+| `(real? (string->number "Infinity"))` | `#t` | Racket's `(real? +inf.0)` → `#t` |
+| `(real? (string->number "-Infinity"))` | `#t` | Racket's `(real? -inf.0)` → `#t` |
+| `(real? #t)` | `#f` | |
+| `(real? (quote a))` | `#f` | |
+| `(real? (quote ()))` | `#f` | |
+| `(real? (void))` | `#f` | |
+| `(number? 5)` | `#t` | the source builtin — identical result over the whole value set (cross-check) |
+
+Table entry: `'real?': realQFn,` (quoted key — the v0.34–v0.52 quoted-key table style).
+
+### v0.53.2 `rational?` — Racket's rational?: the finiteness-guarded predicate (src/builtins.js)
+
+The new const, appended after `realQFn`:
+
+```js
+// v0.53 — rational? (Racket's rational? — the same factory with a refined test:
+// typeof v === 'number' && Number.isFinite(v)). Racket's (rational? +nan.0) and
+// (rational? +inf.0) are #f — the finiteness guard reproduces that; in the dialect's
+// float-only model every finite number IS a rational, so rational? ≡ finite? — the
+// documented lattice relation the test cross-checks.
+const rationalQFn = predicateQ('rational?', (v) => typeof v === 'number' && Number.isFinite(v));
+```
+
+Semantics and check stack: the same `predicateQ` factory (line 512) with a **refined test**: `typeof v === 'number' && Number.isFinite(v)`. Racket's `(rational? +nan.0)` and `(rational? +inf.0)` are `#f` — the `Number.isFinite` guard reproduces that exactly. In the dialect's float-only model every finite number IS a rational (there are no rationals outside the float tower), so `rational?` ≡ `finite?` — the documented lattice relation: `real?` ⊃ `rational?` = `finite?` (`NaN`/`±Infinity` are real-but-not-rational). The test cross-checks `rational?` ≡ `finite?` over `[5, -3.5, 0, NaN, Infinity, -Infinity]`.
+
+| call | result | note |
+|---|---|---|
+| `(rational? 3.5)` | `#t` | example program line 3 |
+| `(rational? (/ 0 0))` | `#f` | example program line 4 — `NaN` fails the finiteness guard (Racket's `(rational? +nan.0)` → `#f`) |
+| `(rational? 5)` | `#t` | |
+| `(rational? 0)` | `#t` | |
+| `(rational? -3.5)` | `#t` | |
+| `(rational? (string->number "Infinity"))` | `#f` | Racket's `(rational? +inf.0)` → `#f` |
+| `(rational? (string->number "-Infinity"))` | `#f` | Racket's `(rational? -inf.0)` → `#f` |
+| `(rational? "x")` | `#f` | |
+| `(rational? #t)` | `#f` | |
+| `(finite? 3.5)` | `#t` | the §v0.53.5 sibling — identical result over `[5, -3.5, 0, NaN, Infinity, -Infinity]` (the lattice cross-check) |
+
+Table entry: `'rational?': rationalQFn,` (quoted key).
+
+### v0.53.3 `nan?` — Racket's nan?: the factory plus checkNumberB (src/builtins.js)
+
+The new const, appended after `rationalQFn`:
+
+```js
+// v0.53 — nan? (Racket's nan? — the factory plus the v0.12 checkNumberB (line 300):
+// Racket's (nan? 'a) contract violation maps to the dialect's builtin-phase throw
+// `nan? expects a number, got a`).
+const nanQFn = predicateQ('nan?', (v) => { checkNumberB('nan?', v); return Number.isNaN(v); });
+```
+
+Semantics and check stack: the `predicateQ` factory (line 512 — arity `nan? expects 1 argument, got <n>`) plus the v0.12 `checkNumberB` (line 300 — `nan? expects a number, got <format(v)>`, raw rendering) — the brief's "the factory plus the v0.12 checkNumberB" body. Racket's `(nan? 'a)` contract violation maps to the dialect's builtin-phase throw. `Number.isNaN(v)`: `NaN` → `#t`, every other number → `#f`.
+
+| call | result | note |
+|---|---|---|
+| `(nan? (/ 0 0))` | `#t` | example program line 5 — `(/ 0 0)` → `NaN` via fold's raw JS division (line 28) |
+| `(nan? 5)` | `#f` | example program line 6 |
+| `(nan? (string->number "Infinity"))` | `#f` | |
+| `(nan? (string->number "-Infinity"))` | `#f` | |
+| `(nan? 0)` | `#f` | |
+| `(nan? "x")` | error | `builtin: nan? expects a number, got x` — the checkNumberB row (Racket's contract violation maps here) |
+
+Table entry: `'nan?': nanQFn,` (quoted key).
+
+### v0.53.4 `infinite?` — Racket's infinite? (src/builtins.js) — the Number.isInfinite correction
+
+The new const, appended after `nanQFn`:
+
+```js
+// v0.53 — infinite? (Racket's infinite? — the factory plus checkNumberB. JS has no
+// Number.isInfinite (the brief's wording is corrected at authoring time — the
+// codebase/JS truth wins): the test is v === Infinity || v === -Infinity — false
+// for NaN (matching Racket's (infinite? +nan.0) → #f), true for ±Infinity;
+// (infinite? (string->number "Infinity")) → #t per the grounded string->number
+// docstring (line 508: "Infinity" → Infinity)).
+const infiniteQFn = predicateQ('infinite?', (v) => { checkNumberB('infinite?', v); return v === Infinity || v === -Infinity; });
+```
+
+Semantics and check stack: the `predicateQ` factory (line 512 — arity `infinite? expects 1 argument, got <n>`) plus `checkNumberB` (line 300 — `infinite? expects a number, got <format(v)>`). **Authoring-time correction (the v0.44 lesson applied; the master rule — the codebase wins):** the brief pins the test as `Number.isInfinite(v)`, but **JavaScript has no `Number.isInfinite`** — executing the brief's body throws `TypeError: Number.isInfinite is not a function` (verified this session). The spec pins the correct JS expression implementing the brief's intent: `v === Infinity || v === -Infinity` — `#t` for `±Infinity`, `#f` for `NaN` (matching Racket's `(infinite? +nan.0)` → `#f`) and `#f` for every other number. `(infinite? (string->number "Infinity"))` → `#t` per the grounded `string->number` docstring (line 508: `"Infinity"` → `Infinity`).
+
+| call | result | note |
+|---|---|---|
+| `(infinite? (string->number "Infinity"))` | `#t` | example program line 7 |
+| `(infinite? (string->number "-Infinity"))` | `#t` | |
+| `(infinite? (/ 0 0))` | `#f` | Racket's `(infinite? +nan.0)` → `#f` — `NaN === Infinity` is false |
+| `(infinite? 5)` | `#f` | |
+| `(infinite? 0)` | `#f` | |
+| `(infinite? "x")` | error | `builtin: infinite? expects a number, got x` — the checkNumberB row |
+
+Table entry: `'infinite?': infiniteQFn,` (quoted key).
+
+### v0.53.5 `finite?` — Racket's finite? (src/builtins.js)
+
+The new const, appended after `infiniteQFn`:
+
+```js
+// v0.53 — finite? (Racket's finite? — the factory plus checkNumberB. Number.isFinite:
+// NaN → false (Racket agrees), ±Infinity → false, every other number → true).
+const finiteQFn = predicateQ('finite?', (v) => { checkNumberB('finite?', v); return Number.isFinite(v); });
+```
+
+Semantics and check stack: the `predicateQ` factory (line 512 — arity `finite? expects 1 argument, got <n>`) plus `checkNumberB` (line 300 — `finite? expects a number, got <format(v)>`) plus `Number.isFinite(v)` (a real JS function — unlike `infinite?`'s brief wording): `NaN` → `#f` (Racket agrees), `±Infinity` → `#f`, every other number → `#t`. `rational?` (§v0.53.2) is this builtin's twin — the lattice relation the test cross-checks.
+
+| call | result | note |
+|---|---|---|
+| `(finite? (string->number "Infinity"))` | `#f` | example program line 8 |
+| `(finite? 5)` | `#t` | |
+| `(finite? 3.5)` | `#t` | |
+| `(finite? 0)` | `#t` | |
+| `(finite? (/ 0 0))` | `#f` | Racket agrees |
+| `(finite? (string->number "-Infinity"))` | `#f` | |
+| `(finite? "x")` | error | `builtin: finite? expects a number, got x` — the checkNumberB row |
+
+Table entry: `'finite?': finiteQFn,` (quoted key).
+
+### v0.53.6 `remv` — Racket's remv: remove's exact stack with the name swapped (src/builtins.js)
+
+The new const, appended after `finiteQFn`:
+
+```js
+// v0.53 — remv (Racket's remv — removeFn's exact stack (line 858 — listArity +
+// checkListArg + filter) with the name swapped. The deepEqual comparison is correct
+// because eqvQFn (line 2053) is itself deepEqual(args[0], args[1]) — the v0.48
+// eqv? ≡ equal? fact — and Racket's remv filters by eqv?.
+const remvFn = (args) => {
+  listArity('remv', args, 2); // `remv expects 2 arguments, got <n>` — the v0.2 helper, remove's wording with the name swapped
+  const [x, lst] = args; // x NEVER type-checked — the removeFn precedent
+  checkListArg('remv', '', lst); // `remv expects a list, got <format(lst)>` — the v0.2 helper, name swapped
+  return lst.filter((el) => !deepEqual(el, x)); // NEW array; every deepEqual match dropped (the remove body verbatim)
+};
+```
+
+Semantics and check stack: `removeFn`'s exact stack (line 858) copied with the name swapped into every message — `listArity('remv', args, 2)` → `const [x, lst] = args` (x NEVER type-checked — the remove/member x-precedent) → `checkListArg('remv', '', lst)` → `return lst.filter((el) => !deepEqual(el, x))`. A **pure alias** of `remove` (the v0.51 alias-batch precedent — a separate named const, the name swapped into every message, NOT a shared reference). The `deepEqual` comparison is correct because `eqvQFn` (line 2053) is itself `deepEqual(args[0], args[1])` — the v0.48 `eqv?` ≡ `equal?` fact — and Racket's `remv` filters by `eqv?`.
+
+| call | result | note |
+|---|---|---|
+| `(remv 2 (quote (1 2 3 2)))` | `(1 3)` | example program lines 9–10 (the `define kept` line prints nothing; `(display kept)` renders `(1 3)`) |
+| `(remv "ab" (quote ("ab" "cd")))` | `(cd)` | |
+| `(remv (quote a) (quote (a b a)))` | `(b)` | |
+| `(remv (quote (a)) (quote (1 (a) 2)))` | `(1 2)` | the headline divergence row — `deepEqual` matches the inner `(a)` and drops it (vs. `remq` → `(1 (a) 2)`, §v0.53.7) |
+| `(remv 1 (quote ()))` | `()` | |
+| `(remove 2 (quote (1 2 3 2)))` | `(1 3)` | the source builtin — identical result over six `(x, lst)` pairs (cross-check) |
+
+Table entry: `'remv': remvFn,` (quoted key).
+
+### v0.53.7 `remq` — Racket's remq: remove's structure with the eqValues comparison (src/builtins.js)
+
+The new const, appended after `remvFn`:
+
+```js
+// v0.53 — remq (Racket's remq — removeFn's structure with the comparison swapped to
+// eqValues (the shared comparator at lines 669–675 that eqFn at line 676 wraps —
+// numbers/strings by ===, Sym by name, everything else by reference identity).
+// The headline divergence: (remv (quote (a)) (quote (1 (a) 2))) → (1 2) but
+// (remq (quote (a)) (quote (1 (a) 2))) → (1 (a) 2) — two distinct arrays are never
+// eqValues-equal.
+const remqFn = (args) => {
+  listArity('remq', args, 2); // `remq expects 2 arguments, got <n>` — the v0.2 helper, remove's wording with the name swapped
+  const [x, lst] = args; // x NEVER type-checked — the removeFn precedent
+  checkListArg('remq', '', lst); // `remq expects a list, got <format(lst)>` — the v0.2 helper, name swapped
+  return lst.filter((el) => !eqValues(el, x)); // NEW array; eqValues comparison (the eq? rules §v0.17.1)
+};
+```
+
+Semantics and check stack: `removeFn`'s structure (line 858) with the comparison swapped from `deepEqual` to `eqValues` — the shared comparator at lines 669–675 that `eqFn` at line 676 wraps (numbers/strings by `===`, `Sym` by name, everything else by reference identity; the brief's "~665-675" corrected to the shipped lines 669–675 — the codebase wins). Racket's `remq` filters by `eq?`; the dialect's `eq?` IS `eqValues`, so `remq` is `remove` with the `eq?` comparator — the `memq`-vs-`member` precedent (v0.32) applied to `remove`. The headline `eq?`/`equal?` divergence row: `(remv (quote (a)) (quote (1 (a) 2)))` → `(1 2)` but `(remq (quote (a)) (quote (1 (a) 2)))` → `(1 (a) 2)` — `deepEqual([a], [a])` is `#t` (structural) while `eqValues([a], [a])` on two **distinct array objects** is `#f` (reference identity).
+
+| call | result | note |
+|---|---|---|
+| `(remq 2 (quote (1 2 3)))` | `(1 3)` | example program line 11 — `eqValues(2, 2)` → `===` match |
+| `(remq "ab" (quote ("ab" "cd")))` | `(cd)` | the string row — `eqValues("ab", "ab")` → `===` match |
+| `(remq (quote a) (quote (a b a)))` | `(b)` | the Sym row — matched by name |
+| `(remq (quote (a)) (quote (1 (a) 2)))` | `(1 (a) 2)` | the headline divergence row — two distinct arrays are never `eqValues`-equal (vs. `remv` → `(1 2)`) |
+| `(remq 1 (quote ()))` | `()` | |
+
+Table entry: `'remq': remqFn,` (quoted key).
+
+### v0.53.8 Table entries (246 → 253)
+
+`'real?': realQFn,` · `'rational?': rationalQFn,` · `'nan?': nanQFn,` · `'infinite?': infiniteQFn,` · `'finite?': finiteQFn,` · `'remv': remvFn,` · `'remq': remqFn,` — quoted keys, appended after `'square': squareFn,` (line 2655 — the table's last entry; the v0.34–v0.52 quoted-key table style). Table count: 246 → 253, verified by execution this session (the seven consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 253).
+
+### v0.53.9 Exact-errors table (every v0.53 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `real?` | `(real?)` | `builtin: real? expects 1 argument, got 0` |
+| `real?` | `(real? 1 2)` | `builtin: real? expects 1 argument, got 2` |
+| `real?` | `(real? 1 2 3)` | `builtin: real? expects 1 argument, got 3` |
+| `rational?` | `(rational?)` | `builtin: rational? expects 1 argument, got 0` |
+| `rational?` | `(rational? 1 2)` | `builtin: rational? expects 1 argument, got 2` |
+| `rational?` | `(rational? 1 2 3)` | `builtin: rational? expects 1 argument, got 3` |
+| `nan?` | `(nan?)` | `builtin: nan? expects 1 argument, got 0` |
+| `nan?` | `(nan? 1 2)` | `builtin: nan? expects 1 argument, got 2` |
+| `nan?` | `(nan? 1 2 3)` | `builtin: nan? expects 1 argument, got 3` |
+| `nan?` | `(nan? "x")` | `builtin: nan? expects a number, got x` |
+| `nan?` | `(nan? (quote a))` | `builtin: nan? expects a number, got a` |
+| `nan?` | `(nan? (quote ()))` | `builtin: nan? expects a number, got ()` |
+| `nan?` | `(nan? #t)` | `builtin: nan? expects a number, got #t` |
+| `nan?` | `(nan? (void))` | `builtin: nan? expects a number, got #<void>` |
+| `infinite?` | `(infinite?)` | `builtin: infinite? expects 1 argument, got 0` |
+| `infinite?` | `(infinite? 1 2)` | `builtin: infinite? expects 1 argument, got 2` |
+| `infinite?` | `(infinite? 1 2 3)` | `builtin: infinite? expects 1 argument, got 3` |
+| `infinite?` | `(infinite? "x")` | `builtin: infinite? expects a number, got x` |
+| `infinite?` | `(infinite? (quote a))` | `builtin: infinite? expects a number, got a` |
+| `infinite?` | `(infinite? (quote ()))` | `builtin: infinite? expects a number, got ()` |
+| `infinite?` | `(infinite? #t)` | `builtin: infinite? expects a number, got #t` |
+| `infinite?` | `(infinite? (void))` | `builtin: infinite? expects a number, got #<void>` |
+| `finite?` | `(finite?)` | `builtin: finite? expects 1 argument, got 0` |
+| `finite?` | `(finite? 1 2)` | `builtin: finite? expects 1 argument, got 2` |
+| `finite?` | `(finite? 1 2 3)` | `builtin: finite? expects 1 argument, got 3` |
+| `finite?` | `(finite? "x")` | `builtin: finite? expects a number, got x` |
+| `finite?` | `(finite? (quote a))` | `builtin: finite? expects a number, got a` |
+| `finite?` | `(finite? (quote ()))` | `builtin: finite? expects a number, got ()` |
+| `finite?` | `(finite? #t)` | `builtin: finite? expects a number, got #t` |
+| `finite?` | `(finite? (void))` | `builtin: finite? expects a number, got #<void>` |
+| `remv` | `(remv)` | `builtin: remv expects 2 arguments, got 0` |
+| `remv` | `(remv 1)` | `builtin: remv expects 2 arguments, got 1` |
+| `remv` | `(remv 1 2 3)` | `builtin: remv expects 2 arguments, got 3` |
+| `remv` | `(remv 1 "x")` | `builtin: remv expects a list, got x` |
+| `remv` | `(remv 1 5)` | `builtin: remv expects a list, got 5` |
+| `remv` | `(remv 1 #t)` | `builtin: remv expects a list, got #t` |
+| `remv` | `(remv 1 (void))` | `builtin: remv expects a list, got #<void>` |
+| `remq` | `(remq)` | `builtin: remq expects 2 arguments, got 0` |
+| `remq` | `(remq 1)` | `builtin: remq expects 2 arguments, got 1` |
+| `remq` | `(remq 1 2 3)` | `builtin: remq expects 2 arguments, got 3` |
+| `remq` | `(remq 1 "x")` | `builtin: remq expects a list, got x` |
+| `remq` | `(remq 1 5)` | `builtin: remq expects a list, got 5` |
+| `remq` | `(remq 1 #t)` | `builtin: remq expects a list, got #t` |
+| `remq` | `(remq 1 (void))` | `builtin: remq expects a list, got #<void>` |
+
+All 44 rows are `'builtin'` phase (the v0.12+ convention — the `predicateQ` factory's arity template (`X expects 1 argument, got <n>` — the wording `numberQFn` and the whole v0.14 predicate family use) for the five predicates, `checkNumberB`'s wording (`X expects a number, got <format(v)>`) for `nan?`/`infinite?`/`finite?`, and `listArity` + `checkListArg`'s wording (`X expects 2 arguments, got <n>` / `X expects a list, got <format(v)>` — `remove`'s wording with the name swapped) for `remv`/`remq`). **No value-side error rows exist for `real?`/`rational?`** — their tests accept any value (the `numberQFn` precedent: `number?` has no type-error rows either); `nan?`/`infinite?`/`finite?` reject exactly the non-number argument; `remv`/`remq` reject exactly the non-list second argument (`x` is NEVER type-checked — the `removeFn` precedent). All 44 rows verified by execution this session (the seven consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson — and `runSource`; the two new test files assert every row and pass).
+
+### v0.53.10 `examples/v53.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these eleven lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `(define kept (remv 2 (quote (1 2 3 2))))` line prints nothing; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (real? 5))
+(display (real? "five"))
+(display (rational? 3.5))
+(display (rational? (/ 0 0)))
+(display (nan? (/ 0 0)))
+(display (nan? 5))
+(display (infinite? (string->number "Infinity")))
+(display (finite? (string->number "Infinity")))
+(define kept (remv 2 (quote (1 2 3 2))))
+(display kept)
+(display (remq 2 (quote (1 2 3))))
+```
+
+Pinned expected stdout — exactly 10 lines (the `define` line prints nothing):
+
+```
+#t
+#f
+#t
+#f
+#t
+#f
+#t
+#f
+(1 3)
+(1 3)
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the seven consts and seven table entries were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `#t\n#f\n#t\n#f\n#t\n#f\n#t\n#f\n(1 3)\n(1 3)\n`, matching the brief's ten pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `realQFn([5])` → `typeof 5 === 'number'` → `#t`; line 2 `realQFn(['five'])` → `#f`; line 3 `rationalQFn([3.5])` → `Number.isFinite(3.5)` → `#t`; line 4 `rationalQFn([NaN])` — `(/ 0 0)` → `fold`'s raw JS division at line 28 (`0/0` → `NaN`) → the finiteness guard fails → `#f`; line 5 `nanQFn([NaN])` → `checkNumberB` passes (`typeof NaN === 'number'`) → `Number.isNaN(NaN)` → `#t`; line 6 `nanQFn([5])` → `#f`; line 7 `infiniteQFn([Infinity])` — `string->number("Infinity")` → `Infinity` per the line-508 docstring → `v === Infinity` → `#t`; line 8 `finiteQFn([Infinity])` → `Number.isFinite(Infinity)` → `#f`; line 9 `(define kept (remvFn([2, [1, 2, 3, 2]])))` → `[1, 3]`, `define` prints nothing (the §5 echo rule); line 10 `(display kept)` → `format([1, 3])` → `(1 3)`; line 11 `(display (remqFn([2, [1, 2, 3]])))` → `eqValues` drops the `2` → `[1, 3]` → `(1 3)`. The v0.53 brief was pre-grounded against the shipped code this session (the full extraction plus the exact source bodies at lines 300/511/518/676/858/2053 and the fold body at line 20); the one brief-vs-shipped correction is `infiniteQFn`'s test (`Number.isInfinite` does not exist in JS — §v0.53.4 documents the pinned `v === Infinity || v === -Infinity`).
+
+### v0.53.11 v0.1–v0.52 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending seven keys cannot break it (the §v0.13–§v0.52 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/numberpredicates.test.js`: created in v0.53 — the §v0.53.1–§v0.53.5 battery in one file (per the brief's fixed work-item list): 8 `test()` blocks (the count taken from the actual file per the standing count rule — five value-row tests for `real?`/`rational?`/`nan?`/`infinite?`/`finite?`, the `real?` ≡ `number?` cross-check over `[5, -3.5, 0, NaN, Infinity, -Infinity, 'x', '', true, false, [], void]`, the `rational?` ≡ `finite?` lattice cross-check over `[5, -3.5, 0, NaN, Infinity, -Infinity]`, and the §v0.53.9 error-rows test). The v0.52 `test/mathaliases.test.js` harness shape: `import { installGlobals, runSource, SxprError, format } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; `const run = (src) => { const out = []; runSource(src, { write: (s) => out.push(s) }); return out.join(''); }`; `throws` defaults `phase = 'builtin'`. Value rows use direct `env.get` calls AND `runSource` rows; the `-Infinity` `runSource` rows use `(string->number "-Infinity")` — the lexer has no `-Infinity` literal (it tokenizes as a symbol — `eval: unbound symbol: -Infinity`, verified this session); state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson).
+- `test/removal.test.js`: created in v0.53 — the §v0.53.6–§v0.53.7 battery in one file: 5 `test()` blocks (counted from the actual file — `remv` value rows incl. the input-never-mutated proof; the `remv` ≡ `remove` cross-check over six `(x, lst)` pairs `[2, [1 2 3 2]]`, `['ab', ['ab' 'cd']]`, `[Sym a, [a b a]]`, `[[1], [1 [1] 1 2]]`, `[5, []]`, `[true, [#t #f #t]]`; `remq` value rows incl. the string row `(remq "ab" (quote ("ab" "cd")))` → `(cd)`; the headline divergence test asserting `(remv (quote (a)) (quote (1 (a) 2)))` → `(1 2)` and `(remq (quote (a)) (quote (1 (a) 2)))` → `(1 (a) 2)` side by side via both direct calls and `runSource`; and the §v0.53.9 error-rows test for both names). Same harness shape; `Sym` imported from `../src/ast.js` (the barrel also exports it — no `src/index.js` change).
+- `test/mathaliases.test.js` (the v0.52 battery), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/void.test.js` (v0.47), `test/finalnames.test.js` (v0.48), `test/remove.test.js` (v0.21), `test/predicates.test.js` (v0.14): their consts (`exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn`, `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`, `removeFn`, `numberQFn` and the v0.14 family) stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.53 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `real?`, `rational?`, `nan?`, `infinite?`, `finite?`, `remv`, `remq` in sorted position, all typed `builtin` (the §v0.12–§v0.52 precedent).
+- Full-suite verification this session: the v0.53 changes (the seven consts + seven table entries) and the two new test files were applied to a copy of the shipped tree and `node --test` ran **1224 tests — 1224 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1211, and the two new files add 13: `test/numberpredicates.test.js`'s 8 rows + `test/removal.test.js`'s 5 rows, counted from the actual files and confirmed by the runner's 13-test report) — every v0.1–v0.52 test passes unchanged, so the seven additions break nothing.

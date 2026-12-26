@@ -2261,6 +2261,59 @@ const squareFn = (args) => {
   return args[0] * args[0];
 };
 
+// v0.53 — real? (Racket's real? — numberQFn's exact test (the predicateQ factory at
+// line 511/518) under its Racket name: predicateQ('real?', (v) => typeof v === 'number').
+// Racket's real? is #t for every float including NaN and ±Infinity — the dialect's
+// float-only number tower matches exactly.
+const realQFn = predicateQ('real?', (v) => typeof v === 'number');
+
+// v0.53 — rational? (Racket's rational? — the same factory with a refined test:
+// typeof v === 'number' && Number.isFinite(v)). Racket's (rational? +nan.0) and
+// (rational? +inf.0) are #f — the finiteness guard reproduces that; in the dialect's
+// float-only model every finite number IS a rational, so rational? ≡ finite? — the
+// documented lattice relation the test cross-checks.
+const rationalQFn = predicateQ('rational?', (v) => typeof v === 'number' && Number.isFinite(v));
+
+// v0.53 — nan? (Racket's nan? — the factory plus the v0.12 checkNumberB (line 300):
+// Racket's (nan? 'a) contract violation maps to the dialect's builtin-phase throw
+// `nan? expects a number, got a`).
+const nanQFn = predicateQ('nan?', (v) => { checkNumberB('nan?', v); return Number.isNaN(v); });
+
+// v0.53 — infinite? (Racket's infinite? — the factory plus checkNumberB. JS has no
+// Number.isInfinite (the brief's wording is corrected at authoring time — the
+// codebase/JS truth wins): the test is v === Infinity || v === -Infinity — false
+// for NaN (matching Racket's (infinite? +nan.0) → #f), true for ±Infinity;
+// (infinite? (string->number "Infinity")) → #t per the grounded string->number
+// docstring (line 508: "Infinity" → Infinity)).
+const infiniteQFn = predicateQ('infinite?', (v) => { checkNumberB('infinite?', v); return v === Infinity || v === -Infinity; });
+
+// v0.53 — finite? (Racket's finite? — the factory plus checkNumberB. Number.isFinite:
+// NaN → false (Racket agrees), ±Infinity → false, every other number → true).
+const finiteQFn = predicateQ('finite?', (v) => { checkNumberB('finite?', v); return Number.isFinite(v); });
+
+// v0.53 — remv (Racket's remv — removeFn's exact stack (line 858 — listArity +
+// checkListArg + filter) with the name swapped. The deepEqual comparison is correct
+// because eqvQFn (line 2053) is itself deepEqual(args[0], args[1]) — the v0.48
+// eqv? ≡ equal? fact — and Racket's remv filters by eqv?.
+const remvFn = (args) => {
+  listArity('remv', args, 2); // `remv expects 2 arguments, got <n>` — the v0.2 helper, remove's wording with the name swapped
+  const [x, lst] = args; // x NEVER type-checked — the removeFn precedent
+  checkListArg('remv', '', lst); // `remv expects a list, got <format(lst)>` — the v0.2 helper, name swapped
+  return lst.filter((el) => !deepEqual(el, x)); // NEW array; every deepEqual match dropped (the remove body verbatim)
+};
+
+// v0.53 — remq (Racket's remq — removeFn's structure with the comparison swapped to
+// eqValues (the shared comparator at lines 669–675 that eqFn at line 676 wraps —
+// numbers/strings by ===, Sym by name, everything else by reference identity).
+// The headline divergence: (remv (quote (a)) (quote (1 (a) 2))) → (1 2) but
+// (remq (quote (a)) (quote (1 (a) 2))) → (1 (a) 2) — two distinct arrays are never
+// eqValues-equal.
+const remqFn = (args) => {
+  listArity('remq', args, 2); // `remq expects 2 arguments, got <n>` — the v0.2 helper, remove's wording with the name swapped
+  const [x, lst] = args; // x NEVER type-checked — the removeFn precedent
+  checkListArg('remq', '', lst); // `remq expects a list, got <format(lst)>` — the v0.2 helper, name swapped
+  return lst.filter((el) => !eqValues(el, x)); // NEW array; eqValues comparison (the eq? rules §v0.17.1)
+};
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2653,6 +2706,13 @@ export const BUILTIN_TABLE = {
   'exact-ceiling': exactCeilingFn,
   'negate': negateFn,
   'square': squareFn,
+  'real?': realQFn,
+  'rational?': rationalQFn,
+  'nan?': nanQFn,
+  'infinite?': infiniteQFn,
+  'finite?': finiteQFn,
+  'remv': remvFn,
+  'remq': remqFn,
 };
 
 export function installGlobals(opts = {}) {
