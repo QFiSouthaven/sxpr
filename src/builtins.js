@@ -2314,6 +2314,87 @@ const remqFn = (args) => {
   checkListArg('remq', '', lst); // `remq expects a list, got <format(lst)>` — the v0.2 helper, name swapped
   return lst.filter((el) => !eqValues(el, x)); // NEW array; eqValues comparison (the eq? rules §v0.17.1)
 };
+
+// v0.54 — shared decimal decomposition (the v0.20 gcdValues precedent — one
+// module helper behind two builtins, here numeratorFn/denominatorFn). Parses
+// String(Math.abs(v)) — JS's shortest round-trip decimal ("3.5", "1e-7",
+// "2.25") — into mantissa digits, optional fractional digits and an optional
+// exponent, forms num = all digits as an integer and den = 10^(fracLen - exp),
+// then reduces via gcdValues (line 831). Both parts come back POSITIVE — the
+// sign-normalization rule (the denominator never carries the sign; the callers
+// put the sign on the numerator). Only ever called for non-integers — the
+// integer rows are the const bodies' own branch (numerator -> v, denominator -> 1).
+function rationalParts(v) {
+  const s = String(Math.abs(v)); // shortest round-trip decimal — "3.5" → 35/10; "1e-7" → 1/10000000
+  const m = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(s); // JS number grammar — always matches a finite number's String()
+  const digits = m[1] + (m[2] === undefined ? '' : m[2]); // mantissa + fraction digits as one integer string — "35" for "3.5"
+  const fracLen = m[2] === undefined ? 0 : m[2].length;
+  const exp = m[3] === undefined ? 0 : Number(m[3]);
+  const shift = fracLen - exp; // always > 0 for non-integers — "5"/"1e+21" are the integer branch's territory
+  const num = Number(digits);
+  const den = 10 ** shift;
+  const g = gcdValues(num, den); // the shared Euclid helper (line 831) — Math.abs on both inputs, non-negative; num > 0 here so g > 0
+  return [num / g, den / g]; // reduced pair, both positive
+}
+
+// v0.54 — numerator (Racket's numerator — the rational destructor pair with
+// denominator). Inline arity in the exactFn form (line 2062) name-swapped +
+// ONE inline check covering both non-number and non-finite (the replicateFn
+// single-check precedent at line 952 — 1.5 and -1 share one message shape;
+// here typeof v !== 'number' || !Number.isFinite(v) share one throw) + the
+// integer branch + the rationalParts decomposition. Documented divergences:
+// Racket decomposes the float's binary-exact value ((numerator 0.1) →
+// 3602879701896397) — the dialect uses the shortest decimal String(v) → 1/10;
+// Racket returns ±inf.0/+nan.0 for non-finite inputs — the dialect throws
+// (the destructor-side counterpart of v0.53's rational? — numerator is
+// defined exactly where rational? is #t).
+const numeratorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `numerator expects 1 argument, got ${args.length}`); // exactFn's inline arity (line 2062), name-swapped
+  const [v] = args;
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new SxprError('builtin', `numerator expects a finite number, got ${format(v)}`); // one inline check — the replicateFn single-check precedent (line 952); raw rendering (the v0.40 lesson)
+  if (Number.isInteger(v)) return v; // integer → n itself — Racket agrees ((numerator 5) → 5); -0 renders as 0 (String(-0) === '0')
+  const [num] = rationalParts(v); // reduced positive pair — the sign lives in the numerator
+  return v < 0 ? -num : num; // (numerator -3.5) → -7
+};
+
+// v0.54 — denominator (Racket's denominator — the same stack as numeratorFn,
+// name-swapped, returning the POSITIVE denominator: integers → 1; -3.5 → 2;
+// 3.5 → 2 — the sign-normalization rule means the denominator never carries
+// the sign).
+const denominatorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `denominator expects 1 argument, got ${args.length}`); // exactFn's inline arity (line 2062), name-swapped
+  const [v] = args;
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new SxprError('builtin', `denominator expects a finite number, got ${format(v)}`); // same single-check shape, name-swapped
+  if (Number.isInteger(v)) return 1; // integer → 1 — Racket agrees ((denominator 5) → 1)
+  const [, den] = rationalParts(v); // always positive — (denominator -3.5) → 2
+  return den;
+};
+
+// v0.54 — make-list (Racket's make-list — replicateFn's exact stack (line 949)
+// with the name swapped into every message: listArity + the inline
+// non-negative-integer check + new Array(n).fill(x). Racket's make-list takes
+// the count first — the SAME argument order as the dialect's replicate, so
+// this is a pure alias (the v0.51 pattern: the source stack copied with the
+// name swapped, NOT a shared reference).
+const makeListFn = (args) => {
+  listArity('make-list', args, 2); // `make-list expects 2 arguments, got <n>` — the v0.2 helper, replicate's wording with the name swapped
+  const [n, x] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-list expects a non-negative integer, got ${format(n)}`); // one inline check — the replicateFn message shape (line 952), name-swapped; raw rendering
+  return new Array(n).fill(x); // NEW array of n references to x (the replicate body verbatim); n = 0 → []
+};
+
+// v0.54 — make-vector (Racket's make-vector — the vector constructor pair with
+// vector (line 242). Inline arity in the vector family's 2-arg form —
+// vectorRefFn's shape (line 244) name-swapped — + the inline non-negative-
+// integer check in the replicateFn message shape (line 952) + new
+// Vector(new Array(n).fill(x)) (the vectorFn construction precedent at line
+// 242). Racket's (make-vector 2 0) → #v(0 0); the dialect renders #(0 0).
+const makeVectorFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `make-vector expects 2 arguments, got ${args.length}`); // the vector family's inline 2-arg arity — vectorRefFn's form (line 244), name-swapped
+  const [n, x] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-vector expects a non-negative integer, got ${format(n)}`); // the replicateFn message shape (line 952), name-swapped; x is NEVER type-checked (the vector-set!/replicate value precedent)
+  return new Vector(new Array(n).fill(x)); // the vectorFn construction (line 242) over the replicate body — n = 0 → #()
+};
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2713,6 +2794,10 @@ export const BUILTIN_TABLE = {
   'finite?': finiteQFn,
   'remv': remvFn,
   'remq': remqFn,
+  'numerator': numeratorFn,
+  'denominator': denominatorFn,
+  'make-list': makeListFn,
+  'make-vector': makeVectorFn,
 };
 
 export function installGlobals(opts = {}) {

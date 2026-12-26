@@ -12271,3 +12271,268 @@ Pinned expected stdout — exactly 10 lines (the `define` line prints nothing):
 - `test/mathaliases.test.js` (the v0.52 battery), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/void.test.js` (v0.47), `test/finalnames.test.js` (v0.48), `test/remove.test.js` (v0.21), `test/predicates.test.js` (v0.14): their consts (`exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn`, `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`, `removeFn`, `numberQFn` and the v0.14 family) stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.53 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `real?`, `rational?`, `nan?`, `infinite?`, `finite?`, `remv`, `remq` in sorted position, all typed `builtin` (the §v0.12–§v0.52 precedent).
 - Full-suite verification this session: the v0.53 changes (the seven consts + seven table entries) and the two new test files were applied to a copy of the shipped tree and `node --test` ran **1224 tests — 1224 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1211, and the two new files add 13: `test/numberpredicates.test.js`'s 8 rows + `test/removal.test.js`'s 5 rows, counted from the actual files and confirmed by the runner's 13-test report) — every v0.1–v0.52 test passes unchanged, so the seven additions break nothing.
+
+## v0.54 — numerator, denominator, make-list, make-vector (rational destructors + constructor pair)
+
+**Scope.** v0.54 adds exactly four builtins — **`numerator`** (`numeratorFn` — a new body: inline arity in the `exactFn` template-literal form (line 2062) with the name swapped + ONE inline check covering both non-number and non-finite in a single throw (the `replicateFn` single-check precedent at line 952, where 1.5 and -1 share one message shape) + the integer branch + the decimal decomposition; full contract §v0.54.1), **`denominator`** (`denominatorFn` — the same stack, name-swapped, returning the positive denominator; full contract §v0.54.2), **`make-list`** (`makeListFn` — `replicateFn`'s exact stack (line 949) with the name swapped into every message: `listArity('make-list', args, 2)` + the inline non-negative-integer check + `new Array(n).fill(x)`; Racket's `make-list` takes the count first — the SAME argument order as the dialect's `replicate`, so this is a **pure alias** (the v0.51 pattern: the source stack copied with the name swapped, NOT a shared reference); full contract §v0.54.3), and **`make-vector`** (`makeVectorFn` — a new body: inline arity in the vector family's 2-arg form (`vectorRefFn` at line 244) with the name swapped + the inline non-negative-integer check in the `replicateFn` message shape (line 952) + `new Vector(new Array(n).fill(x))` (the `vectorFn` construction precedent at line 242); full contract §v0.54.4). Two are new-logic bodies (`numerator`/`denominator` — the Racket rational-destructor pair, sharing a new module helper `rationalParts` per the v0.20 `gcdValues` precedent — one helper behind two builtins), one is a pure alias (`make-list` from `replicate`), and one is a new constructor body (`make-vector`). The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `numeratorFn`, `denominatorFn`, `makeListFn`, `makeVectorFn` (the shared `rationalParts` is a module helper, not a table const — the v0.20 `gcdValues` pattern). Table count: 253 → 257 (quoted keys — `'numerator': numeratorFn,` · `'denominator': denominatorFn,` · `'make-list': makeListFn,` · `'make-vector': makeVectorFn,` — appended after `'remq': remqFn,` at line 2715 — the v0.34–v0.53 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 253 existing entries and every existing module helper byte-identical). **JS API verification (the v0.53 lesson applied):** every JS call the brief names — `Number.isFinite`, `Number.isInteger`, `String(Math.abs(v))`, `new Array(n).fill(x)`, `new Vector([...])`, the decomposition regex — was executed against node v24.21.0 this session and holds; no authoring-time correction was needed this version (unlike v0.53's `Number.isInfinite`). All four are **pure functions**: no port access, no new value classes, no new error phase (every error uses the existing `'builtin'` phase — the v0.12+ convention), and **no import change** — the new code uses only already-imported names (`SxprError`/`format`/`Vector`, lines 1–2) plus module-local helpers (`listArity` line 100, `gcdValues` line 831). §1–§7 and §v0.2–§v0.53 remain in force verbatim; this section extends §3.10 (builtin table: 253 → 257 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.53 (single-file version — the v0.48/v0.51/v0.52/v0.53 precedent: `src/index.js` needs no change because the new tests import only `installGlobals`/`runSource`/`SxprError`/`format`/`Sym`, all already exported by the barrel).
+
+**Files touched by v0.54** (every other path in the tree stays byte-identical to v0.53):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four new consts `numeratorFn` / `denominatorFn` / `makeListFn` / `makeVectorFn` plus the shared `rationalParts` helper (the v0.20 `gcdValues` precedent), appended after `remqFn` (the v0.53 const, lines 2311–2316) and before the `// BUILTIN_TABLE entries:` comment (line 2317), per the §v0.19–§v0.53 named-const precedent and the §v0.54.1–§v0.54.4 code blocks; four entries appended to `BUILTIN_TABLE` (253 → 257, §v0.54.5); the 253 existing entries and every existing module helper byte-identical (the §v0.13–§v0.53 precedent); **no import change** — the new code uses only module-local helpers (`SxprError`/`format`/`Vector` already imported at lines 1–2; `listArity` line 100; `gcdValues` line 831) |
+| `test/numden.test.js` | create — the §v0.54.1–§v0.54.2 battery (3 `test()` blocks): `numerator` value rows (3.5 → 7, -3.5 → -7, 5 → 5, 0 → 0, -0 → `0`, 0.1 → 1 the decimal-vs-binary divergence row, 2.25 → 9, 1e-7 → 1 the exponent-form row) + `denominator` value rows (3.5 → 2, -3.5 → 2, 5 → 1, 0 → 1, 0.1 → 10, 2.25 → 4, 1e-7 → 10000000) + the §v0.54.6 error-rows test for both names (arity + finite-number rows, exact messages, raw rendering) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 integrate-round lesson); the `NaN`/`Infinity`/`-Infinity`/`1e-7` `runSource` rows use `(string->number ...)` — the lexer's number pattern is `/^-?\d+(?:\.\d+)?/` (no exponent form, no ±Infinity literals — the v0.53 lesson, verified this session); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson) |
+| `test/constructors.test.js` | create — the §v0.54.3–§v0.54.4 battery (4 `test()` blocks): `make-list` value rows + the `makeList` ≡ `replicate` cross-check over six `(n, x)` pairs `[3, "ab"]`, `[0, 9]`, `[2, true]`, `[1, Sym a]`, `[4, 1.5]`, `[2, [1]]` (the v0.51 alias pattern: `env.get` on BOTH names, same args, equal results) + `make-vector` value rows (`(make-vector 2 0)` → `#(0 0)`, `(make-vector 0 9)` → `#()`, `(make-vector 3 "ab")` → `#(ab ab ab)`) + the §v0.54.6 error-rows test for both names (arity + non-negative-integer rows) |
+| `examples/v54.sxpr` | create — the §v0.54.7 program (FIXED by the brief); header comment pins the 8-line expected stdout (the `;`-comment style of `examples/v53.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.53 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no `bin` change (the §v0.13–§v0.53 precedent); `src/index.js` needs no change because the new tests import only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 253-key table).** `numerator`, `denominator`, `make-list` and `make-vector` are **NOT** existing `BUILTIN_TABLE` keys, and `numeratorFn`/`denominatorFn`/`makeListFn`/`makeVectorFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.53 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **253** and membership checks for all four names return **false**. The table has `gcd`/`lcm`/`replicate`/`vector`/`vector-ref`/`vector?`/`vector-copy`/`vector-fill!`/`vector-length`/`vector->list`/`list->vector` but none of the four — confirming the orchestrator's check. Table count: 253 → 257 (verified by execution this session — the four consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 257).
+
+### v0.54.1 `numerator` — Racket's numerator: the decimal-decomposition destructor (src/builtins.js)
+
+The new module helper and const, appended after `remqFn` (the v0.53 const, lines 2311–2316) and before the `// BUILTIN_TABLE entries:` comment (line 2317):
+
+```js
+// v0.54 — shared decimal decomposition (the v0.20 gcdValues precedent — one
+// module helper behind two builtins, here numeratorFn/denominatorFn). Parses
+// String(Math.abs(v)) — JS's shortest round-trip decimal ("3.5", "1e-7",
+// "2.25") — into mantissa digits, optional fractional digits and an optional
+// exponent, forms num = all digits as an integer and den = 10^(fracLen - exp),
+// then reduces via gcdValues (line 831). Both parts come back POSITIVE — the
+// sign-normalization rule (the denominator never carries the sign; the callers
+// put the sign on the numerator). Only ever called for non-integers — the
+// integer rows are the const bodies' own branch (numerator -> v, denominator -> 1).
+function rationalParts(v) {
+  const s = String(Math.abs(v)); // shortest round-trip decimal — "3.5" → 35/10; "1e-7" → 1/10000000
+  const m = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(s); // JS number grammar — always matches a finite number's String()
+  const digits = m[1] + (m[2] === undefined ? '' : m[2]); // mantissa + fraction digits as one integer string — "35" for "3.5"
+  const fracLen = m[2] === undefined ? 0 : m[2].length;
+  const exp = m[3] === undefined ? 0 : Number(m[3]);
+  const shift = fracLen - exp; // always > 0 for non-integers — "5"/"1e+21" are the integer branch's territory
+  const num = Number(digits);
+  const den = 10 ** shift;
+  const g = gcdValues(num, den); // the shared Euclid helper (line 831) — Math.abs on both inputs, non-negative; num > 0 here so g > 0
+  return [num / g, den / g]; // reduced pair, both positive
+}
+
+// v0.54 — numerator (Racket's numerator — the rational destructor pair with
+// denominator). Inline arity in the exactFn form (line 2062) name-swapped +
+// ONE inline check covering both non-number and non-finite (the replicateFn
+// single-check precedent at line 952 — 1.5 and -1 share one message shape;
+// here typeof v !== 'number' || !Number.isFinite(v) share one throw) + the
+// integer branch + the rationalParts decomposition. Documented divergences:
+// Racket decomposes the float's binary-exact value ((numerator 0.1) →
+// 3602879701896397) — the dialect uses the shortest decimal String(v) → 1/10;
+// Racket returns ±inf.0/+nan.0 for non-finite inputs — the dialect throws
+// (the destructor-side counterpart of v0.53's rational? — numerator is
+// defined exactly where rational? is #t).
+const numeratorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `numerator expects 1 argument, got ${args.length}`); // exactFn's inline arity (line 2062), name-swapped
+  const [v] = args;
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new SxprError('builtin', `numerator expects a finite number, got ${format(v)}`); // one inline check — the replicateFn single-check precedent (line 952); raw rendering (the v0.40 lesson)
+  if (Number.isInteger(v)) return v; // integer → n itself — Racket agrees ((numerator 5) → 5); -0 renders as 0 (String(-0) === '0')
+  const [num] = rationalParts(v); // reduced positive pair — the sign lives in the numerator
+  return v < 0 ? -num : num; // (numerator -3.5) → -7
+};
+```
+
+Semantics and check stack: inline arity `numerator expects 1 argument, got <n>` — the `exactFn` template-literal form (line 2062) with the name swapped (the brief's pinned precedent). ONE inline check `typeof v !== 'number' || !Number.isFinite(v)` throwing `numerator expects a finite number, got <format(v)>` (raw rendering — the v0.40 lesson; one inline check covering both conditions — the `replicateFn` precedent at line 952 where 1.5 and -1 share one message shape; the finiteness requirement is the destructor-side counterpart of v0.53's `rational?` — the dialect defines `numerator` exactly where `rational?` is `#t`). Body: `Number.isInteger(v)` → return `v` (Racket agrees: `(numerator 5)` → 5; `-0` renders as `0` since `String(-0) === '0'`); otherwise `rationalParts(v)` decomposes `String(Math.abs(v))` — JS's shortest round-trip decimal — into mantissa digits + optional fractional digits + the optional exponent form (`"3.5"` → 35/10; `"1e-7"` → 1/10000000), forms `num = Number(all-digits)` and `den = 10 ** (fracLen - exp)` (always > 1 for non-integers — the integer spellings `"5"`/`"1e+21"` are the integer branch's territory), and reduces by `gcdValues` (the shared helper behind `gcdFn` at line 838 — its body takes `Math.abs` of both inputs and returns a non-negative result, so the reduction can never introduce a sign; `num > 0` here so `g > 0`). Sign normalization: the denominator is ALWAYS positive and the sign lives in the numerator — `return v < 0 ? -num : num`.
+
+Documented divergences from Racket: (1) **decimal-vs-binary decomposition** — Racket decomposes the float's binary-exact value (`(numerator 0.1)` → 3602879701896397, from 3602879701896397/36028797018963968); the dialect uses the shortest decimal representation `String(v)` → `"0.1"` → 1/10 → numerator 1, denominator 10. (2) **non-finite inputs** — Racket returns ±inf.0/+nan.0 for non-finite inputs; the dialect throws `numerator expects a finite number, got Infinity` (the v0.53 `rational?` counterpart). (3) **precision boundary** — the decomposition is exact while the digit string parses back exactly (`Number.MAX_SAFE_INTEGER` = 2^53) and `10 ** shift` is exact (shift ≤ 22); beyond that the double's own rounding governs the digit string and the result follows it — documented, not handled (the deep-copy no-cycle-guard precedent style).
+
+| call | result | note |
+|---|---|---|
+| `(numerator 3.5)` | `7` | example program line 1 — `"3.5"` → 35/10 → gcd 5 → 7/2 |
+| `(numerator -3.5)` | `-7` | example program line 5 — sign lives in the numerator |
+| `(numerator 5)` | `5` | example program line 3 — integer row |
+| `(numerator 0)` | `0` | integer row |
+| `(numerator -0)` | `0` | `String(-0) === '0'` (the v0.27 truncate precedent) |
+| `(numerator 0.1)` | `1` | the decimal-vs-binary divergence row — Racket gives 3602879701896397; the dialect gives 1 (from 1/10) |
+| `(numerator 2.25)` | `9` | `"2.25"` → 225/100 → gcd 25 → 9/4 |
+| `(numerator 1e-7)` | `1` | the exponent-form row — `"1e-7"` → 1/10000000 |
+| `(numerator (string->number "Infinity"))` | error | `builtin: numerator expects a finite number, got Infinity` — the non-finite throw row (§v0.54.6) |
+
+Table entry: `'numerator': numeratorFn,` (quoted key — the v0.34–v0.53 quoted-key table style).
+
+### v0.54.2 `denominator` — Racket's denominator: the positive-denominator twin (src/builtins.js)
+
+The new const, appended after `numeratorFn`:
+
+```js
+// v0.54 — denominator (Racket's denominator — the same stack as numeratorFn,
+// name-swapped, returning the POSITIVE denominator: integers → 1; -3.5 → 2;
+// 3.5 → 2 — the sign-normalization rule means the denominator never carries
+// the sign).
+const denominatorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `denominator expects 1 argument, got ${args.length}`); // exactFn's inline arity (line 2062), name-swapped
+  const [v] = args;
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new SxprError('builtin', `denominator expects a finite number, got ${format(v)}`); // same single-check shape, name-swapped
+  if (Number.isInteger(v)) return 1; // integer → 1 — Racket agrees ((denominator 5) → 1)
+  const [, den] = rationalParts(v); // always positive — (denominator -3.5) → 2
+  return den;
+};
+```
+
+Semantics and check stack: the same stack as `numeratorFn`, name-swapped into every message (a separate const with the stack copied, NOT a shared reference — the v0.51 alias-batch shape; the two consts share only the `rationalParts` helper): inline arity `denominator expects 1 argument, got <n>` (the `exactFn` form, line 2062, name-swapped) + the same single inline check `typeof v !== 'number' || !Number.isFinite(v)` → `denominator expects a finite number, got <format(v)>` + the integer branch (`Number.isInteger(v)` → return `1` — Racket agrees: `(denominator 5)` → 1) + `rationalParts(v)` returning the positive denominator (the sign-normalization rule: the denominator never carries the sign — `(denominator -3.5)` → 2, not -2).
+
+| call | result | note |
+|---|---|---|
+| `(denominator 3.5)` | `2` | example program line 2 — `"3.5"` → 35/10 → gcd 5 → 7/2 → 2 |
+| `(denominator -3.5)` | `2` | example program line 6 — the sign-normalization row: positive even for a negative input |
+| `(denominator 5)` | `1` | example program line 4 — integer row |
+| `(denominator 0)` | `1` | integer row |
+| `(denominator 0.1)` | `10` | the decimal-vs-binary divergence row — Racket gives 36028797018963968; the dialect gives 10 |
+| `(denominator 2.25)` | `4` | `"2.25"` → 225/100 → gcd 25 → 9/4 |
+| `(denominator 1e-7)` | `10000000` | the exponent-form row — `"1e-7"` → 1/10000000 |
+| `(denominator (string->number "NaN"))` | error | `builtin: denominator expects a finite number, got NaN` — the non-finite throw row (§v0.54.6) |
+
+Table entry: `'denominator': denominatorFn,` (quoted key).
+
+### v0.54.3 `make-list` — Racket's make-list: replicate's exact stack with the name swapped (src/builtins.js)
+
+The new const, appended after `denominatorFn`:
+
+```js
+// v0.54 — make-list (Racket's make-list — replicateFn's exact stack (line 949)
+// with the name swapped into every message: listArity + the inline
+// non-negative-integer check + new Array(n).fill(x). Racket's make-list takes
+// the count first — the SAME argument order as the dialect's replicate, so
+// this is a pure alias (the v0.51 pattern: the source stack copied with the
+// name swapped, NOT a shared reference).
+const makeListFn = (args) => {
+  listArity('make-list', args, 2); // `make-list expects 2 arguments, got <n>` — the v0.2 helper, replicate's wording with the name swapped
+  const [n, x] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-list expects a non-negative integer, got ${format(n)}`); // one inline check — the replicateFn message shape (line 952), name-swapped; raw rendering
+  return new Array(n).fill(x); // NEW array of n references to x (the replicate body verbatim); n = 0 → []
+};
+```
+
+Semantics and check stack: `replicateFn`'s exact stack (line 949) copied with the name swapped into every message — `listArity('make-list', args, 2)` (the v0.2 helper, `replicate`'s wording with the name swapped) → `const [n, x] = args` → the ONE inline check `!Number.isInteger(n) || n < 0` → `make-list expects a non-negative integer, got <format(n)>` (the `replicateFn` message shape at line 952, name-swapped — 1.5 and -1 share this message; a string arg reports `got x` raw) → `return new Array(n).fill(x)` (the replicate body verbatim — NEW array of n references to x; n = 0 → []). Racket's `make-list` takes the count first — the SAME argument order as the dialect's `replicate`, so this is a pure alias (the v0.51 pattern: the source stack copied with the name swapped into every message, NOT a shared reference to `replicateFn`). The test cross-checks `makeList` ≡ `replicate` over six `(n, x)` pairs via `env.get` on BOTH names with the same args, asserting equal results (the v0.51 `aliases.test.js` precedent) plus `runSource` rows.
+
+| call | result | note |
+|---|---|---|
+| `(make-list 3 "ab")` | `(ab ab ab)` | example program lines 7–8 (the `(define vs (make-list 3 "ab"))` line prints nothing; `(display vs)` renders `(ab ab ab)` — strings RAW per §3) |
+| `(make-list 0 9)` | `()` | n = 0 row |
+| `(make-list 2 true)` | `(#t #t)` | |
+| `(make-list 1 (quote a))` | `(a)` | |
+| `(make-list 4 1.5)` | `(1.5 1.5 1.5 1.5)` | |
+| `(make-list 2 (quote (1)))` | `((1) (1))` | elements shared by reference (the replicate value precedent) |
+| `(replicate 3 "ab")` | `(ab ab ab)` | the source builtin — identical result over six `(n, x)` pairs (cross-check) |
+
+Table entry: `'make-list': makeListFn,` (quoted key).
+
+### v0.54.4 `make-vector` — Racket's make-vector: the vector constructor pair with vector (src/builtins.js)
+
+The new const, appended after `makeListFn`:
+
+```js
+// v0.54 — make-vector (Racket's make-vector — the vector constructor pair with
+// vector (line 242). Inline arity in the vector family's 2-arg form —
+// vectorRefFn's shape (line 244) name-swapped — + the inline non-negative-
+// integer check in the replicateFn message shape (line 952) + new
+// Vector(new Array(n).fill(x)) (the vectorFn construction precedent at line
+// 242). Racket's (make-vector 2 0) → #v(0 0); the dialect renders #(0 0).
+const makeVectorFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `make-vector expects 2 arguments, got ${args.length}`); // the vector family's inline 2-arg arity — vectorRefFn's form (line 244), name-swapped
+  const [n, x] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-vector expects a non-negative integer, got ${format(n)}`); // the replicateFn message shape (line 952), name-swapped; x is NEVER type-checked (the vector-set!/replicate value precedent)
+  return new Vector(new Array(n).fill(x)); // the vectorFn construction (line 242) over the replicate body — n = 0 → #()
+};
+```
+
+Semantics and check stack: inline arity `make-vector expects 2 arguments, got <n>` — the vector family's inline 2-arg form (`vectorRefFn` at line 244) with the name swapped (the brief's pinned precedent — NOT `listArity`; the vector family uses inline arity, the v0.21 `vector-copy`/`vector-fill!` precedent) + the ONE inline check `!Number.isInteger(n) || n < 0` → `make-vector expects a non-negative integer, got <format(n)>` (the `replicateFn` message shape at line 952 with the name swapped — 1.5 and -1 share this message) + `return new Vector(new Array(n).fill(x))` (the `vectorFn` construction precedent at line 242 over the replicate body — `x` is NEVER type-checked, the `vector-set!`/`replicate` value precedent). Racket's `(make-vector 2 0)` → `#v(0 0)`; the dialect renders `#(0 0)` (the §3/`ast.js` Vector format — the documented rendering divergence, the `vectorFn` precedent). n = 0 → `#()`.
+
+| call | result | note |
+|---|---|---|
+| `(make-vector 2 0)` | `#(0 0)` | example program line 9 — Racket renders `#v(0 0)`; the dialect renders `#(0 0)` |
+| `(make-vector 0 9)` | `#()` | n = 0 row |
+| `(make-vector 3 "ab")` | `#(ab ab ab)` | strings render RAW (§3) |
+| `(make-vector 1.5 0)` | error | `builtin: make-vector expects a non-negative integer, got 1.5` (§v0.54.6) |
+| `(make-vector -1 0)` | error | `builtin: make-vector expects a non-negative integer, got -1` (§v0.54.6) |
+
+Table entry: `'make-vector': makeVectorFn,` (quoted key).
+
+### v0.54.5 Table entries (253 → 257)
+
+`'numerator': numeratorFn,` · `'denominator': denominatorFn,` · `'make-list': makeListFn,` · `'make-vector': makeVectorFn,` — quoted keys, appended after `'remq': remqFn,` (line 2715 — the table's last entry; the v0.34–v0.53 quoted-key table style). Table count: 253 → 257, verified by execution this session (the four consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 257).
+
+### v0.54.6 Exact-errors table (every v0.54 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `numerator` | `(numerator)` | `builtin: numerator expects 1 argument, got 0` |
+| `numerator` | `(numerator 1 2)` | `builtin: numerator expects 1 argument, got 2` |
+| `numerator` | `(numerator 1 2 3)` | `builtin: numerator expects 1 argument, got 3` |
+| `numerator` | `(numerator "x")` | `builtin: numerator expects a finite number, got x` |
+| `numerator` | `(numerator (quote a))` | `builtin: numerator expects a finite number, got a` |
+| `numerator` | `(numerator (quote ()))` | `builtin: numerator expects a finite number, got ()` |
+| `numerator` | `(numerator #t)` | `builtin: numerator expects a finite number, got #t` |
+| `numerator` | `(numerator (void))` | `builtin: numerator expects a finite number, got #<void>` |
+| `numerator` | `(numerator (string->number "NaN"))` | `builtin: numerator expects a finite number, got NaN` |
+| `numerator` | `(numerator (string->number "Infinity"))` | `builtin: numerator expects a finite number, got Infinity` |
+| `numerator` | `(numerator (string->number "-Infinity"))` | `builtin: numerator expects a finite number, got -Infinity` |
+| `denominator` | `(denominator)` | `builtin: denominator expects 1 argument, got 0` |
+| `denominator` | `(denominator 1 2)` | `builtin: denominator expects 1 argument, got 2` |
+| `denominator` | `(denominator 1 2 3)` | `builtin: denominator expects 1 argument, got 3` |
+| `denominator` | `(denominator "x")` | `builtin: denominator expects a finite number, got x` |
+| `denominator` | `(denominator (quote a))` | `builtin: denominator expects a finite number, got a` |
+| `denominator` | `(denominator (quote ()))` | `builtin: denominator expects a finite number, got ()` |
+| `denominator` | `(denominator #t)` | `builtin: denominator expects a finite number, got #t` |
+| `denominator` | `(denominator (void))` | `builtin: denominator expects a finite number, got #<void>` |
+| `denominator` | `(denominator (string->number "NaN"))` | `builtin: denominator expects a finite number, got NaN` |
+| `denominator` | `(denominator (string->number "Infinity"))` | `builtin: denominator expects a finite number, got Infinity` |
+| `denominator` | `(denominator (string->number "-Infinity"))` | `builtin: denominator expects a finite number, got -Infinity` |
+| `make-list` | `(make-list)` | `builtin: make-list expects 2 arguments, got 0` |
+| `make-list` | `(make-list 1)` | `builtin: make-list expects 2 arguments, got 1` |
+| `make-list` | `(make-list 1 2 3)` | `builtin: make-list expects 2 arguments, got 3` |
+| `make-list` | `(make-list 1.5 "x")` | `builtin: make-list expects a non-negative integer, got 1.5` |
+| `make-list` | `(make-list -1 "x")` | `builtin: make-list expects a non-negative integer, got -1` |
+| `make-list` | `(make-list "x" 1)` | `builtin: make-list expects a non-negative integer, got x` |
+| `make-vector` | `(make-vector)` | `builtin: make-vector expects 2 arguments, got 0` |
+| `make-vector` | `(make-vector 1)` | `builtin: make-vector expects 2 arguments, got 1` |
+| `make-vector` | `(make-vector 1 2 3)` | `builtin: make-vector expects 2 arguments, got 3` |
+| `make-vector` | `(make-vector 1.5 0)` | `builtin: make-vector expects a non-negative integer, got 1.5` |
+| `make-vector` | `(make-vector -1 0)` | `builtin: make-vector expects a non-negative integer, got -1` |
+| `make-vector` | `(make-vector "x" 0)` | `builtin: make-vector expects a non-negative integer, got x` |
+
+All 34 rows are `'builtin'` phase (the v0.12+ convention — the inline arity template (`X expects 1 argument, got <n>` — the `exactFn` wording, line 2062, name-swapped) for the two destructors and `X expects 2 arguments, got <n>` (`vectorRefFn`'s inline form, line 244, name-swapped — for `make-vector`; `listArity`'s wording, line 100, name-swapped — for `make-list`), the finite-number wording (`X expects a finite number, got <format(v)>` — a NEW composed message, the §v0.36 append-map compose-and-document precedent, since `checkNumberB`'s `X expects a number` wording would not reject ±Infinity/NaN) for the two destructors, and the non-negative-integer wording (`X expects a non-negative integer, got <format(n)>` — the `replicateFn` message shape at line 952, name-swapped) for the two constructors). **No value-side error rows exist** beyond these — every finite number has a defined numerator/denominator pair, and `x` (the fill value) is NEVER type-checked in `make-list`/`make-vector` (the `replicateFn`/`vector-set!` value precedent). All 34 rows verified by execution this session (the four consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson — and `runSource`; the two new test files (§v0.54 files table) assert every row).
+
+### v0.54.7 `examples/v54.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `(define vs (make-list 3 "ab"))` line prints nothing; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (numerator 3.5))
+(display (denominator 3.5))
+(display (numerator 5))
+(display (denominator 5))
+(display (numerator -3.5))
+(display (denominator -3.5))
+(define vs (make-list 3 "ab"))
+(display vs)
+(display (make-vector 2 0))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+7
+2
+5
+1
+-7
+2
+(ab ab ab)
+#(0 0)
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the four consts and four table entries were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `7\n2\n5\n1\n-7\n2\n(ab ab ab)\n#(0 0)\n`, matching the brief's eight pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `numeratorFn([3.5])` — not an integer → `rationalParts`: `String(3.5)` = `"3.5"` → digits `"35"`, fracLen 1, exp 0 → shift 1 → num 35, den 10 → `gcdValues(35, 10)` = 5 → `[7, 2]` → v > 0 → `7`; line 2 `denominatorFn([3.5])` → `2`; line 3 `numeratorFn([5])` → `Number.isInteger` → `5`; line 4 `denominatorFn([5])` → `1`; line 5 `numeratorFn([-3.5])` → `String(Math.abs(-3.5))` = `"3.5"` → `[7, 2]` → v < 0 → `-7`; line 6 `denominatorFn([-3.5])` → `2` (the sign-normalization row — the denominator stays positive); line 7 `(define vs (makeListFn([3, 'ab'])))` → `['ab','ab','ab']`, `define` prints nothing (the §5 echo rule); line 8 `(display vs)` → `format(['ab','ab','ab'])` → `(ab ab ab)` (strings RAW per §3); line 9 `(display (makeVectorFn([2, 0])))` → `new Vector([0, 0])` → `#(0 0)` (Racket renders `#v(0 0)` — documented rendering divergence). The v0.54 brief was pre-grounded against the shipped code this session (the full extraction plus the exact source bodies at lines 242/244/838/949/2062); every JS API claim in the brief (`Number.isFinite`, `Number.isInteger`, `String(Math.abs(v))`, `new Array(n).fill(x)`, `new Vector([...])`) was executed against node v24.21.0 this session and holds — no authoring-time correction was needed (the v0.53 `Number.isInfinite` lesson applied).
+
+### v0.54.8 v0.1–v0.53 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.53 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/numden.test.js`: created in v0.54 — the §v0.54.1–§v0.54.2 battery in one file: 3 `test()` blocks (`numerator` value rows incl. the `-0` row and the 0.1 decimal-vs-binary divergence row and the 1e-7 exponent-form row; `denominator` value rows incl. the -3.5 sign-normalization row; the §v0.54.6 error-rows test for both names). The v0.53 `test/numberpredicates.test.js` harness shape: `import { installGlobals, runSource, SxprError, format } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; `const run = (src) => { const out = []; runSource(src, { write: (s) => out.push(s) }); return out.join(''); }`; `throws` defaults `phase = 'builtin'`. Value rows use direct `env.get` calls AND `runSource` rows; the `NaN`/`Infinity`/`-Infinity`/`1e-7` `runSource` rows use `(string->number ...)` — the lexer's number pattern is `/^-?\d+(?:\.\d+)?/` (no exponent form, no ±Infinity literals — the v0.53 lesson, verified this session); state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson).
+- `test/constructors.test.js`: created in v0.54 — the §v0.54.3–§v0.54.4 battery in one file: 4 `test()` blocks (`make-list` value rows; the `makeList` ≡ `replicate` cross-check over six `(n, x)` pairs `[3, "ab"]`, `[0, 9]`, `[2, true]`, `[1, Sym a]`, `[4, 1.5]`, `[2, [1]]` — the v0.51 `aliases.test.js` pattern of `env.get` on BOTH names over the same argument vectors asserting equal results, plus `runSource` rows; `make-vector` value rows `(make-vector 2 0)` → `#(0 0)`, `(make-vector 0 9)` → `#()`, `(make-vector 3 "ab")` → `#(ab ab ab)`; the §v0.54.6 error-rows test for both names). Same harness shape; `Sym` imported from `../src/ast.js` (the barrel also exports it — no `src/index.js` change).
+- `test/numberpredicates.test.js` + `test/removal.test.js` (the v0.53 batteries), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47), `test/remove.test.js` (v0.21), `test/predicates.test.js` (v0.14): their consts (`realQFn`/`rationalQFn`/`nanQFn`/`infiniteQFn`/`finiteQFn`/`remvFn`/`remqFn`, `exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn`, `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`, `removeFn`, `numberQFn` and the v0.14 family) stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.54 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `numerator`, `denominator`, `make-list`, `make-vector` in sorted position, all typed `builtin` (the §v0.12–§v0.53 precedent).
+- Full-suite verification this session: the v0.54 changes (the four consts + the `rationalParts` helper + four table entries) were applied to a copy of the shipped tree and `node --test` ran **1224 tests — 1224 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1224, the v0.53 files included; the two new v0.54 test files add their blocks on top when the coder lands them) — every v0.1–v0.53 test passes unchanged, so the four additions break nothing.
