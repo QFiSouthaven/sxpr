@@ -10752,3 +10752,221 @@ Pinned expected stdout — exactly 6 lines (the `define` line prints nothing):
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `void` and `void?` in sorted position, both typed `builtin` (the §v0.12–§v0.46 precedent).
 - Full-suite verification this session: the v0.47 changes (the `ast.js` class + const + format case; the `builtins.js` import + two consts + two table entries; the `src/index.js` barrel additions) were applied to a copy of the shipped tree and `node --test` ran **1160 tests — 1160 pass, 0 fail** — every v0.1–v0.46 test passes unchanged.
+
+## v0.48 — make-string, string-foldcase, eqv?, exact, inexact (the final pure Racket names)
+
+**Scope.** v0.48 adds exactly five builtins — **`make-string`** (Racket's `make-string` — the count-first argument order `(make-string k ch)`; the dialect has no char type, so `s` is a string repeated `n` times — `makeStringFn`, `strRepeatFn`'s check stack with the order swapped and the number-check wordings copied name-swapped), **`string-foldcase`** (Racket's `string-foldcase` — `stringFoldcaseFn`, `stringDowncaseFn`'s exact stack + `toLowerCase` — the JS approximation of true Unicode case-folding), **`eqv?`** (Racket's `eqv?` — `eqvQFn`, `equalFn`'s exact stack with the name swapped into the arity message + the same comparison — the dialect's `equal?` alias), **`exact`** and **`inexact`** (Racket's `exact`/`inexact` — `exactFn`/`inexactFn`, `add1Fn`'s exact stack name-swapped + `return args[0]` — identities on numbers per the JS-number rationale). All five are **pure functions**: no port access, no new value classes, no new module helpers (every check reuses existing helpers — `strArity`/`checkString`/`checkNumberB`/`SxprError`/`format`/`deepEqual`), and no new error phase (every error uses the existing `'builtin'` phase — the v0.12+ convention). The feature set is FIXED by the brief — no expansion, no shrink. Table count: 221 → 226 (quoted keys — `'make-string': makeStringFn,` · `'string-foldcase': stringFoldcaseFn,` · `'eqv?': eqvQFn,` · `'exact': exactFn,` · `'inexact': inexactFn,` — appended after `'void?': voidQFn,` at line 2392 — the v0.34–v0.47 quoted-key table style). §1–§7 and §v0.2–§v0.47 remain in force verbatim; this section extends §3.10 (builtin table: 221 → 226 entries); `src/ast.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.47 (unlike v0.47, `src/index.js` needs no change — `test/finalnames.test.js` imports only `installGlobals`/`runSource`/`SxprError`, all already exported by the barrel).
+
+**Files touched by v0.48** (every other path in the tree stays byte-identical to v0.47):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — five new consts `makeStringFn` / `stringFoldcaseFn` / `eqvQFn` / `exactFn` / `inexactFn` appended after `voidQFn` (the v0.47 const, lines 2021–2024) and before the `// BUILTIN_TABLE entries:` comment (line 2026), per the §v0.19–§v0.47 named-const precedent; five entries appended to `BUILTIN_TABLE` (221 → 226, §v0.48.6); the 221 existing entries and every existing module helper byte-identical (the §v0.13–§v0.47 precedent); **no import change** — the five consts use only the existing line-1/line-2 imports (`SxprError` from `./errors.js`; `format` from `./ast.js`) and module-local helpers (`strArity` line 94, `checkString` line 106, `checkNumberB` line 300, `deepEqual` line 165) |
+| `test/finalnames.test.js` | create — the §v0.48.1–§v0.48.5 batteries in one file (per the brief's fixed work-item list): value rows for all five (the 8 example calls + `(make-string 1 "z")` → `'z'` + `(eqv? 1 2)` → `'#f'` + `(exact -3.5)` → `-3.5`) + error rows for all five (the §v0.48.7 table — arity + type rows with exact messages, phase `'builtin'`, incl. the raw-rendering rows `(make-string "a" 1)` → `got a` and `(exact "a")` → `got a`) + an `eqv?`≡`equal?` cross-check block (`eqv?(x,y) === equal?(x,y)` over the pairs `(1,1)`, `(1,2)`, `("a","a")`, `((1 2),(1 2))` — the v0.42 memp≡find precedent) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v48.sxpr` | create — the §v0.48.8 program (FIXED by the brief); header comment pins the 8-line expected stdout (line 2 empty) |
+| `src/ast.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.47 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the five new names are auto-defined with no `bin` change (the §v0.13–§v0.47 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 221-key table).** `make-string`, `string-foldcase`, `eqv?`, `exact` and `inexact` are **NOT** existing `BUILTIN_TABLE` keys, and `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.47 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct `const` grep): `Object.keys(BUILTIN_TABLE).length` is **221** and membership checks for all five names return **false**; a `const` grep for the five candidate names returns **zero matches**. The table has `str-repeat`/`replicate` but no `make-string`; `string-downcase`/`str-downcase` (and `string-upcase`/`str-upcase`/`string-titlecase`) but no `string-foldcase`; `eq?`/`equal?`/`string=?`/`symbol=?`/`boolean=?` but no `eqv?` — confirming the orchestrator's check. **Brief-vs-shipped note (the `integer` aside).** The brief's parenthetical says the table "has `integer` but no `exact`/`inexact`" — the first half is inaccurate: there is **no `integer` key** in the 221-key table (the integer check exists as the module helper `checkIntegerB` at line 303, not as a table entry; the number-domain entries are `number?`, `even?`, `odd?`, `zero?`, `positive?`, `negative?`, `floor`, `ceil`, `round`, `truncate`, `add1`, `sub1`). Per the standing rule (the codebase wins; the spec documents the truth), the spec records the absence of `integer` alongside the confirmed absences of `exact` and `inexact`. Table count: 221 → 226 (verified by execution this session — `Object.keys(BUILTIN_TABLE).length` is 226 with the five candidate consts added).
+
+### v0.48.1 `make-string` — Racket's make-string: count-first `(n s)`, `s` repeated `n` times (src/builtins.js)
+
+The new const, appended after `voidQFn` (the v0.47 const, lines 2021–2024) and before the `// BUILTIN_TABLE entries:` comment (line 2026):
+
+```js
+// v0.48 — make-string (Racket's make-string — count-first (n s); the dialect has no
+// char type, so s is a string repeated n times — the documented divergence from
+// str-repeat's (s n) order). strArity + checkNumberB + checkString (order swapped vs
+// strRepeatFn line 960) + the §v0.23 strRepeatFn non-negative-integer wording,
+// name-swapped + args[1].repeat(args[0]):
+const makeStringFn = (args) => {
+  strArity('make-string', args, 2); // `make-string expects 2 arguments, got <n>` — the v0.13 helper, exact wording with the name swapped
+  const [n, s] = args;
+  checkNumberB('make-string', n); // n BEFORE s — the count-first order; `make-string expects a number, got <format(n)>` — the v0.12 builtin-phase checker, raw rendering
+  checkString('make-string', s); // `make-string expects a string, got <format(s)>` — the v0.13 helper, exact match
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-string expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.23 strRepeatFn wording, name-swapped
+  return s.repeat(n); // JS String.repeat — (3, "ab") → "ababab"; (0, "x") → ""
+};
+```
+
+Semantics and check stack. Racket's contract is `(make-string k ch)` — **count first**, then the fill value. The dialect has no char type (strings are the only text value), so `s` is a string repeated `n` times — the documented divergence from `str-repeat`'s `(s n)` order (the const at line 960, which checks the string first). The check order follows the new argument order — `n` before `s`:
+
+- `strArity('make-string', args, 2)` — the v0.13 helper (line 94), message `make-string expects 2 arguments, got <n>`, phase `'builtin'`. **Helper note:** `strRepeatFn` itself uses `listArity` (the v0.2 helper, line 100); the brief pins `strArity` here. Both helpers produce byte-identical message text (same template, same phase), so the choice is message-equivalent — the spec pins `strArity` per the brief.
+- `checkNumberB('make-string', args[0])` — the v0.12 builtin-phase number checker (line 300), message `make-string expects a number, got <format(v)>`. This check is **not redundant** with the inline check below: without it a non-number first arg (e.g. `"a"`) would be reported by the inline check with the *non-negative-integer* wording; `checkNumberB` runs first and gives the *number* wording — the raw-rendering lesson (the v0.40 lesson — `checkNumberB` uses `format(v)` directly, so strings render raw: `got a`, never `"a"`, unlike `checkNumbers`'s `renderArg`).
+- `checkString('make-string', args[1])` — the v0.13 helper (line 106), message `make-string expects a string, got <format(v)>`.
+- The inline non-negative-integer check `if (!Number.isInteger(n) || n < 0)` — the §v0.23 `strRepeatFn` wording (line 964) copied name-swapped: `make-string expects a non-negative integer, got <format(n)>` — one check covering non-integers AND negatives, so `1.5` and `-1` share the message shape (the §v0.22 replicate inline-check precedent).
+- Return expression: `args[1].repeat(args[0])` — JS `String.prototype.repeat` (the `strRepeatFn` body at line 965 with the operands swapped to match the new order).
+
+| call | result | note |
+|---|---|---|
+| `(make-string 3 "ab")` | `ababab` | `"ab".repeat(3)` — example program line 1 |
+| `(make-string 0 "x")` | `''` (empty string) | `"x".repeat(0)` → `''` — `display` renders it as a blank line (the v38/v28 empty-line precedent) |
+| `(make-string 1 "z")` | `z` | the n=1 identity case — `"z".repeat(1)` → `'z'` |
+| `(make-string 2 "z")` | `zz` | the value of `(define v48 (make-string 2 "z"))` |
+
+Table entry: `'make-string': makeStringFn,` (quoted key — the v0.34–v0.47 quoted-key table style).
+
+### v0.48.2 `string-foldcase` — Racket's string-foldcase: the JS toLowerCase approximation (src/builtins.js)
+
+The new const, appended after `makeStringFn`:
+
+```js
+// v0.48 — string-foldcase (Racket's string-foldcase — stringDowncaseFn's exact stack
+// (line 813) with the name swapped + toLowerCase — the JS approximation of true
+// Unicode case-folding; documented divergence, the example program avoids non-ASCII):
+const stringFoldcaseFn = (args) => {
+  strArity('string-foldcase', args, 1); // `string-foldcase expects 1 argument, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-foldcase', args[0]); // `string-foldcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase(); // JS toLowerCase — the v0.19.1 stringDowncaseFn body, name-swapped
+};
+```
+
+Semantics: `stringDowncaseFn`'s exact stack (the v0.19.1 const at line 813 — `strArity` 1 + `checkString`, both messages copied verbatim with the name swapped — the v0.19.1 alias pattern: a separate named const, NOT a shared reference) + `return args[0].toLowerCase()` — the same body `stringDowncaseFn` and the table's inline `str-downcase` entry (line 2092) use. **Documented divergence:** JS `toLowerCase` is not true Unicode case-folding — true folding maps `'ß'` to `'ss'` (the fold-only expansion the brief names), while JS `toLowerCase('ß')` returns `'ß'` unchanged; the spec notes this and the example program avoids non-ASCII inputs (the dialect's case-op precedent — `string-upcase`/`string-downcase`/`string-titlecase` are all JS case methods, not Unicode tables).
+
+| call | result | note |
+|---|---|---|
+| `(string-foldcase "Hello")` | `hello` | example program line 3 |
+| `(string-foldcase "ABC")` | `abc` | example program line 4 |
+
+Table entry: `'string-foldcase': stringFoldcaseFn,` (quoted key).
+
+### v0.48.3 `eqv?` — Racket's eqv?: the equal? alias (src/builtins.js)
+
+The new const, appended after `stringFoldcaseFn`:
+
+```js
+// v0.48 — eqv? (Racket's eqv? — equalFn's exact stack (line 238) with the name
+// swapped into the arity message + the same comparison; the dialect's eqv? is the
+// equal? alias per the §v0.19.1 pattern — Racket's number/string-by-value +
+// rest-by-identity split collapses to equal?'s deep comparison in the JS value model):
+const eqvQFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `eqv? expects 2 arguments, got ${args.length}`); // equalFn's inline arity (line 239), name-swapped
+  return deepEqual(args[0], args[1]); // equalFn's body verbatim — the exported deepEqual (line 165)
+};
+```
+
+Semantics: `equalFn`'s exact stack (the v0.6/v0.11 const at line 238 — the inline arity check + the `deepEqual(args[0], args[1])` comparison body) with the name swapped into the arity message (`eqv? expects 2 arguments, got <n>` — `equal?`'s own inline wording; `equalFn` uses inline arity, not `strArity`, and the brief pins the arity check + comparison body copied). **Documented divergence:** the dialect's `eqv?` is the `equal?` alias per the §v0.19.1 pattern — Racket's number/string-by-value + rest-by-identity split collapses to `equal?`'s deep comparison in the JS value model. **Relation to `eqValues`** (the §v0.17.1 comparator `eq?`/`assq`/`assv` call, which the §v0.38 `assv` note called "already IS the eqv? collapse"): the brief pins `eqv?` to `equalFn`'s `deepEqual` body, not to `eqValues`. The two agree on number/string/boolean/Sym pairs — the domain where Racket's `eqv?` compares by value — and differ on structurally-equal-but-distinct collections: `(eqv? (quote (1 2)) (quote (1 2)))` → `#t` under the pinned `deepEqual` body (`eqValues` would return `#f` — reference identity). The test battery pins the equivalence directly — `eqv?(x,y) === equal?(x,y)` over the pairs `(1,1)`, `(1,2)`, `("a","a")`, `((1 2),(1 2))` (the v0.42 memp≡find precedent).
+
+| call | result | note |
+|---|---|---|
+| `(eqv? 1 1)` | `#t` | example program line 5 — `deepEqual(1, 1)` |
+| `(eqv? "a" "a")` | `#t` | example program line 6 — `deepEqual("a", "a")` |
+| `(eqv? 1 2)` | `#f` | the false-side value row |
+
+Table entry: `'eqv?': eqvQFn,` (quoted key — `eqv?` requires quotes).
+
+### v0.48.4 `exact` — Racket's exact: the identity on numbers (src/builtins.js)
+
+The new const, appended after `eqvQFn`:
+
+```js
+// v0.48 — exact (Racket's exact — the add1Fn exact stack (line 1793) with the name
+// swapped + return args[0]; JS numbers are all IEEE754 doubles — Racket's exact→
+// rational is impossible, so exact is the identity on numbers):
+const exactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact expects 1 argument, got ${args.length}`); // add1Fn's inline arity (line 1794), name-swapped
+  checkNumberB('exact', args[0]); // `exact expects a number, got <format(v)>` — the v0.12 helper, exact wording with the name swapped
+  return args[0]; // identity — the JS-number rationale
+};
+```
+
+Semantics: `add1Fn`'s exact stack (the v0.43 const at line 1793 — inline arity `exact expects 1 argument, got <n>` + `checkNumberB('exact', args[0])`) + `return args[0]`. **Documented divergence (the JS-number rationale):** JS numbers are all IEEE754 doubles — Racket's `exact` converts an inexact number to its exact rational representation (`(exact 0.5)` → `1/2`), which is impossible in the JS value model, so `exact` is the identity on numbers (no rounding, no conversion — `(exact -3.5)` → `-3.5`).
+
+| call | result | note |
+|---|---|---|
+| `(exact 5)` | `5` | example program line 7 — integer identity |
+| `(exact -3.5)` | `-3.5` | non-integer identity — the value comes back unchanged |
+
+Table entry: `'exact': exactFn,` (quoted key — the v0.43–v0.47 style quotes every new key even when the name is a valid JS identifier).
+
+### v0.48.5 `inexact` — Racket's inexact: the identity on numbers (src/builtins.js)
+
+The new const, appended after `exactFn`:
+
+```js
+// v0.48 — inexact (Racket's inexact — the add1Fn exact stack name-swapped + return
+// args[0]; same JS-number rationale — inexact(5) → 5, JS has no separate exact
+// representation):
+const inexactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `inexact expects 1 argument, got ${args.length}`); // add1Fn's inline arity (line 1794), name-swapped
+  checkNumberB('inexact', args[0]); // `inexact expects a number, got <format(v)>` — the v0.12 helper, exact wording with the name swapped
+  return args[0]; // identity — the JS-number rationale
+};
+```
+
+Semantics: `add1Fn`'s exact stack with the name swapped + `return args[0]`. **Documented divergence (the JS-number rationale):** as §v0.48.4 — Racket's `inexact` converts an exact number to its inexact (floating-point) representation (`(inexact 1/2)` → `0.5`; `(inexact 5)` → `5.0`), which collapses to identity here because JS has no separate exact representation — `5.0` and `5` are the same JS number and `format` renders `5`.
+
+| call | result | note |
+|---|---|---|
+| `(inexact 5)` | `5` | example program line 8 — the identity, per the JS-number rationale |
+
+Table entry: `'inexact': inexactFn,` (quoted key).
+
+### v0.48.6 Table entries (221 → 226)
+
+`'make-string': makeStringFn,` · `'string-foldcase': stringFoldcaseFn,` · `'eqv?': eqvQFn,` · `'exact': exactFn,` · `'inexact': inexactFn,` — quoted keys, appended after `'void?': voidQFn,` (line 2392 — the table's last entry; the v0.34–v0.47 quoted-key table style). Table count: 221 → 226, verified by execution this session (the five consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 226).
+
+### v0.48.7 Exact-errors table (every v0.48 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `make-string` | `(make-string)` | `builtin: make-string expects 2 arguments, got 0` |
+| `make-string` | `(make-string 1 2 3)` | `builtin: make-string expects 2 arguments, got 3` |
+| `make-string` | `(make-string "a" 1)` | `builtin: make-string expects a number, got a` — the raw-rendering row: `checkNumberB` renders the string arg raw via `format` (the v0.40 lesson — never `"a"`) |
+| `make-string` | `(make-string 1 5)` | `builtin: make-string expects a string, got 5` |
+| `make-string` | `(make-string 1.5 "a")` | `builtin: make-string expects a non-negative integer, got 1.5` — the §v0.23 `strRepeatFn` wording, name-swapped |
+| `make-string` | `(make-string -1 "a")` | `builtin: make-string expects a non-negative integer, got -1` — same inline check; negatives share the shape |
+| `string-foldcase` | `(string-foldcase)` | `builtin: string-foldcase expects 1 argument, got 0` |
+| `string-foldcase` | `(string-foldcase "a" "b")` | `builtin: string-foldcase expects 1 argument, got 2` |
+| `string-foldcase` | `(string-foldcase 5)` | `builtin: string-foldcase expects a string, got 5` |
+| `eqv?` | `(eqv?)` | `builtin: eqv? expects 2 arguments, got 0` |
+| `eqv?` | `(eqv? 1)` | `builtin: eqv? expects 2 arguments, got 1` |
+| `eqv?` | `(eqv? 1 2 3)` | `builtin: eqv? expects 2 arguments, got 3` |
+| `exact` | `(exact)` | `builtin: exact expects 1 argument, got 0` |
+| `exact` | `(exact 1 2)` | `builtin: exact expects 1 argument, got 2` |
+| `exact` | `(exact "a")` | `builtin: exact expects a number, got a` — raw rendering (the v0.40 lesson) |
+| `inexact` | `(inexact)` | `builtin: inexact expects 1 argument, got 0` |
+| `inexact` | `(inexact 1 2)` | `builtin: inexact expects 1 argument, got 2` |
+| `inexact` | `(inexact "a")` | `builtin: inexact expects a number, got a` — raw rendering |
+
+All rows are `'builtin'` phase (the v0.12+ convention — `strArity`/`checkString`/`checkNumberB` and the inline-arity template all throw at `'builtin'`; `eqv?`'s arity error uses `equalFn`'s inline wording). All 18 rows verified by execution this session (the five consts were added to a copy of the shipped module and every message reproduced character-for-character).
+
+### v0.48.8 `examples/v48.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (make-string 3 "ab"))
+(display (make-string 0 "x"))
+(display (string-foldcase "Hello"))
+(display (string-foldcase "ABC"))
+(display (eqv? 1 1))
+(display (eqv? "a" "a"))
+(display (exact 5))
+(display (inexact 5))
+(define v48 (make-string 2 "z"))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing; line 2 is the empty line from `(make-string 0 "x")` — preceded by v38's/v28's empty fourth lines):
+
+```
+ababab
+
+hello
+abc
+#t
+#t
+5
+5
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the five consts were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `ababab\n\nhello\nabc\n#t\n#t\n5\n5\n`, matching the brief's eight pinned lines exactly (line 2 the empty line), so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `makeStringFn([3,"ab"])` → `"ab".repeat(3)` → `"ababab"` → `display` writes it raw (the §3 `format` string case); line 2 `makeStringFn([0,"x"])` → `"x".repeat(0)` → `''` → `display` writes `'\n'` — an empty line (the v38/v28 empty-line precedent); line 3 `stringFoldcaseFn(["Hello"])` → `"hello"`; line 4 `stringFoldcaseFn(["ABC"])` → `"abc"`; line 5 `eqvQFn([1,1])` → `deepEqual(1,1)` → `true` → `#t` (the v0.1 boolean case); line 6 `eqvQFn(["a","a"])` → `true` → `#t`; line 7 `exactFn([5])` → `5` → `format(5)` → `5`; line 8 `inexactFn([5])` → `5` → `5`; line 9 `(define v48 (make-string 2 "z"))` defines `v48` to `"zz"` and prints nothing (the §5 echo rule). The v0.48 brief was pre-grounded against the shipped code this session: the four named source consts (`strRepeatFn` line 960, `stringDowncaseFn` line 813, `equalFn` line 238, `add1Fn` line 1793) were read this session and their exact check stacks copied name-swapped; the five names confirmed absent via the full 221-key extraction plus direct `const` grep.
+
+### v0.48.9 v0.1–v0.47 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending five keys cannot break it (the §v0.13–§v0.47 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/finalnames.test.js`: created in v0.48 — the §v0.48.1–§v0.48.5 batteries in one file (per the brief's fixed work-item list), direct + `runSource` shape (the §v0.46 `test/positional.test.js` / §v0.47 `test/void.test.js` precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()` (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('make-string')([3, 'ab'])`-style (the args array wraps the arguments); error rows assert `err.phase === 'builtin'` and the exact message; the `eqv?`≡`equal?` cross-check block compares `env.get('eqv?')([x, y])` with `env.get('equal?')([x, y])` over the four pinned pairs (the v0.42 memp≡find precedent).
+- `test/equal.test.js` (the `equal?` battery): `equalFn` and `deepEqual` stay byte-identical — `eqvQFn` calls the same exported `deepEqual` but adds no new rules to it → pass.
+- `test/repeat.test.js` (the v0.23 `str-repeat` battery): `strRepeatFn` stays byte-identical; `makeStringFn` is a separate const, not a shared reference (the §v0.19.1 alias pattern) → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `make-string`, `string-foldcase`, `eqv?`, `exact`, `inexact` in sorted position, all typed `builtin` (the §v0.12–§v0.47 precedent).
+- Full-suite verification this session: the v0.48 changes (the five consts + five table entries) were applied to a copy of the shipped tree and `node --test` ran **1163 tests — 1163 pass, 0 fail** — every v0.1–v0.47 test passes unchanged.

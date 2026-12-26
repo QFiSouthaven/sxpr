@@ -2023,6 +2023,56 @@ const voidQFn = (args) => {
   return args[0] instanceof Void;
 };
 
+// v0.48 — make-string (Racket's make-string — count-first (n s); the dialect has no
+// char type, so s is a string repeated n times — the documented divergence from
+// str-repeat's (s n) order). strArity + checkNumberB + checkString (order swapped vs
+// strRepeatFn line 960) + the §v0.23 strRepeatFn non-negative-integer wording,
+// name-swapped + args[1].repeat(args[0]):
+const makeStringFn = (args) => {
+  strArity('make-string', args, 2); // `make-string expects 2 arguments, got <n>` — the v0.13 helper, exact wording with the name swapped
+  const [n, s] = args;
+  checkNumberB('make-string', n); // n BEFORE s — the count-first order; `make-string expects a number, got <format(n)>` — the v0.12 builtin-phase checker, raw rendering
+  checkString('make-string', s); // `make-string expects a string, got <format(s)>` — the v0.13 helper, exact match
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-string expects a non-negative integer, got ${format(n)}`); // one inline check — the §v0.23 strRepeatFn wording, name-swapped
+  return s.repeat(n); // JS String.repeat — (3, "ab") → "ababab"; (0, "x") → ""
+};
+
+// v0.48 — string-foldcase (Racket's string-foldcase — stringDowncaseFn's exact stack
+// (line 813) with the name swapped + toLowerCase — the JS approximation of true
+// Unicode case-folding; documented divergence, the example program avoids non-ASCII):
+const stringFoldcaseFn = (args) => {
+  strArity('string-foldcase', args, 1); // `string-foldcase expects 1 argument, got <n>` — the v0.13 helper, exact wording with the name swapped
+  checkString('string-foldcase', args[0]); // `string-foldcase expects a string, got <format(v)>` — the v0.13 helper, exact match
+  return args[0].toLowerCase(); // JS toLowerCase — the v0.19.1 stringDowncaseFn body, name-swapped
+};
+
+// v0.48 — eqv? (Racket's eqv? — equalFn's exact stack (line 238) with the name
+// swapped into the arity message + the same comparison; the dialect's eqv? is the
+// equal? alias per the §v0.19.1 pattern — Racket's number/string-by-value +
+// rest-by-identity split collapses to equal?'s deep comparison in the JS value model):
+const eqvQFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `eqv? expects 2 arguments, got ${args.length}`); // equalFn's inline arity (line 239), name-swapped
+  return deepEqual(args[0], args[1]); // equalFn's body verbatim — the exported deepEqual (line 165)
+};
+
+// v0.48 — exact (Racket's exact — the add1Fn exact stack (line 1793) with the name
+// swapped + return args[0]; JS numbers are all IEEE754 doubles — Racket's exact→
+// rational is impossible, so exact is the identity on numbers):
+const exactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact expects 1 argument, got ${args.length}`); // add1Fn's inline arity (line 1794), name-swapped
+  checkNumberB('exact', args[0]); // `exact expects a number, got <format(v)>` — the v0.12 helper, exact wording with the name swapped
+  return args[0]; // identity — the JS-number rationale
+};
+
+// v0.48 — inexact (Racket's inexact — the add1Fn exact stack name-swapped + return
+// args[0]; same JS-number rationale — inexact(5) → 5, JS has no separate exact
+// representation):
+const inexactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `inexact expects 1 argument, got ${args.length}`); // add1Fn's inline arity (line 1794), name-swapped
+  checkNumberB('inexact', args[0]); // `inexact expects a number, got <format(v)>` — the v0.12 helper, exact wording with the name swapped
+  return args[0]; // identity — the JS-number rationale
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2390,6 +2440,11 @@ export const BUILTIN_TABLE = {
   'cddddr': cddddrFn,
   'void': voidFn,
   'void?': voidQFn,
+  'make-string': makeStringFn,
+  'string-foldcase': stringFoldcaseFn,
+  'eqv?': eqvQFn,
+  'exact': exactFn,
+  'inexact': inexactFn,
 };
 
 export function installGlobals(opts = {}) {

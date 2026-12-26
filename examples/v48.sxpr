@@ -1,0 +1,21 @@
+; v48.sxpr — v0.48 feature tour (SPEC.md §v0.48)
+; Run: node bin/sxpr.js examples/v48.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block:
+; ababab
+;
+; hello
+; abc
+; #t
+; #t
+; 5
+; 5
+
+(display (make-string 3 "ab"))
+(display (make-string 0 "x"))
+(display (string-foldcase "Hello"))
+(display (string-foldcase "ABC"))
+(display (eqv? 1 1))
+(display (eqv? "a" "a"))
+(display (exact 5))
+(display (inexact 5))
+(define v48 (make-string 2 "z"))
