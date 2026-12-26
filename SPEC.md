@@ -13671,3 +13671,195 @@ Pinned expected stdout — exactly 4 lines (the `define` line prints nothing):
 - `test/liststar.test.js` (the v0.58 battery), `test/regexp.test.js` (v0.57), `test/bitwise.test.js` (v0.56), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.59 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `getenv`, `random`, `current-inexact-milliseconds`, `file-size` in sorted position, all typed `builtin` (the §v0.12–§v0.58 precedent).
 - Full-suite verification this session: the v0.59 changes (the four consts + the `statSync` import + four table entries) were applied to a copy of the shipped tree and `node --test` ran **1267 tests — 1267 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1267: the v0.58 spec recorded 1263 before `test/liststar.test.js` landed, and that file's four `test()` blocks bring it to 1267, verified by direct read this session; the new v0.59 test file adds its blocks on top when the coder lands them) — every v0.1–v0.58 test passes unchanged, so the four additions break nothing.
+
+## v0.60 — hash-set*!, hash-keys, hash-values, hash-copy, hash-clear! (hash family completion #2)
+
+**Scope.** v0.60's feature set is FIXED by the brief at five Racket hash-family names — `hash-set*!`, `hash-keys`, `hash-values`, `hash-copy`, `hash-clear!` — "all new logic (no aliases)". The shipped codebase contradicts that framing for four of the five names (corrections paragraph below): **`hash-keys` (`hashKeysFn`), `hash-values` (`hashValuesFn`), `hash-copy` (`hashCopyFn`) and `hash-clear!` (`hashClearFn`) already shipped in v0.16** (§v0.16.3, `src/builtins.js` lines 622–633 and 653–665) and are already `BUILTIN_TABLE` keys. **The only name v0.60 can add is `hash-set*!` (`hashSetStarFn` — 0 occurrences in `src/builtins.js`)**: the `formatFn` at-least-1 arity (const line 1891, arity line 1892 — `if (args.length === 0) throw new SxprError('builtin', 'format expects at least 1 argument, got 0')`, a literal `'got 0'`, name-applied) + the even-count pair-integrity check (`` `hash-set*! expects key/value pairs after the hash, got ${args.length - 1} trailing arguments` `` — an even `args.length` leaves a dangling key) + the `hashSetFn` instanceof check (line 208 — `` `hash-set! expects a hash map, got ${format(h)}` ``, name-applied) + the `hashSetFn` set idiom (line 209 — `h.map.set(normalizeKey(k), [k, v])`) repeated per pair + `return h` (Racket's `(hash-set*! h k v ...)` → `h`); §v0.60.1. The four existing consts stay byte-identical — their shipped bodies are quoted in §v0.60.2–§v0.60.5 as this version's contract for them. The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator — `hashSetStarFn`, `hashKeysFn`, `hashValuesFn`, `hashCopyFn`, `hashClearFn` — and four of the five fixed names are exactly the names the v0.16 consts already carry (the fifth, `hashSetStarFn`, is free). Table count: 280 → 281 (not 280 → 285 — the brief's five-entry gain double-counts the four keys that already exist; the one new quoted key `'hash-set*!': hashSetStarFn,` is appended after `'file-size': fileSizeFn,` (line 3131 — the table's last entry; the v0.34–v0.59 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 280 existing entries and every existing module helper byte-identical).
+
+**Corrections made at authoring time (the v0.44/v0.53 correction-history precedent).** One correction this session (the v0.45–v0.52 and v0.54–v0.59 zero-correction streak ends here; v0.44's cdddr row and v0.53's `Number.isInfinite` row remain the other corrected launches). **The brief's name-collision claim is wrong for four of the five names.** The brief asserts — invoking the v0.40 lesson — that "the orchestrator ran the FULL live BUILTIN_TABLE extraction this session — the 280-key table has hash, hash-set!, hash-ref, hash-has?, hash-size and hash->list but no hash-set*!, hash-keys, hash-values, hash-copy or hash-clear!". Re-running the extraction this session (the §v0.26–§v0.59 method — `Object.keys(BUILTIN_TABLE)` from the shipped module) gives `length === 280` with membership `hash` → **true**, `hash-set!` → **true**, `hash-ref` → **true**, `hash-has?` → **true**, `hash-size` → **true**, `hash->list` → **true**, `hash-set*!` → **false** — but also `hash-keys` → **true**, `hash-values` → **true**, `hash-copy` → **true**, `hash-clear!` → **true** (and `hash-remove!`/`hash-update!` → **true**): the six v0.16 hash-completion keys (§v0.16.3, SPEC.md line 3599) plus the v0.58 `make-hash` are all present. The master rule applies — when the codebase contradicts the brief, the codebase wins and the spec documents the truth: v0.60 adds one const (`hashSetStarFn`) and one table entry (280 → 281), not five consts and five entries (280 → 285). Re-declaring the four existing consts would be a `const` redeclaration `SyntaxError` that breaks the module, and duplicating their table keys would contradict the "every existing entry byte-identical" rule. The brief's other citations were re-verified against the shipped file and hold: `hashSetFn` const at lines 205–211 ✓ (the brief's "line 208" names the instanceof line — `` `hash-set! expects a hash map, got ${format(h)}` `` — and "line 209" names the set idiom `h.map.set(normalizeKey(k), [k, v])`), `formatFn` const at line 1891 with its at-least-1 arity at line 1892 ✓, `exactFn` const at line 2061 with its inline 1-arg arity at line 2062 ✓ (the brief's "line 2062" names the arity line itself — the v0.57–v0.59 citation precedent), `makeHashFn` const at line 2653 (the v0.58 pure alias — the `new HashMap()` construction precedent) ✓, and the table's last entry `'file-size': fileSizeFn,` at line 3131 ✓. The brief's prescribed bodies for the four existing builtins match the shipped bodies (the v0.53 lesson — the Map iteration/spread/destructure/clear claims are ES6-standard and were checked against the shipped code this session); §v0.60.2–§v0.60.5 document the two rendering-style divergences between the brief's prose and the shipped source (the destructured `([k, v]) => k` / `([k, v]) => v` vs. the brief's `(pair) => pair[0]` / `(pair) => pair[1]`; the constructor form `new HashMap(new Map(h.map))` vs. the brief's per-entry `out.map.set(k, v)` loop) — the shipped forms are what v0.60 pins, per the codebase-wins rule.
+
+All five are **pure Map operations on the shipped `HashMap` value model** (`HashMap` wraps a JS Map — `h.map` — keyed by `normalizeKey(k)` (line 189) with the pair `[originalKey, value]` as the stored value; every one of the five reuses this structure), no new value classes, no new error phase (every v0.60 error is `'builtin'` — the v0.12+ convention via the inline arity templates), and **no import change** — the new code uses only already-imported names (`SxprError` line 1; `format`/`HashMap` line 2) plus the module-local `normalizeKey` (line 189). §1–§7 and §v0.2–§v0.59 remain in force verbatim; this section extends §3.10 (builtin table: 280 → 281 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.59 (single-file version — the v0.48–v0.59 precedent: `src/index.js` needs no change because the new test imports only `installGlobals`/`runSource`/`SxprError`, all already exported by the barrel).
+
+**Files touched by v0.60** (every other path in the tree stays byte-identical to v0.59):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — one new const `hashSetStarFn`, appended after `fileSizeFn` (the v0.59 const, line 2700) and before the `// BUILTIN_TABLE entries:` comment (line 2706), per the §v0.19–§v0.59 named-const precedent and the §v0.60.1 code block; one entry appended to `BUILTIN_TABLE` (280 → 281, §v0.60.6); the four §v0.60.2–§v0.60.5 consts (`hashKeysFn`/`hashValuesFn` lines 622–633, `hashClearFn`/`hashCopyFn` lines 653–665) and the other 276 existing entries and every existing module helper byte-identical (the §v0.13–§v0.59 precedent); **no import change** — the new code uses only `SxprError` (line 1), `format`/`HashMap` (line 2) and `normalizeKey` (line 189) |
+| `test/hashfamily.test.js` | create — the §v0.60.1–§v0.60.5 battery: `hash-set*!` rows (multi-pair set then read back via `hash-ref`: `run('(define h (make-hash)) (hash-set*! h (quote a) 1 (quote b) 2) (display (hash-ref h (quote a)))')` → `'1\n'`; `(hash-set*! h)` → `h` unchanged (`strictEqual` + `hash-size` intact); arity rows `[]` → `'hash-set*! expects at least 1 argument, got 0'` and `(h, 'a)` → `'hash-set*! expects key/value pairs after the hash, got 1 trailing arguments'`; hash-check row `(5, 'a, 1)` → `'hash-set*! expects a hash map, got 5'`); `hash-keys` rows (empty hash → `()`; after `set*!` → `(a b)`; arity + hash-check rows); `hash-values` rows (empty → `()`; after `set*!` → `(1 2)`; arity + hash-check rows); `hash-copy` rows (copy same size as original; mutating the copy does not change the original; arity + hash-check rows); `hash-clear!` rows (size → `0`; the original is emptied; arity + hash-check rows). The v0.59 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — the v0.40 lesson) |
+| `examples/v60.sxpr` | create — the §v0.60.8 program (FIXED by the brief); header comment pins the 4-line expected stdout (the `;`-comment style of `examples/v59.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.59 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the new name is auto-defined with no `bin` change (the §v0.13–§v0.59 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 280-key table).** `hash-set*!` is **NOT** an existing `BUILTIN_TABLE` key and `hashSetStarFn` is **NOT** a module const (0 occurrences in `src/builtins.js`) — verified by execution this session (`Object.keys(BUILTIN_TABLE).length` is **280**; `'hash-set*!' in BUILTIN_TABLE` → **false**). The other four names — `hash-keys`, `hash-values`, `hash-copy`, `hash-clear!` — **ARE** existing keys (v0.16, §v0.16.3) with their const names already in use at lines 622–633/653–665; v0.60 re-pins their shipped contracts (§v0.60.2–§v0.60.5) rather than re-adding them (the corrections paragraph above — the §v0.40 near-miss lesson: the brief's claimed extraction did not match the shipped file). Table count: 280 → 281 (verified by execution this session — the const and the entry were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 281).
+
+### v0.60.1 `hash-set*!` — Racket's hash-set*!: the formatFn at-least-1 arity + the even-count pair check + the hashSetFn set idiom per pair (src/builtins.js)
+
+The one new const, appended after `fileSizeFn` (the v0.59 const, line 2700) and before the `// BUILTIN_TABLE entries:` comment (line 2706):
+
+```js
+// v0.60 — hash-set*! (Racket's hash-set*! — the formatFn at-least-1 arity (line 1892),
+// name-applied + the even-count pair-integrity check (a dangling key) + the hashSetFn
+// instanceof check (line 208), name-applied + the hashSetFn set idiom (line 209)
+// repeated per pair + return h (Racket's (hash-set*! h k v ...) → h):
+const hashSetStarFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'hash-set*! expects at least 1 argument, got 0'); // the formatFn at-least-N shape (line 1892), name-applied
+  if (args.length % 2 === 0) throw new SxprError('builtin', `hash-set*! expects key/value pairs after the hash, got ${args.length - 1} trailing arguments`); // even count → a dangling key
+  const [h, ...rest] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-set*! expects a hash map, got ${format(h)}`); // the hashSetFn instanceof check (line 208), name-applied
+  for (let i = 0; i < rest.length; i += 2) h.map.set(normalizeKey(rest[i]), [rest[i], rest[i + 1]]); // the hashSetFn set idiom (line 209) repeated per pair
+  return h; // Racket's (hash-set*! h k v ...) → h
+};
+```
+
+Semantics and check stack (order pinned): at-least-1 arity in the `formatFn` shape (const line 1891, arity line 1892 — a **literal** string `'got 0'`, not a template, because `formatFn` is the shipped at-least-N builtin — the v0.45 at-least-N shape; name-applied → `'hash-set*! expects at least 1 argument, got 0'`) → even-count pair-integrity check (an even `args.length` means a key without its value; the message templates `args.length - 1` because the hash itself is not a trailing argument) → the `hashSetFn` instanceof check (line 208, name-applied → `` `hash-set*! expects a hash map, got ${format(h)}` ``) → the `hashSetFn` set idiom (line 209 — `h.map.set(normalizeKey(k), [k, v])`) repeated per pair → `return h` (Racket's `(hash-set*! h k v ...)` → `h` — the mutation returns the same `HashMap` reference, the `hash-set!`/`set-box!` return contract). The check order matters for the pinned rows: `(hash-set*! 5 'a)` (even count, non-hash receiver) reports the **even-count** error, because the pair check precedes the receiver check; `(hash-set*! 5)` (odd count) reaches the receiver check → `'hash-set*! expects a hash map, got 5'`. Racket rows reproduced: `(hash-set*! h 'a 1 'b 2)` sets both pairs and returns `h`; `(hash-set*! h)` → `h` unchanged (the zero-pair row — `rest` is empty, the loop body never runs).
+
+| call | result | note |
+|---|---|---|
+| `(hash-set*! h (quote a) 1 (quote b) 2)` | `h` | example line 2 via `(define h2 ...)` — `h2` is the same `HashMap` reference as `h`; `hash-ref h 'a` → `1`, `hash-ref h 'b` → `2` (verified by execution this session) |
+| `(hash-set*! h)` | `h` | the zero-pair row — returns `h` unchanged (`strictEqual`, `hash-size` intact) |
+| `(hash-set*!)` | error | `builtin: hash-set*! expects at least 1 argument, got 0` — the `formatFn` at-least-N shape, name-applied |
+| `(hash-set*! h (quote a))` | error | `builtin: hash-set*! expects key/value pairs after the hash, got 1 trailing arguments` — the dangling-key row |
+| `(hash-set*! 5 (quote a) 1)` | error | `builtin: hash-set*! expects a hash map, got 5` — the `hashSetFn` check wording, name-applied |
+
+Table entry: `'hash-set*!': hashSetStarFn,` (quoted key — the v0.34–v0.59 quoted-key table style).
+
+### v0.60.2 `hash-keys` — shipped v0.16; re-pinned contract (src/builtins.js lines 622–627)
+
+The const already exists (v0.16, §v0.16.3) and stays byte-identical in v0.60 — its shipped body is this version's contract:
+
+```js
+const hashKeysFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-keys expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-keys expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => k); // stored key datums, insertion order — never the tag
+};
+```
+
+Semantics and check stack: inline 1-arg arity + the instanceof check + `return [...h.map.values()].map(([k, v]) => k)` — the original keys in **JS Map insertion order** (the `h.map`/`[k, v]`-pair storage reused: the stored pair's `[0]` slot is the original key datum, never the `normalizeKey` tag — the §v0.15 `to-json` key-rendering rule). **Documented divergence from the brief's prose (codebase wins):** the brief prescribes `.map((pair) => pair[0])`; the shipped source uses the destructured `.map(([k, v]) => k)` — same value, the shipped form is pinned. Racket rows reproduced: `(hash-keys h)` → list of keys; empty hash → `()`. Example line 3: after `(hash-set*! h 'a 1 'b 2)` → `(a b)` (insertion order — `a` set first; verified by execution this session).
+
+| call | result | note |
+|---|---|---|
+| `(hash-keys (make-hash))` | `()` | empty hash → `[]` → `()` |
+| `(hash-keys h)` after `(hash-set*! h 'a 1 'b 2)` | `(a b)` | example line 3 — insertion order |
+| `(hash-keys)` / `(hash-keys 5)` | errors | §v0.60.7 rows |
+
+Table entry: `'hash-keys': hashKeysFn,` — already present (line 2970); v0.60 adds nothing.
+
+### v0.60.3 `hash-values` — shipped v0.16; re-pinned contract (src/builtins.js lines 628–633)
+
+```js
+const hashValuesFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-values expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-values expects a hash map, got ${format(h)}`);
+  return [...h.map.values()].map(([k, v]) => v); // stored values, insertion order
+};
+```
+
+Semantics and check stack: the same stack as §v0.60.2 with the pair's `[1]` slot — the stored values in insertion order (the brief's `(pair) => pair[1]` vs. the shipped `([k, v]) => v` — same value, shipped form pinned). Racket rows reproduced: `(hash-values h)` → list of values; empty hash → `()`. Example line 4: after the `set*!` → `(1 2)` (verified by execution this session).
+
+| call | result | note |
+|---|---|---|
+| `(hash-values (make-hash))` | `()` | empty hash → `[]` → `()` |
+| `(hash-values h)` after `(hash-set*! h 'a 1 'b 2)` | `(1 2)` | example line 4 — insertion order |
+| `(hash-values)` / `(hash-values 5)` | errors | §v0.60.7 rows |
+
+Table entry: `'hash-values': hashValuesFn,` — already present (line 2971); v0.60 adds nothing.
+
+### v0.60.4 `hash-copy` — shipped v0.16; re-pinned contract (src/builtins.js lines 660–665)
+
+```js
+const hashCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-copy expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-copy expects a hash map, got ${format(h)}`);
+  return new HashMap(new Map(h.map)); // shallow: new Map, same [k, v] pair references
+};
+```
+
+Semantics and check stack: inline 1-arg arity + the instanceof check + `return new HashMap(new Map(h.map))` — a **new `HashMap` whose Map is a shallow copy of `h.map`, sharing the stored `[k, v]` pair arrays** (the `HashMap` constructor's `map` parameter — `src/ast.js` line 55, `constructor(map = new Map())`, the v0.58-cited precedent). **Documented divergence from the brief's prose (codebase wins):** the brief prescribes the loop form `const out = new HashMap(); for (const [k, v] of h.map) out.map.set(k, v); return out`; the shipped source uses the constructor form `new HashMap(new Map(h.map))` — `new Map(h.map)` copies every `[key, pair]` entry, so both forms produce a new Map holding the same pair references; the shipped form is pinned. **Pair-array sharing documented:** mutating the copy via `hash-set!` does not touch `h` (the set replaces the entry in the copy's Map only), and vice versa — verified by execution this session (`hash-set!` on the copy leaves the original's `hash-size` and entries intact). Racket rows reproduced: `(hash-copy h)` → a new equal hash. Example line 5: `(define h3 (hash-copy h))` → `h3` has the same 2 entries as `h` (line 6 pins `(hash-size h3)` → `2`).
+
+| call | result | note |
+|---|---|---|
+| `(hash-size (hash-copy h))` after 2 sets | `2` | example line 6 — copy same size as original (verified by execution this session) |
+| `(hash-set! h3 'c 3)` then `(hash-size h)` | `2` | mutating the copy does not change the original |
+| `(hash-copy)` / `(hash-copy 5)` | errors | §v0.60.7 rows |
+
+Table entry: `'hash-copy': hashCopyFn,` — already present (line 2975); v0.60 adds nothing.
+
+### v0.60.5 `hash-clear!` — shipped v0.16; re-pinned contract (src/builtins.js lines 653–659)
+
+```js
+const hashClearFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `hash-clear! expects 1 argument, got ${args.length}`);
+  const [h] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-clear! expects a hash map, got ${format(h)}`);
+  h.map.clear();
+  return h;
+};
+```
+
+Semantics and check stack: inline 1-arg arity + the instanceof check + `h.map.clear()` + `return h` (Racket's `(hash-clear! h)` → `h`, emptied — the mutation returns the same reference, the `hash-set!`/`set-box!` return contract). The brief's prescribed body matches the shipped body verbatim. Racket rows reproduced: `(hash-clear! h)` → `h` with `hash-size` → `0`. Example line 7: `(define h4 (hash-clear! h))` → `h4` is `h`, emptied; line 8 pins `(hash-size h)` → `0` (verified by execution this session). Note the example's order: `h3` (the copy, line 5) is taken **before** the clear (line 7), so `h3` keeps its 2 entries while `h` empties — and because `hash-copy` shares only the pair arrays (not the Map), the clear cannot reach back into `h3`'s Map.
+
+| call | result | note |
+|---|---|---|
+| `(hash-size (hash-clear! h))` after 2 sets | `0` | example line 8 — returns `h` (`strictEqual`), emptied (verified by execution this session) |
+| `(hash-clear!)` / `(hash-clear! 5)` | errors | §v0.60.7 rows |
+
+Table entry: `'hash-clear!': hashClearFn,` — already present (line 2974); v0.60 adds nothing.
+
+### v0.60.6 Table entry (280 → 281)
+
+`'hash-set*!': hashSetStarFn,` — quoted key, appended after `'file-size': fileSizeFn,` (line 3131 — the table's last entry; the v0.34–v0.59 quoted-key table style). Table count: 280 → 281, verified by execution this session (the const and the entry were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 281). The brief's "280 → 285" double-counts the four keys that already exist (§v0.60.2–§v0.60.5) — the corrections paragraph documents the truth.
+
+### v0.60.7 Exact-errors table (every v0.60 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `hash-set*!` | `(hash-set*!)` | `builtin: hash-set*! expects at least 1 argument, got 0` |
+| `hash-set*!` | `(hash-set*! h (quote a))` | `builtin: hash-set*! expects key/value pairs after the hash, got 1 trailing arguments` |
+| `hash-set*!` | `(hash-set*! 5 (quote a) 1)` | `builtin: hash-set*! expects a hash map, got 5` |
+| `hash-keys` | `(hash-keys)` | `builtin: hash-keys expects 1 argument, got 0` |
+| `hash-keys` | `(hash-keys 5)` | `builtin: hash-keys expects a hash map, got 5` |
+| `hash-values` | `(hash-values)` | `builtin: hash-values expects 1 argument, got 0` |
+| `hash-values` | `(hash-values 5)` | `builtin: hash-values expects a hash map, got 5` |
+| `hash-copy` | `(hash-copy)` | `builtin: hash-copy expects 1 argument, got 0` |
+| `hash-copy` | `(hash-copy 5)` | `builtin: hash-copy expects a hash map, got 5` |
+| `hash-clear!` | `(hash-clear!)` | `builtin: hash-clear! expects 1 argument, got 0` |
+| `hash-clear!` | `(hash-clear! 5)` | `builtin: hash-clear! expects a hash map, got 5` |
+
+All eleven rows verified by execution this session (the `hashSetStarFn` const and its table entry were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson; the eight rows for the four v0.16 builtins are their shipped messages, already pinned by `test/hashext.test.js` and §v0.16.3, re-reproduced this session). All rows are phase `'builtin'` (the v0.12+ convention — the inline arity templates: the `formatFn` at-least-N literal shape name-applied for `hash-set*!`, the inline 1-arg templates for the four v0.16 builtins, and the `hashSetFn` hash-check wording name-applied across all five). **`hash-set*!` has no value-side error** — after the receiver check, `normalizeKey` on a supported key type cannot throw (unsupported key types throw `hash-set!: unsupported key type: …`, the §v0.10 wording the v0.16 `hash-remove!`/`hash-update!` already reuse).
+
+### v0.60.8 `examples/v60.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these eight lines (the §5 echo rule echoes every top-level form except `define` and `display`; every line is a `define` or `display` form, so no echo lines are emitted and no merge complications arise; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define h (make-hash))
+(define h2 (hash-set*! h (quote a) 1 (quote b) 2))
+(display (hash-keys h))
+(display (hash-values h))
+(define h3 (hash-copy h))
+(display (hash-size h3))
+(define h4 (hash-clear! h))
+(display (hash-size h))
+```
+
+Pinned expected stdout — exactly 4 lines (the three `define` lines print nothing):
+
+```
+(a b)
+(1 2)
+2
+0
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line: line 1 `(define h (makeHashFn([])))` → a fresh `HashMap`, `define` silent; line 2 `hashSetStarFn([h, Sym a, 1, Sym b, 2])` → odd count, receiver OK → sets `a→1`, `b→2` via the `[k, v]` pair idiom, returns `h` (`h2` aliases `h`), `define` silent; line 3 `hashKeysFn([h])` → `[Sym a, Sym b]` → `format` → `(a b)` (insertion order — `a` set first); line 4 `hashValuesFn([h])` → `[1, 2]` → `(1 2)`; line 5 `(define h3 (hashCopyFn([h])))` → a new `HashMap` sharing the pair arrays, `define` silent; line 6 `hashSizeFn([h3])` → `2`; line 7 `(define h4 (hashClearFn([h])))` → `h.map.clear()`, `h4` aliases `h`, `define` silent; line 8 `hashSizeFn([h])` → `0`. The v0.55 merge lesson (§v0.55.10) does not apply here: every line is a `define` or `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each `display` contributes exactly its own `format(v) + '\n'` and nothing merges. Confirmed by execution this session: the program was run through `bin/sxpr.js` on a copy of the shipped module with the `hashSetStarFn` const and the one table entry added — the captured stdout is `(a b)\n(1 2)\n2\n0\n`, exactly the four pinned lines. The v0.60 brief was pre-grounded against the shipped code this session (the live 280-key extraction plus the exact source bodies at lines 189/202/205–211/622–633/653–665/1892/2062/2653 — `normalizeKey`, `hashFn`, `hashSetFn`, `hashKeysFn`/`hashValuesFn`, `hashClearFn`/`hashCopyFn`, `formatFn`, `exactFn`, `makeHashFn`); every check stack is quoted in the brief and re-verified by direct read this session; the Map iteration/spread/destructure/clear claims (ES6-standard) were checked this session and hold (the v0.53 lesson).
+
+### v0.60.9 v0.1–v0.59 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending one key cannot break it (the §v0.13–§v0.59 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/hashfamily.test.js`: created in v0.60 — the §v0.60.1–§v0.60.5 battery (full description in the files table above); the v0.59 harness shape (`installGlobals({ write: () => {} })` + direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw, the v0.40 lesson).
+- `test/hashext.test.js` + `test/hashiter.test.js` (the v0.16 batteries covering the four re-pinned builtins), `test/system.test.js` (v0.59), `test/liststar.test.js` (v0.58), `test/regexp.test.js` (v0.57), `test/bitwise.test.js` (v0.56), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.60 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `hash-set*!` in sorted position, typed `builtin` (the §v0.12–§v0.59 precedent).
+- Full-suite verification this session: the v0.60 change (the one const + one table entry) was applied to a copy of the shipped tree and `node --test` ran **1271 tests — 1271 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1271: the v0.59 spec recorded 1267 before `test/system.test.js` landed, and that file's four `test()` blocks bring it to 1271, verified by a direct run of the unpatched tree this session; the new v0.60 test file adds its blocks on top when the coder lands them) — every v0.1–v0.59 test passes unchanged, so the single addition breaks nothing.

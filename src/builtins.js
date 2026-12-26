@@ -2703,6 +2703,19 @@ const fileSizeFn = (args) => {
   try { return statSync(args[0]).size; } catch (err) { if (err.code === 'ENOENT') throw new SxprError('builtin', `file-size: no such file: ${args[0]}`); throw new SxprError('builtin', `file-size: ${err.message}`); } // the read-file catch shape (line 2776)
 };
 
+// v0.60 — hash-set*! (Racket's hash-set*! — the formatFn at-least-1 arity (line 1892),
+// name-applied + the even-count pair-integrity check (a dangling key) + the hashSetFn
+// instanceof check (line 208), name-applied + the hashSetFn set idiom (line 209)
+// repeated per pair + return h (Racket's (hash-set*! h k v ...) → h):
+const hashSetStarFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'hash-set*! expects at least 1 argument, got 0'); // the formatFn at-least-N shape (line 1892), name-applied
+  if (args.length % 2 === 0) throw new SxprError('builtin', `hash-set*! expects key/value pairs after the hash, got ${args.length - 1} trailing arguments`); // even count → a dangling key
+  const [h, ...rest] = args;
+  if (!(h instanceof HashMap)) throw new SxprError('builtin', `hash-set*! expects a hash map, got ${format(h)}`); // the hashSetFn instanceof check (line 208), name-applied
+  for (let i = 0; i < rest.length; i += 2) h.map.set(normalizeKey(rest[i]), [rest[i], rest[i + 1]]); // the hashSetFn set idiom (line 209) repeated per pair
+  return h; // Racket's (hash-set*! h k v ...) → h
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3129,6 +3142,7 @@ export const BUILTIN_TABLE = {
   'random': randomFn,
   'current-inexact-milliseconds': currentInexactMillisecondsFn,
   'file-size': fileSizeFn,
+  'hash-set*!': hashSetStarFn,
 };
 
 export function installGlobals(opts = {}) {

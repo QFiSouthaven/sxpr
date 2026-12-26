@@ -1,0 +1,17 @@
+; v60.sxpr — v0.60 feature tour (SPEC.md §v0.60)
+; Run: node bin/sxpr.js examples/v60.sxpr
+; Pinned expected stdout — exactly the 4 lines after this comment block
+; (the three define lines print nothing; every other line is a display form, so no §5 echo lines are emitted and nothing merges):
+; (a b)
+; (1 2)
+; 2
+; 0
+
+(define h (make-hash))
+(define h2 (hash-set*! h (quote a) 1 (quote b) 2))
+(display (hash-keys h))
+(display (hash-values h))
+(define h3 (hash-copy h))
+(display (hash-size h3))
+(define h4 (hash-clear! h))
+(display (hash-size h))
