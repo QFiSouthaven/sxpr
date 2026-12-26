@@ -1,0 +1,16 @@
+; v49.sxpr — v0.49 feature tour (SPEC.md §v0.49)
+; Run: node bin/sxpr.js examples/v49.sxpr
+; Pinned expected stdout — exactly the 6 lines after this comment block:
+; "ab"#<void>
+; (1 2)#<void>
+; ()#<void>
+; "hi"#<void>
+; "z"
+; #<void>
+
+(write "ab")
+(write (quote (1 2)))
+(write (quote ()))
+(print "hi")
+(define v49 (write "z"))
+(newline)

@@ -10970,3 +10970,161 @@ abc
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `make-string`, `string-foldcase`, `eqv?`, `exact`, `inexact` in sorted position, all typed `builtin` (the §v0.12–§v0.47 precedent).
 - Full-suite verification this session: the v0.48 changes (the five consts + five table entries) were applied to a copy of the shipped tree and `node --test` ran **1163 tests — 1163 pass, 0 fail** — every v0.1–v0.47 test passes unchanged.
+
+## v0.49 — write, print, newline (the Racket port trio)
+
+**Scope.** v0.49 adds exactly three builtins — **`write`** (Racket's `write` — writes `v` to the output port in read syntax and returns void; `writeFn`, whose body is the single sink call `write(renderArg(args[0]))` + `return VOID` — the const is named `writeFn` because the bare name `write` is the module-level sink binding at line 159, the v0.45 `formatFn` precedent: const named `Xfn` when the bare name is taken), **`print`** (Racket's `print` — `printFn`, `writeFn`'s body verbatim with the name swapped into the arity message — the §v0.19.1 alias pattern: a separate named const that copies the original's body with the name swapped, NOT a shared reference — `eqv?`≡`equal?` in v0.48, `first`≡`car` in v0.46), **`newline`** (Racket's `newline` — `newlineFn`, writes `'\n'` to the sink and returns VOID; arity exactly 0, Racket's optional port argument omitted) — the dialect's first builtins whose observable effect is port output beyond `display`/`with-output-to-string`: all three call the module sink `write` (line 159), which `installGlobals` rebinds from `opts.write` (line 2451), so tests capture their output via `installGlobals({ write: capture })`. The feature set is FIXED by the brief — no expansion, no shrink. Table count: 226 → 229 (quoted keys — `'write': writeFn,` · `'print': printFn,` · `'newline': newlineFn,` — appended after `'inexact': inexactFn,` at line 2447 — the v0.34–v0.48 quoted-key table style). §1–§7 and §v0.2–§v0.48 remain in force verbatim; this section extends §3.10 (builtin table: 226 → 229 entries); it adds no new value class, no new `format` case, no new error phase (every v0.49 error uses the existing `'builtin'` phase — the v0.12+ convention), no new guard constant, and `src/ast.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.48 (as in v0.48, `src/index.js` needs no change — `test/port.test.js` imports only `installGlobals`/`runSource`/`SxprError`/`VOID`, all already exported by the barrel).
+
+**Documented divergences (the trio's shared port contract).** Racket's `write`, `print` and `newline` all take an optional second port argument (`(write v [port])`, `(print v [port])`, `(newline [port])`); the dialect has no port values — the port is the module sink, fixed by `installGlobals` — so the optional port argument is omitted on all three and every call is arity-checked against the fixed count (the v0.48 `make-string` omitted-argument precedent style). Racket's `print` differs from `write` only in cosmetic line-break rules for nested structures (`print` may break long or nested collections across lines); the dialect folds them into one implementation — `printFn` is `writeFn`'s body with the name swapped (the §v0.19.1 alias pattern). Racket's `write`/`print` return `(void)` and `newline` returns `(void)` — all three return the v0.47 `VOID` singleton.
+
+**Files touched by v0.49** (every other path in the tree stays byte-identical to v0.48):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three new consts `writeFn` / `printFn` / `newlineFn` appended after `inexactFn` (the v0.48 const, lines 2070–2074) and before the `// BUILTIN_TABLE entries:` comment (line 2076), per the §v0.19–§v0.48 named-const precedent (§v0.49.1–§v0.49.3 pin the exact code); three entries appended to `BUILTIN_TABLE` (226 → 229, §v0.49.4); the 226 existing entries and every existing module helper byte-identical (the §v0.13–§v0.48 precedent); **no import change** — the three consts use only the existing line-1/line-2 imports (`SxprError` from `./errors.js`; `format` and `VOID` from `./ast.js` — both already on line 2 since v0.47) and module-local bindings (the `write` sink at line 159, `renderArg` at line 125) |
+| `test/port.test.js` | create — the §v0.49.1–§v0.49.3 batteries in one file (per the brief's fixed work-item list): value rows for all three via the sink-capture pattern (`installGlobals({ write: (s) => sink.push(s) })` + `runSource(src, { write: ... })`; assert the captured sink strings AND the `VOID` returns — the §v0.47 `test/void.test.js` `run()` helper and the §v0.10 `test/output.test.js` capture precedent) + the `void?` cross-check rows (`(void? (write "x"))` → `'#t'`, `(void? (print "x"))` → `'#t'`, `(void? (newline))` → `'#t'`) + the `print`≡`write` cross-check block over the pinned pairs (the v0.42 memp≡find precedent, the v0.48 `eqv?`≡`equal?` block shape — §v0.49.2 pins the pair set) + error rows with exact messages (the §v0.49.5 table, incl. `(write 1 2)` → `got 2` and `(newline 1)` → `got 1`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v49.sxpr` | create — the §v0.49.6 program (FIXED by the brief); header comment pins the 6-line expected stdout |
+| `src/ast.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.48 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no `bin` change (the §v0.13–§v0.48 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 226-key table).** `write`, `print` and `newline` are **NOT** existing `BUILTIN_TABLE` keys, and `writeFn`/`printFn`/`newlineFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.48 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct `const` grep): `Object.keys(BUILTIN_TABLE).length` is **226** and membership checks for all three names return **false** — the table has `write-file` (line 2195) but **no bare `write`**, **no `print`**, **no `newline`**; a `print`/`newline` grep over the module returns only two comment mentions (line 449's `string-trim` comment, line 1917's `formatFn` comment) and no binding. **The `write` name IS taken** — not by a table key but by the module-level sink binding `let write = (s) => process.stdout.write(s);` at **line 159** (rebound by `installGlobals` at line 2451): a module const named `write` would be a duplicate-declaration `SyntaxError` against that `let`, so the const is `writeFn` — the v0.45 `formatFn` precedent (const named `Xfn` when the bare name is taken; there `format` was taken by the line-2 import, here `write` is taken by the line-159 sink). **Brief-vs-shipped note (the line-158 aside).** The brief cites the sink as "the module-level sink `let write = (s) => process.stdout.write(s)` at line 158"; the shipped binding is at **line 159** — line 158 is the second line of the two-line comment above it (lines 157–158: "Module-level sink: the hoisted table's `display` entry closes over `write`, / so installGlobals rebinds this binding from opts instead of declaring a local."). Per the standing rule (the codebase wins; the spec documents the truth), the spec pins line 159. Table count: 226 → 229 (verified by execution this session — the three consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 229).
+
+### v0.49.1 `write` — Racket's write: read-syntax output to the port, VOID return (src/builtins.js)
+
+The new const, appended after `inexactFn` (the v0.48 const, lines 2070–2074) and before the `// BUILTIN_TABLE entries:` comment (line 2076):
+
+```js
+// v0.49 — write (Racket's write — writes v to the output port in read syntax and
+// returns void). The const is named writeFn — the bare name write is the module-level
+// sink binding at line 159 (the v0.45 formatFn precedent: const named Xfn when the
+// bare name is taken). renderArg (line 125, the v0.45 ~s renderer) IS Racket's write
+// syntax: strings quoted via JSON.stringify, everything else via format. No trailing
+// newline (Racket's write contract — display adds the newline, write does not):
+const writeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `write expects 1 argument, got ${args.length}`); // the v0.45 formatFn / v0.47 voidQFn / v0.48 eqvQFn inline-arity shape, name-swapped
+  write(renderArg(args[0])); // the module sink (line 159) — rebindable via installGlobals opts.write (line 2451)
+  return VOID; // the v0.47 singleton — Racket's write returns (void)
+};
+```
+
+Semantics and check stack. Arity exactly **1** — Racket's optional second port argument is omitted (the dialect has no port values; documented divergence) — checked with the inline `'builtin'` arity shape (the v0.45 `formatFn` / v0.47 `voidQFn` / v0.48 `eqvQFn` precedent: `if (args.length !== 1) throw new SxprError('builtin', ...)`; `checkArity` is the `'eval'`-phase helper and the inline `'builtin'` shape is the pinned precedent for the v0.45+ single-argument builtins — the message `write expects 1 argument, got <n>` is byte-identical in shape to `void?`'s and `exact`'s, with the name swapped). **No type check** — `renderArg` accepts every value in the dialect's value model, so there is no value-side error path. The sink call: `write(renderArg(args[0]))` — the module sink (line 159), which in file mode is `process.stdout.write` and in tests is the `installGlobals({ write: capture })` rebinding (line 2451; the §v0.10 `test/output.test.js` capture mechanism). **No trailing newline** — Racket's `write` contract (`display` adds the newline, `write` does not; contrast the inline `display` entry at lines 2095–2099, which writes `format(args[0]) + '\n'`). Return: `VOID` (the v0.47 singleton — Racket's `write` returns `(void)`).
+
+**`renderArg` IS Racket's write syntax.** The v0.45 `~s` renderer (line 125: `function renderArg(v) { return typeof v === 'string' ? JSON.stringify(v) : format(v); }`) — strings quoted via `JSON.stringify` (`"ab"` → `"ab"` with quotes; `a"b` → `"a\"b"`), everything else via `format` (lists → `(1 2)`, the empty list → `()`, numbers → `5`, booleans → `#t`, symbols → `a`, VOID → `#<void>`). The v0.45 spec's rendering split (`~a` → `format`, `~s` → `renderArg`) makes `write`'s output exactly `format`'s output for non-strings and the quoted form for strings — Racket's read-syntax contract in the JS value model.
+
+| call | sink receives | returns | note |
+|---|---|---|---|
+| `(write "ab")` | `"ab"` (quoted — `JSON.stringify`) | `#<void>` | example program line 1 — `renderArg`'s string branch |
+| `(write (quote (1 2)))` | `(1 2)` | `#<void>` | example program line 2 — `renderArg`'s `format` branch |
+| `(write (quote ()))` | `()` | `#<void>` | example program line 3 — the empty list renders `()` |
+| `(write 5)` | `5` | `#<void>` | number — `format`'s number case |
+| `(write #t)` | `#t` | `#<void>` | boolean — `format`'s boolean case |
+| `(write (void))` | `#<void>` | `#<void>` | VOID via `format`'s v0.47 case — writing a void prints `#<void>` and returns void |
+
+Table entry: `'write': writeFn,` (quoted key — the v0.34–v0.48 quoted-key table style).
+
+### v0.49.2 `print` — Racket's print: the write alias (src/builtins.js)
+
+The new const, appended after `writeFn`:
+
+```js
+// v0.49 — print (Racket's print — writeFn's body verbatim with the name swapped into
+// the arity message; Racket's print differs from write only in cosmetic line-break
+// rules for nested structures — the dialect folds them into one implementation, the
+// §v0.19.1 alias pattern — eqv?≡equal? in v0.48, first≡car in v0.46):
+const printFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `print expects 1 argument, got ${args.length}`); // writeFn's inline arity (§v0.49.1), name-swapped
+  write(renderArg(args[0])); // writeFn's body verbatim — the module sink + renderArg
+  return VOID; // the v0.47 singleton — Racket's print returns (void)
+};
+```
+
+Semantics: `writeFn`'s body verbatim (the sink call `write(renderArg(args[0]))` + `return VOID`) with the name swapped into the arity message (`print expects 1 argument, got <n>`). **Documented divergence:** Racket's `print` differs from `write` only in cosmetic line-break rules for nested structures (`print` may insert line breaks and indentation when a collection is long or deeply nested; `write` never does); the dialect folds them into one implementation — the §v0.19.1 alias pattern (a separate named const that copies the original's body with the name swapped into every message, NOT a shared reference — `eqv?`≡`equal?` in v0.48, `first`≡`car` in v0.46). `printFn` does not call `writeFn` — calling it would report arity errors under the name `write`; the body is repeated with the name swapped (the v0.46 `firstFn`/`carFn` precedent).
+
+| call | sink receives | returns | note |
+|---|---|---|---|
+| `(print "hi")` | `"hi"` (quoted — `JSON.stringify`) | `#<void>` | example program line 4 |
+| `(print 5)` | `5` | `#<void>` | number |
+| `(print #t)` | `#t` | `#<void>` | boolean |
+| `(print (quote ()))` | `()` | `#<void>` | the empty list |
+| `(print "a\"b")` | `"a\"b"` | `#<void>` | `JSON.stringify` escaping — the quote inside the string is escaped, pinned by the cross-check |
+
+**`print`≡`write` cross-check pair set (pinned for `test/port.test.js`).** The v0.48 `eqv?`≡`equal?` block shape (the v0.42 memp≡find precedent): for each value `v` in the set — `'ab'`, `''` (the empty string), `'a"b'`, `5`, `true`, `[1, 2]` (the `(quote (1 2))` value), `[]` (the `(quote ())` value), `VOID` — `installGlobals({ write: capture })` then `env.get('write')([v])` and `env.get('print')([v])` must produce **identical sink captures** and both must return `VOID`. All eight pairs verified by execution this session (e.g. `write('a"b')` and `print('a"b')` both emit `"a\"b"`; `write(VOID)` and `print(VOID)` both emit `#<void>`).
+
+Table entry: `'print': printFn,` (quoted key).
+
+### v0.49.3 `newline` — Racket's newline: `'\n'` to the port, VOID return (src/builtins.js)
+
+The new const, appended after `printFn`:
+
+```js
+// v0.49 — newline (Racket's newline — writes '\n' to the sink and returns VOID).
+// Arity exactly 0 (Racket's optional port argument omitted — the dialect has no port
+// values). No type check (no arguments to check):
+const newlineFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `newline expects 0 arguments, got ${args.length}`); // inline arity; the plural follows checkArity's n === 1 ? '' : 's' rule — n is 0, so 'arguments'
+  write('\n'); // the module sink (line 159)
+  return VOID; // the v0.47 singleton — Racket's newline returns (void)
+};
+```
+
+Semantics and check stack. Arity exactly **0** — Racket's optional port argument omitted (the dialect has no port values; documented divergence) — checked inline: `if (args.length !== 0) throw new SxprError('builtin', ...)`. **Pluralization note:** the message follows `checkArity`'s `n === 1 ? '' : 's'` rule (line 16); `n` is 0, so the word is `arguments` — `newline expects 0 arguments, got <n>` (the `hash` entry's 0-arity template at line 202, `hash expects 0 arguments, got <n>`, with the name swapped). **No type check** — there are no arguments to check. The sink call: `write('\n')` — the module sink (line 159). Return: `VOID` (the v0.47 singleton — Racket's `newline` returns `(void)`).
+
+| call | sink receives | returns | note |
+|---|---|---|---|
+| `(newline)` | `'\n'` | `#<void>` | example program line 6 — terminates the unterminated `"z"` emitted by line 5's inner `write` |
+
+Table entry: `'newline': newlineFn,` (quoted key).
+
+### v0.49.4 Table entries (226 → 229)
+
+`'write': writeFn,` · `'print': printFn,` · `'newline': newlineFn,` — quoted keys, appended after `'inexact': inexactFn,` (line 2447 — the table's last entry; the v0.34–v0.48 quoted-key table style). Table count: 226 → 229, verified by execution this session (the three consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 229).
+
+### v0.49.5 Exact-errors table (every v0.49 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `write` | `(write)` | `builtin: write expects 1 argument, got 0` |
+| `write` | `(write 1 2)` | `builtin: write expects 1 argument, got 2` |
+| `write` | `(write 1 2 3)` | `builtin: write expects 1 argument, got 3` |
+| `print` | `(print)` | `builtin: print expects 1 argument, got 0` |
+| `print` | `(print 1 2)` | `builtin: print expects 1 argument, got 2` |
+| `print` | `(print 1 2 3)` | `builtin: print expects 1 argument, got 3` |
+| `newline` | `(newline 1)` | `builtin: newline expects 0 arguments, got 1` |
+| `newline` | `(newline 1 2)` | `builtin: newline expects 0 arguments, got 2` |
+
+All rows are `'builtin'` phase (the v0.12+ inline-arity convention — the `formatFn`/`voidQFn`/`eqvQFn` template with the name swapped). **No value-side error rows exist**: `write`/`print` accept any value (`renderArg`'s total coverage — every value in the dialect's value model renders) and `newline` has no arguments to check. All 8 rows verified by execution this session (the three consts were added to a copy of the shipped module and every message reproduced character-for-character, via both direct `env.get(name)(args)` calls and `runSource`).
+
+### v0.49.6 `examples/v49.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these six lines (the §5 echo rule echoes every top-level form except `define` and `display`; this is the first example program whose non-silent forms are `write`/`print`/`newline` themselves — every `write`/`print` top-level form echoes `format(VOID)` = `#<void>` (the v0.47 singleton) onto the same physical line as its own port output, because `write` emits no trailing newline; the `(define v49 (write "z"))` line is silent itself but its inner `write` emits `"z"` unterminated, and the following `(newline)` form's output terminates it; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(write "ab")
+(write (quote (1 2)))
+(write (quote ()))
+(print "hi")
+(define v49 (write "z"))
+(newline)
+```
+
+Pinned expected stdout — exactly 6 lines (the `define` line echoes nothing, but its inner `(write "z")` output is terminated by the following `(newline)` form's output — the pin records this honestly):
+
+```
+"ab"#<void>
+(1 2)#<void>
+()#<void>
+"hi"#<void>
+"z"
+#<void>
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the three consts and three table entries were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `"ab"#<void>\n(1 2)#<void>\n()#<void>\n"hi"#<void>\n"z"\n#<void>\n`, matching the brief's six pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `writeFn(["ab"])` → the sink receives `"ab"` (`renderArg`'s `JSON.stringify` branch) → returns `VOID` → the echo writes `format(VOID) + '\n'` → `#<void>` — the sink text and the echo share physical line 1 (`"ab"#<void>`); line 2 `writeFn([[1,2]])` → sink `(1 2)` (`format`'s Array case) + echo → `(1 2)#<void>`; line 3 `writeFn([[]])` → sink `()` + echo → `()#<void>`; line 4 `printFn(["hi"])` → sink `"hi"` + echo → `"hi"#<void>`; line 5 `(define v49 (write "z"))` — the `define` form is silent (the §5 echo rule) but its inner `write` call executes and the sink receives `"z"` with **no trailing newline** (`write`'s contract) — the text stays unterminated until line 6's `write('\n')` terminates it; line 6 `newlineFn([])` → sink `'\n'` (terminating line 5's `"z"`) → returns `VOID` → echo `#<void>\n` — physical line 6. The v0.49 brief was pre-grounded against the shipped code this session: the module sink (line 159), `renderArg` (line 125), the inline-arity shape (`formatFn` line 1891 / `voidQFn` line 2021 / `eqvQFn` line 2053) and the `VOID` singleton were read this session; `write`/`print`/`newline` confirmed absent via the full 226-key extraction plus direct `const` grep.
+
+### v0.49.7 v0.1–v0.48 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.48 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/port.test.js`: created in v0.49 — the §v0.49.1–§v0.49.3 batteries in one file (per the brief's fixed work-item list), the sink-capture pattern (`installGlobals({ write: (s) => sink.push(s) })` / `runSource(src, { write: ... })` — the §v0.47 `test/void.test.js` `run()` helper and the §v0.10 `test/output.test.js` capture precedent; `runSource` returns per-form results, so value rows assert BOTH the captured sink strings AND the `VOID` returns via the barrel's `VOID` export). The `void?` cross-check rows (`(void? (write "x"))` → `'#t'`, `(void? (print "x"))` → `'#t'`, `(void? (newline))` → `'#t'`) reuse the v0.47 predicate; the `print`≡`write` cross-check block runs over the §v0.49.2 pinned pair set (the v0.42 memp≡find precedent, the v0.48 `eqv?`≡`equal?` block shape). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()` (the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message (the §v0.49.5 table, incl. `(write 1 2)` → `got 2` and `(newline 1)` → `got 1`).
+- `test/void.test.js` (the v0.47 battery): `voidFn`/`voidQFn` stay byte-identical → pass.
+- `test/output.test.js` (the v0.10 `with-output-to-string` battery): the inline `display` entry and the `installGlobals` sink-rebinding mechanism stay byte-identical — `writeFn`/`printFn`/`newlineFn` read the same rebound binding → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `write`, `print`, `newline` in sorted position, all typed `builtin` (the §v0.12–§v0.48 precedent).
+- Full-suite verification this session: the three consts + three table entries were applied to a copy of the shipped tree and `node --test` ran **1174 tests — 1174 pass, 0 fail** — equal to the unpatched v0.48 baseline run this session (also 1174), so the three additions break nothing; `test/port.test.js`'s own rows land on top when the coder creates it.

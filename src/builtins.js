@@ -2073,6 +2073,37 @@ const inexactFn = (args) => {
   return args[0]; // identity — the JS-number rationale
 };
 
+// v0.49 — write (Racket's write — writes v to the output port in read syntax and
+// returns void). The const is named writeFn — the bare name write is the module-level
+// sink binding at line 159 (the v0.45 formatFn precedent: const named Xfn when the
+// bare name is taken). renderArg (line 125, the v0.45 ~s renderer) IS Racket's write
+// syntax: strings quoted via JSON.stringify, everything else via format. No trailing
+// newline (Racket's write contract — display adds the newline, write does not):
+const writeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `write expects 1 argument, got ${args.length}`); // the v0.45 formatFn / v0.47 voidQFn / v0.48 eqvQFn inline-arity shape, name-swapped
+  write(renderArg(args[0])); // the module sink (line 159) — rebindable via installGlobals opts.write (line 2451)
+  return VOID; // the v0.47 singleton — Racket's write returns (void)
+};
+
+// v0.49 — print (Racket's print — writeFn's body verbatim with the name swapped into
+// the arity message; Racket's print differs from write only in cosmetic line-break
+// rules for nested structures — the dialect folds them into one implementation, the
+// §v0.19.1 alias pattern — eqv?≡equal? in v0.48, first≡car in v0.46):
+const printFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `print expects 1 argument, got ${args.length}`); // writeFn's inline arity (§v0.49.1), name-swapped
+  write(renderArg(args[0])); // writeFn's body verbatim — the module sink + renderArg
+  return VOID; // the v0.47 singleton — Racket's print returns (void)
+};
+
+// v0.49 — newline (Racket's newline — writes '\n' to the sink and returns VOID).
+// Arity exactly 0 (Racket's optional port argument omitted — the dialect has no port
+// values). No type check (no arguments to check):
+const newlineFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `newline expects 0 arguments, got ${args.length}`); // inline arity; the plural follows checkArity's n === 1 ? '' : 's' rule — n is 0, so 'arguments'
+  write('\n'); // the module sink (line 159)
+  return VOID; // the v0.47 singleton — Racket's newline returns (void)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2445,6 +2476,9 @@ export const BUILTIN_TABLE = {
   'eqv?': eqvQFn,
   'exact': exactFn,
   'inexact': inexactFn,
+  'write': writeFn,
+  'print': printFn,
+  'newline': newlineFn,
 };
 
 export function installGlobals(opts = {}) {
