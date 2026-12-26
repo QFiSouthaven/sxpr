@@ -104,6 +104,21 @@ export class Stream {
   }
 }
 
+export class Date {
+  /** @param {number} year @param {number} month @param {number} day @param {number} hour @param {number} minute @param {number} second @param {number} weekDay @param {number} yearDay @param {number} zoneOffset */
+  constructor(year, month, day, hour, minute, second, weekDay, yearDay, zoneOffset) {
+    this.year = year;
+    this.month = month;
+    this.day = day;
+    this.hour = hour;
+    this.minute = minute;
+    this.second = second;
+    this.weekDay = weekDay;
+    this.yearDay = yearDay;
+    this.zoneOffset = zoneOffset;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -124,6 +139,7 @@ export function format(v) {
   if (v instanceof Promise) return '#<promise>'; // Racket's rendering — the forced value is NOT shown (unlike the Box branch `#<box 5>`); unforced and forced render identically
   if (v instanceof Keyword) return '#:' + v.name; // Racket's rendering — a keyword renders as its literal text (e.g. #:foo); unlike the Box branch `#<box 5>` the content IS the rendering
   if (v instanceof Stream) return v.items.length === 0 ? '#<stream>' : '#<stream ' + v.items.map(format).join(' ') + '>'; // Racket's rendering — (stream 1 2 3) prints as #<stream 1 2 3>; the empty stream renders #<stream> — the ternary shape of the Box branch
+  if (v instanceof Date) return '#<date ' + String(v.year) + '-' + String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0') + ' ' + String(v.hour).padStart(2, '0') + ':' + String(v.minute).padStart(2, '0') + ':' + String(v.second).padStart(2, '0') + '>'; // v0.68 — year renders as-is; month/day/hour/minute/second zero-pad to two digits; weekDay/yearDay/zoneOffset stored but NOT rendered
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

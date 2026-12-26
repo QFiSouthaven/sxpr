@@ -15665,3 +15665,328 @@ Pinned expected stdout — exactly 13 lines (the define line is silent):
 - `src/ast.js`: the `Stream` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected (the new branch is additive — no existing value renders differently); the `@typedef` line 2 stays byte-identical (the v0.50/v0.61/v0.64/v0.66 precedent — `Box`, `Bytes`, `Promise` and `Keyword` are absent from it, so `Stream` is not added either).
 - Every other v0.1–v0.66 test (`test/keyword.test.js` v0.66, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.67 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `checkCallableB`, `deepEqual`, `takeDrop` all unchanged — the fifteen consts are pure additions; `streamTakeFn`/`streamDropFn` copy the `takeDrop` wordings inline rather than calling the vector/list-scoped factories).
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.67 (the barrel exports no `Stream` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword` either, the §v0.61/v0.64/v0.66 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the fifteen new names in sorted position, typed `builtin` (the §v0.12–§v0.66 precedent).
+
+## v0.68 — the date family (date, date?, date-year, date-month, date-day, date-hour, date-minute, date-second, date-week-day, date-year-day, date-zone-offset)
+
+**Scope.** v0.68's feature set is FIXED by the brief at eleven Racket date-family names — `date`, `date?`, `date-year`, `date-month`, `date-day`, `date-hour`, `date-minute`, `date-second`, `date-week-day`, `date-year-day`, `date-zone-offset` — plus one new value type: "`src/ast.js` gains the `Date` class and `src/builtins.js` gains eleven builtins (the v0.66 keyword-family scale: one class + a family of accessors; the v0.61/v0.64/v0.66/v0.67 two-file precedent)". The value model gains one class: `src/ast.js` adds a `Date` class — `constructor(year, month, day, hour, minute, second, weekDay, yearDay, zoneOffset)` storing all nine as same-named fields (Racket's `date` struct has exactly these nine fields; the `Box` line 69 field-storing class shape) — placed between `Stream` (lines 100–105) and `export class Void {}` (line 107), the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64), `Keyword` (v0.66) and `Stream` (v0.67), and `format()` gains a `Date` branch adjacent to the `Stream` branch (line 126): renders `'#<date ' + zero-padded 'YYYY-MM-DD HH:MM:SS' + '>'` (e.g. `#<date 2024-01-15 10:30:00>` — the year renders as-is; month/day/hour/minute/second zero-pad to two digits via `String(x).padStart(2, '0')`; week-day, year-day and zone-offset are stored but NOT rendered — the dialect's rendering choice; Racket's own rendering is `date->string` / the transparent-struct print, which the dialect does not copy). `src/builtins.js`'s `ast.js` import line (line 2) gains `Date` (between `Stream` and `Void`, mirroring the class order — the v0.61/v0.64/v0.66/v0.67 precedent); the two existing `Date.now()` call sites (lines 2693 and 2919) are rewritten to `globalThis.Date.now()` (the shadowing fix, §v0.68.13 — the ONLY permitted edits to existing lines besides the import line and the new consts); eleven new consts and eleven new quoted `BUILTIN_TABLE` entries take the table from **339 → 350**; every existing builtin and its exact error messages is preserved verbatim. `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.67 — the barrel exports no `Date` and needs none (the §v0.61/v0.64/v0.66/v0.67 precedent — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword`/`Stream` either; the new test imports `Date` from `src/ast.js` directly), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the eleven new names with no `bin` change (the §v0.13–§v0.67 precedent). The eleven const names are FIXED by the orchestrator: `dateFn`, `dateQFn`, `dateYearFn`, `dateMonthFn`, `dateDayFn`, `dateHourFn`, `dateMinuteFn`, `dateSecondFn`, `dateWeekDayFn`, `dateYearDayFn`, `dateZoneOffsetFn`. The dialect's value surface today has no date type at all — Racket's date family is represented from v0.68 by a field-storing `Date` class whose constructor accepts any nine numbers (the type-only validation divergence, §v0.68.2).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.67 correction-history precedent).** **Two corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61–v0.63 and v0.65 shipped zero spec corrections — v0.64 needed one fix round but no spec correction; v0.66 and v0.67 shipped green on round 1): (1) the brief labels L2693 "the current-milliseconds const" — the shipped const at lines 2691–2694 is `currentInexactMillisecondsFn`, v0.59's `current-inexact-milliseconds`; the table has no `current-milliseconds` key (the three `current-*` keys, listed via node this session, are `current-inexact-milliseconds` v0.59, `current-seconds` v0.62 and `current-inexact-monotonic-milliseconds` v0.62). The pinned line content `return Date.now();` at L2693 is exact ✓ and the rewrite is exactly as the brief pins it; §v0.68.13 names both consts correctly. (2) the brief says leaving either call site unrewritten "breaks that v0.62 builtin at import time" — mechanically the call sits inside the const's function body, so a missed rewrite throws at CALL time (`TypeError: Date.now is not a function` — a class has no static `now()`), not at import time; and the two affected builtins are v0.59's `current-inexact-milliseconds` and v0.62's `current-seconds` (the brief's singular "the v0.62 builtin" covers only the second). The v0.64 precedent is the same shape — the ast.js class wins the name; v0.64's check found zero in-use references to the global `Promise`, so nothing needed fixing; v0.68 is the first version where the shadowed global IS in use, hence the two pinned rewrites. Every other citation in the brief was verified correct against the shipped files this session: `Box` at `src/ast.js` line 69 ✓ (the field-storing class shape — `constructor(value, mutable = true)` storing `this.value`, lines 69–75); the v0.67 `Stream` class at lines 100–105 ✓ (its placement — `Date` goes between `Stream` and `Void` line 107); `format()` at line 110 ✓ (the `Stream` branch line 126, the `Void` branch line 127 — the `Date` branch lands between them); `predicateQ` at line 515 ✓ (the v0.14 factory — `dateQFn` copies it name-applied); the v0.63 `hypotFn` at lines 3103–3107 ✓ (the per-arg `checkNumberB` loop at line 3105 — replicated by `dateFn`; `checkNumberB` itself at line 303 ✓); the v0.67 `streamCarFn` at lines 3230–3235 ✓ (the inline template-literal arity + gate form replicated by all ten single-arg consts); the v0.67 `streamLengthFn` at lines 3276–3281 and `vectorLengthFn` at lines 263–268 ✓ (the single-accessor shape); the two `Date.now()` call sites at lines 2693 and 2919 ✓ (grep this session: exactly two — every other `Date` mention in the file is a comment). The v0.51 count lesson applied: the live test tree is **117** `.test.js` files (counted via `ls test/*.test.js | wc -l` this session — the v0.67 truth, matching §v0.67's predicted 117), and `test/date.test.js` takes it to **118**. The v0.61 raw-string rule carries: every v0.68 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 112). The brief's JS claims (`String(x).padStart`, the two `Date.now()` call sites at L2693/L2919) were checked against the live file this session (the v0.53 lesson — `String.prototype.padStart` is standard; both call sites exist exactly as pinned).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 339 keys (the v0.67 table — the v0.66 324 keys plus the fifteen stream names) and claims none of the eleven v0.68 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 339** — matching the brief's live extraction — and membership for all eleven names is **free**: `date` → false, `date?` → false, `date-year` → false, `date-month` → false, `date-day` → false, `date-hour` → false, `date-minute` → false, `date-second` → false, `date-week-day` → false, `date-year-day` → false, `date-zone-offset` → false. The eleven FIXED const names are likewise free — `dateFn`, `dateQFn`, `dateYearFn`, `dateMonthFn`, `dateDayFn`, `dateHourFn`, `dateMinuteFn`, `dateSecondFn`, `dateWeekDayFn`, `dateYearDayFn`, `dateZoneOffsetFn` — 0 occurrences each in `src/builtins.js` (grep this session), and the identifier `Date` appears in `src/builtins.js` only at the two `Date.now()` call sites (lines 2693/2919) and their comments — no import binding exists yet, so adding `Date` to the line-2 import shadows the JS global exactly as §v0.68.13 documents. Eleven new consts → eleven new entries, 339 → 350.
+
+**Files touched by v0.68** (every other path in the tree stays byte-identical to v0.67):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Date` class (appended after `Stream`, lines 100–105, before `export class Void {}` line 107 — the append-before-Void pattern set by `Bytes`, `Promise`, `Keyword` and `Stream`) + the `format()` `Date` branch (appended after the `Stream` branch line 126, before the `Void` branch line 127); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes`/`Promise`/`Keyword`/`Stream` precedent — all five are absent from the typedef, so `Date` is not added to it either; the brief pins "the Date class and its format() branch ONLY"); §v0.68.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Date` (between `Stream` and `Void`, mirroring the class order); the two `Date.now()` rewrites at lines 2693 and 2919 → `globalThis.Date.now()` (the shadowing fix, §v0.68.13 — the ONLY permitted edits to existing lines besides the import line and the new consts); the eleven new consts appended after `streamReverseFn` (line 3359) and before the `// BUILTIN_TABLE entries:` comment (line 3361), per the §v0.19–§v0.67 named-const precedent; eleven quoted entries appended to `BUILTIN_TABLE` after `'stream-reverse': streamReverseFn,` (line 3845 — the table's last entry; 339 → 350, §v0.68.14); every other existing builtin, const and module helper byte-for-byte |
+| `test/date.test.js` | create — the §v0.68 battery (full row list in the workItems brief and the §v0.68.15 table); the v0.64/v0.66/v0.67 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact composed message `builtin: <body>` (the v0.53 lesson restated in v0.67 — never the bare body); `Date` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/promise.test.js` / `test/keyword.test.js` / `test/stream.test.js` precedent of importing `Promise`/`Keyword`/`Stream` from `src/ast.js`) |
+| `examples/v68.sxpr` | create — the §v0.68.16 program (FIXED by the brief); header comment pins the 12-line expected stdout (the `;`-comment style of `examples/v67.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.67 spec intact |
+| `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.67 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the eleven new names are auto-defined with no `bin` change (the §v0.13–§v0.67 precedent); the barrel exports no `Date` and needs none (the §v0.61/v0.64/v0.66/v0.67 precedent) |
+
+### v0.68.1 The `Date` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Stream` (lines 100–105) and before `export class Void {}` (line 107) — the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64), `Keyword` (v0.66) and `Stream` (v0.67). The constructor mirrors the shipped field-storing class shape (`Box` lines 69–75: JSDoc `@param`s, store every field, no validation), and Racket's `date` struct has exactly these nine fields:
+
+```js
+export class Date {
+  /** @param {number} year @param {number} month @param {number} day @param {number} hour @param {number} minute @param {number} second @param {number} weekDay @param {number} yearDay @param {number} zoneOffset */
+  constructor(year, month, day, hour, minute, second, weekDay, yearDay, zoneOffset) {
+    this.year = year;
+    this.month = month;
+    this.day = day;
+    this.hour = hour;
+    this.minute = minute;
+    this.second = second;
+    this.weekDay = weekDay;
+    this.yearDay = yearDay;
+    this.zoneOffset = zoneOffset;
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(year, month, day, hour, minute, second, weekDay, yearDay, zoneOffset)` stores all nine arguments as same-named fields; no validation in the constructor itself (the `Box`/`Vector`/`Bytes` no-validation precedent — every gate lives in the eleven consts, §v0.68.2–v0.68.12). The nine fields are the dialect's stand-in for Racket's `date` struct fields (year month day hour minute second week-day year-day time-zone-name — the last named `zoneOffset` in JS camelCase per the brief's fixed constructor signature).
+
+`format()` gains one branch, appended after the `Stream` branch (line 126) and before the `Void` branch (line 127):
+
+```js
+  if (v instanceof Date) return '#<date ' + String(v.year) + '-' + String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0') + ' ' + String(v.hour).padStart(2, '0') + ':' + String(v.minute).padStart(2, '0') + ':' + String(v.second).padStart(2, '0') + '>'; // v0.68 — the year renders as-is; month/day/hour/minute/second zero-pad to two digits via String(x).padStart(2, '0'); weekDay/yearDay/zoneOffset are stored but NOT rendered — the dialect's rendering choice (the Promise branch precedent: stored content can be omitted from the rendering)
+```
+
+Pinned renderings (the brief's contract; executed this session via the spec's own class + branch — the run printed `ALL PIN ROWS OK`): `new Date(2024, 1, 15, 10, 30, 0, 1, 15, -300)` → `#<date 2024-01-15 10:30:00>` (the example's `define` value); `new Date(2024, 1, 5, 1, 2, 3, 1, 5, 0)` → `#<date 2024-01-05 01:02:03>` (the zero-padding proof row — single-digit month/day/hour/minute/second each pad to two digits); `new Date(2024, 13, 45, 99, 99, 99, 9, 999, 0)` → `#<date 2024-13-45 99:99:99>` (the accepts-any-content row — out-of-range fields render as-is, §v0.68.2 divergence). The branch is string concatenation, not a template literal — the brief pins `'#<date ' + … + '>'` (the `Keyword` branch's `'#:' + v.name` and `Stream` branch's `'#<stream ' + … + '>'` concat precedent). The `@typedef` on line 2 stays byte-identical — `Box`, `Bytes`, `Promise`, `Keyword` and `Stream` are absent from it (the v0.50/v0.61/v0.64/v0.66/v0.67 precedent: the typedef is not exhaustive), so `Date` is not added to it either; the brief pins "the Date class and its format() branch ONLY".
+
+**Documented divergence (rendering, FIXED by the brief).** Racket's own rendering is `date->string` (e.g. `"2024-01-15T10:30:00-05:00"`) or the transparent-struct print (`(struct date 2024 1 15 10 30 0 1 15 -300)`); the dialect renders `#<date YYYY-MM-DD HH:MM:SS>` — the year as-is, month/day/hour/minute/second zero-padded, and week-day, year-day and zone-offset stored but NOT rendered (the dialect's rendering choice, documented; the `Promise` branch — `'#<promise>'`, content never shown — is the shipped precedent for a rendering that omits stored fields).
+
+### v0.68.2 `date` — const `dateFn` (the cubeFn/vectorRefFn inline arity template at count 9 + the v0.63 `hypotFn` per-arg `checkNumberB` loop at line 3105)
+
+```js
+// v0.68 — date (Racket's date constructor — the nine-field struct). The exact-9-arity
+// inline form (the cubeFn line 2838 / vectorRefFn line 247 inline arity template,
+// name-applied at count 9 — `date expects 9 arguments, got <n>`) + the v0.63 hypotFn
+// per-arg checkNumberB loop (line 3105 — every arg checked as a number, first offender
+// wins) + new Date(args[0]…args[8]) storing all nine fields (§v0.68.1).
+const dateFn = (args) => {
+  if (args.length !== 9) throw new SxprError('builtin', `date expects 9 arguments, got ${args.length}`); // the cubeFn/vectorRefFn inline arity template (line 2838 / line 247), name-applied at count 9 — the plural follows the n === 1 ? '' : 's' rule
+  for (const v of args) checkNumberB('date', v); // the hypotFn per-arg loop (line 3105) — `date expects a number, got <format(v)>`, strings raw, first offending arg wins
+  return new Date(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]); // the nine-field constructor — the import binding (line 2) wins over the JS global (§v0.68.13), so this constructs the ast.js class, not a JS Date
+};
+```
+
+Check stack (pinned): arity → per-arg type (the `hypotFn` order — the arity throw precedes the loop; the loop checks args[0] first, first offender wins). **Divergence (documented):** Racket validates field ranges (month 1-12, day 1-31, hour 0-23, minute 0-59, second 0-60, week-day 0-6, year-day 1-366); the dialect validates TYPE only — the `box`/`string->keyword` accepts-any-content precedent (e.g. `(date 2024 13 45 99 99 99 9 999 0)` is a valid dialect date rendering `#<date 2024-13-45 99:99:99>` — executed this session). Racket rows (the test battery, §v0.68.15): `(date 2024 1 15 10 30 0 1 15 -300)` → `#<date 2024-01-15 10:30:00>` (the example's line 1 via `define`); `(date 2024 1 5 1 2 3 1 5 0)` → `#<date 2024-01-05 01:02:03>` (the zero-padding proof); the arity rows are `(date)` → `builtin: date expects 9 arguments, got 0`, `(date 1 2 3 4 5 6 7 8)` → `… got 8`, `(date 1 2 3 4 5 6 7 8 9 10)` → `… got 10`; the non-number row is `(date 2024 "x" 15 10 30 0 1 15 -300)` → `builtin: date expects a number, got x` (raw — the v0.61 rule; the second arg is the first offender — the `hypotFn` first-offender-wins rule).
+
+### v0.68.3 `date?` — const `dateQFn` (the v0.14 `predicateQ` factory at line 515, name-applied — the `promiseQFn`/`keywordQFn`/`streamNullQFn` form)
+
+```js
+// v0.68 — date? (Racket's date?). The v0.14 predicateQ factory (line 515), name-applied —
+// the promiseQFn (v0.64) / keywordQFn (v0.66) / streamNullQFn (v0.67) form; the test is
+// `v instanceof Date` — the ast.js class, NEVER the JS global (the line-2 import binding
+// wins in module scope, §v0.68.13).
+const dateQFn = predicateQ('date?', (v) => v instanceof Date);
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` at line 517 → `date? expects 1 argument, got 0` / `got 2`) + `test(args[0])`. Racket rows (the test battery): `(date? d)` → `#t` (the example's line 12); `(date? 5)` / `(date? "x")` (raw) / `(date? (quote (1)))` / `(date? VOID)` / `(date? (vector))` / `(date? (box 5))` / `(date? (bytes))` / `(date? (delay (lambda () 1)))` / `(date? (stream))` / `(date? (string->keyword "a"))` → `#f` (the cross-type precedent — every non-`Date` value answers `#f`; the test builds these via direct `ast.js` construction — `new Sym('a')`, `new Vector([])`, `new Box(5)`, `new Bytes(new Uint8Array([1, 2, 3]))`, `new Promise(() => {})`, `new Stream([])`, `new Keyword('a')` — and via `runSource` datums, the `test/stream.test.js` precedent; a JS-global `new Date()` value is NOT a dialect `Date` — the test battery's `date?` rows use the ast.js class only). **No type-error rows by design** — the `predicateQ` family answers `#f` for every non-`Date`.
+
+### v0.68.4 `date-year` — const `dateYearFn` (the v0.67 `streamLengthFn` at lines 3276–3281 / the v0.10 `vectorLengthFn` at lines 263–268 — the single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-year (Racket's date-year). The shipped single-accessor shape (the
+// streamLengthFn line 3276 / vectorLengthFn line 263 form), name-applied — inline
+// 1-arg arity + the date check + return the stored field.
+const dateYearFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-year expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-year expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date' — strings raw (the v0.61 rule)
+  return v.year; // the stored-field read (the streamLengthFn line 3280 return shape)
+};
+```
+
+Racket rows: `(date-year d)` → `2024` (the example's line 3 — pinned); the non-date rows are `(date-year 5)` → `builtin: date-year expects a date, got 5`, `(date-year "x")` → `… got x` (raw); the arity rows are `(date-year)` → `… got 0`, `(date-year d 2)` → `… got 2`.
+
+### v0.68.5 `date-month` — const `dateMonthFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-month (Racket's date-month). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateMonthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-month expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-month expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.month; // the stored-field read
+};
+```
+
+Racket rows: `(date-month d)` → `1` (the example's line 4 — pinned); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session).
+
+### v0.68.6 `date-day` — const `dateDayFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-day (Racket's date-day). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateDayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-day expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-day expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.day; // the stored-field read
+};
+```
+
+Racket rows: `(date-day d)` → `15` (the example's line 5 — pinned); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session).
+
+### v0.68.7 `date-hour` — const `dateHourFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-hour (Racket's date-hour). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateHourFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-hour expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-hour expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.hour; // the stored-field read
+};
+```
+
+Racket rows: `(date-hour d)` → `10` (the example's line 6 — pinned); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session).
+
+### v0.68.8 `date-minute` — const `dateMinuteFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-minute (Racket's date-minute). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateMinuteFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-minute expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-minute expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.minute; // the stored-field read
+};
+```
+
+Racket rows: `(date-minute d)` → `30` (the example's line 7 — pinned); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session).
+
+### v0.68.9 `date-second` — const `dateSecondFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-second (Racket's date-second). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateSecondFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-second expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-second expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.second; // the stored-field read
+};
+```
+
+Racket rows: `(date-second d)` → `0` (the example's line 8 — pinned; the stored `0` renders `0` via the number branch of `format`, NOT `00` — the zero-padding applies to the `#<date …>` rendering only); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session).
+
+### v0.68.10 `date-week-day` — const `dateWeekDayFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-week-day (Racket's date-week-day). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied; reads the weekDay field (the camelCase
+// stored field — the brief's fixed constructor signature).
+const dateWeekDayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-week-day expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-week-day expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.weekDay; // the stored-field read
+};
+```
+
+Racket rows: `(date-week-day d)` → `1` (the example's line 9 — pinned); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session). Divergence note: Racket computes week-day from the date (0 = Sunday); the dialect stores it as given (§v0.68.2 type-only validation).
+
+### v0.68.11 `date-year-day` — const `dateYearDayFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-year-day (Racket's date-year-day). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied; reads the yearDay field (the camelCase
+// stored field — the brief's fixed constructor signature).
+const dateYearDayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-year-day expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-year-day expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.yearDay; // the stored-field read
+};
+```
+
+Racket rows: `(date-year-day d)` → `15` (the example's line 10 — pinned); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session). Divergence note: Racket computes year-day from the date; the dialect stores it as given (§v0.68.2).
+
+### v0.68.12 `date-zone-offset` — const `dateZoneOffsetFn` (the same single-accessor shape, name-applied)
+
+```js
+// v0.68 — date-zone-offset (Racket's date-zone-offset — seconds offset from UTC). The
+// shipped single-accessor shape (the streamLengthFn line 3276 form), name-applied; reads
+// the zoneOffset field (the camelCase stored field — the brief's fixed constructor
+// signature).
+const dateZoneOffsetFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-zone-offset expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-zone-offset expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.zoneOffset; // the stored-field read
+};
+```
+
+Racket rows: `(date-zone-offset d)` → `-300` (the example's line 11 — pinned; Racket's `date-zone-offset` is seconds — `-300` is UTC-05:00, the example's Eastern-Standard offset); the non-date/arity rows mirror §v0.68.4 with the name swapped (executed this session).
+
+### v0.68.13 The shadowing fix — the two `globalThis.Date.now()` rewrites (the v0.64 `Promise` precedent)
+
+Importing `Date` from `ast.js` (line 2) shadows the global JS `Date` throughout `src/builtins.js` module scope — the v0.64 precedent (importing `Promise` shadowed the global `Promise` and the ast.js class won; v0.64's check found zero in-use references to the global, so nothing needed fixing). v0.68 is the first version where the shadowed global IS in use: `src/builtins.js` has exactly two existing `Date.now()` call sites (grep this session — every other `Date` mention in the file is a comment), and BOTH must be rewritten (the ONLY permitted edits to existing lines besides the import line and the new consts):
+
+| line | const | before | after |
+|---|---|---|---|
+| 2693 | `currentInexactMillisecondsFn` (v0.59 `current-inexact-milliseconds`, const lines 2691–2694) | `return Date.now(); // integer ms since epoch` | `return globalThis.Date.now(); // integer ms since epoch` |
+| 2919 | `currentSecondsFn` (v0.62 `current-seconds`, const lines 2917–2920) | `return Math.floor(Date.now() / 1000); // integer seconds since epoch — Racket's current-seconds` | `return Math.floor(globalThis.Date.now() / 1000); // integer seconds since epoch — Racket's current-seconds` |
+
+Mechanics: a class has no static `now()` — with the import in place, `Date.now` resolves to the class binding → `undefined` → calling either builtin without the rewrite throws `TypeError: Date.now is not a function` at CALL time (the call sits inside the const's function body; the brief's "at import time" wording is recorded in the corrections note above). `globalThis.Date` always resolves to the JS global regardless of module-scope shadowing. The two rewrites change only the return expression — the arity messages on lines 2692 and 2918 stay byte-identical — so `test/system.test.js` (v0.59, lines 34–40: `typeof ms === 'number' && ms > 1.7e12` + `number?` → `#t` + the two arity rows) and `test/longtail.test.js` (v0.62, lines 99–104: `typeof === 'number'` + `number?` → `#t` + the two arity rows) pass unchanged — both assert typeof/range, never the wall-clock value (verified this session). The integrate and verify passes must both prove `(current-seconds)` and `(current-inexact-milliseconds)` still return numbers. The same import also makes `new Date(...)` inside `dateFn` construct the ast.js class (the import binding wins over the global in module scope — verified this session: the class `Date` has no static `now()`; `globalThis.Date.now()` returns a number), which is exactly why the class exists: the JS global's constructor takes a 0-based month, the dialect's class stores the nine fields as given.
+
+### v0.68.14 Table entries (339 → 350)
+
+Eleven quoted entries appended after `'stream-reverse': streamReverseFn,` (line 3845 — the table's last entry), in headline order, in the table's local key-quoting style (every key quoted — the neighboring v0.67 block, `'stream': streamFn,` … `'stream-reverse': streamReverseFn,`):
+
+```js
+  'date': dateFn,
+  'date?': dateQFn,
+  'date-year': dateYearFn,
+  'date-month': dateMonthFn,
+  'date-day': dateDayFn,
+  'date-hour': dateHourFn,
+  'date-minute': dateMinuteFn,
+  'date-second': dateSecondFn,
+  'date-week-day': dateWeekDayFn,
+  'date-year-day': dateYearDayFn,
+  'date-zone-offset': dateZoneOffsetFn,
+```
+
+### v0.68.15 Exact-errors table (every v0.68 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `date` | `(date)` | `builtin: date expects 9 arguments, got 0` |
+| `date` | `(date 1 2 3 4 5 6 7 8)` | `builtin: date expects 9 arguments, got 8` |
+| `date` | `(date 1 2 3 4 5 6 7 8 9 10)` | `builtin: date expects 9 arguments, got 10` |
+| `date` | `(date 2024 "x" 15 10 30 0 1 15 -300)` | `builtin: date expects a number, got x` — raw (the v0.61 raw-string rule, `src/ast.js` line 112); the second arg is the first offender (the `hypotFn` loop rule) |
+| `date` | `(date 2024 13 45 99 99 99 9 999 0)` | no error — the accepts-any-content row (§v0.68.2 divergence) → `#<date 2024-13-45 99:99:99>` |
+| `date?` | `(date?)` | `builtin: date? expects 1 argument, got 0` |
+| `date?` | `(date? 1 2)` | `builtin: date? expects 1 argument, got 2` |
+| `date?` | `(date? 5)` / `(date? "x")` / `(date? (quote (1)))` / `(date? VOID)` / `(date? (vector))` / `(date? (box 5))` / `(date? (bytes))` / `(date? (stream))` / `(date? (string->keyword "a"))` | no error — answers `#f` (the `predicateQ` family has no type-error rows; the v0.64 `promise?` battery shape) |
+| `date-year` | `(date-year)` | `builtin: date-year expects 1 argument, got 0` |
+| `date-year` | `(date-year d 2)` | `builtin: date-year expects 1 argument, got 2` |
+| `date-year` | `(date-year 5)` | `builtin: date-year expects a date, got 5` |
+| `date-year` | `(date-year "x")` | `builtin: date-year expects a date, got x` — raw |
+| `date-month` | `(date-month)` / `(date-month d 2)` / `(date-month 5)` / `(date-month "x")` | the four §v0.68.5 rows with `date-month` in place of `date-year` (executed this session) |
+| `date-day` | `(date-day)` / `(date-day d 2)` / `(date-day 5)` / `(date-day "x")` | the four §v0.68.6 rows with `date-day` in place of `date-year` (executed this session) |
+| `date-hour` | `(date-hour)` / `(date-hour d 2)` / `(date-hour 5)` / `(date-hour "x")` | the four §v0.68.7 rows with `date-hour` in place of `date-year` (executed this session) |
+| `date-minute` | `(date-minute)` / `(date-minute d 2)` / `(date-minute 5)` / `(date-minute "x")` | the four §v0.68.8 rows with `date-minute` in place of `date-year` (executed this session) |
+| `date-second` | `(date-second)` / `(date-second d 2)` / `(date-second 5)` / `(date-second "x")` | the four §v0.68.9 rows with `date-second` in place of `date-year` (executed this session) |
+| `date-week-day` | `(date-week-day)` / `(date-week-day d 2)` / `(date-week-day 5)` / `(date-week-day "x")` | the four §v0.68.10 rows with `date-week-day` in place of `date-year` (executed this session) |
+| `date-year-day` | `(date-year-day)` / `(date-year-day d 2)` / `(date-year-day 5)` / `(date-year-day "x")` | the four §v0.68.11 rows with `date-year-day` in place of `date-year` (executed this session) |
+| `date-zone-offset` | `(date-zone-offset)` / `(date-zone-offset d 2)` / `(date-zone-offset 5)` / `(date-zone-offset "x")` | the four §v0.68.12 rows with `date-zone-offset` in place of `date-year` (executed this session) |
+
+All rows are phase `'builtin'` — every arity row is an inline `SxprError('builtin', …)` template-literal (the `cubeFn` line 2838 / `vectorRefFn` line 247 family forms) or the `predicateQ` factory's inline template (line 517); every type-gate row is the `checkNumberB` wording (line 304) or the `streamLengthFn` line 3279 check shape, name-applied. Every message above was reproduced by executing the spec's own function bodies against each row's arguments this session (the v0.55.10/v0.65/v0.66/v0.67 practice — the run printed `ALL PIN ROWS OK`).
+
+### v0.68.16 `examples/v68.sxpr` — the FIXED program with pinned stdout
+
+The program is FIXED by the brief — exactly these thirteen lines (one `define` + twelve `display` forms; the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line is silent and each `display` line contributes exactly its own `format(v) + '\n'`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define d (date 2024 1 15 10 30 0 1 15 -300))
+(display d)
+(display (date-year d))
+(display (date-month d))
+(display (date-day d))
+(display (date-hour d))
+(display (date-minute d))
+(display (date-second d))
+(display (date-week-day d))
+(display (date-year-day d))
+(display (date-zone-offset d))
+(display (date? d))
+(display (date? 5))
+```
+
+Pinned expected stdout — exactly 12 lines (the define line is silent):
+
+```
+#<date 2024-01-15 10:30:00>
+2024
+1
+15
+10
+30
+0
+1
+15
+-300
+#t
+#f
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the spec's `Date` class + `format()` branch + eleven function bodies, via node — the run printed `ALL PIN ROWS OK`): line 1 `(define d (date 2024 1 15 10 30 0 1 15 -300))` — `define` → silent (the §5 echo rule); `dateFn([2024,1,15,10,30,0,1,15,-300])` → the nine-field class instance bound to `d`. Line 2 `(display d)` → the §v0.68.1 branch → `#<date 2024-01-15 10:30:00>\n`. Line 3 `(display (date-year d))` → `2024\n`. Line 4 → `1\n`. Line 5 → `15\n`. Line 6 → `10\n`. Line 7 → `30\n`. Line 8 → `0\n` (the stored `0` renders `0` via the number branch — the zero-padding applies to the `#<date …>` rendering only, §v0.68.9). Line 9 → `1\n`. Line 10 → `15\n`. Line 11 → `-300\n`. Line 12 `(display (date? d))` → `true` → `#t\n`. Line 13 `(display (date? 5))` → `false` → `#f\n`.
+
+### v0.68.17 v0.1–v0.67 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending eleven keys cannot break it (the §v0.13–§v0.67 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/date.test.js`: created in v0.68 — the §v0.68 battery (full row list in the workItems brief and the §v0.68.15 table); the v0.64/v0.66/v0.67 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact composed message `builtin: <body>` — the v0.53 lesson restated in v0.67, never the bare body); `Date` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/promise.test.js` / `test/keyword.test.js` / `test/stream.test.js` precedent). The live tree is 117 `.test.js` files → 118 with this file (the v0.51 count lesson — count the files, not the prose).
+- `src/ast.js`: the `Date` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected (the new branch is additive — no existing value renders differently); the `@typedef` line 2 stays byte-identical (the v0.50/v0.61/v0.64/v0.66/v0.67 precedent — `Box`, `Bytes`, `Promise`, `Keyword` and `Stream` are absent from it, so `Date` is not added either).
+- `src/builtins.js`: the import line + the two `globalThis.Date.now()` rewrites (§v0.68.13 — the only permitted edits to existing lines) + eleven consts + eleven entries; every other existing builtin byte-for-byte → all existing tests pass unchanged; `test/system.test.js` (v0.59) and `test/longtail.test.js` (v0.62) assert typeof/range for the two rewritten clock consts and pass unchanged (verified this session).
+- Every other v0.1–v0.67 test (`test/stream.test.js` v0.67, `test/keyword.test.js` v0.66, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.68 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `checkCallableB`, `deepEqual`, `takeDrop` all unchanged — the eleven consts are pure additions; the two clock rewrites change only the return expression, not the arity messages).
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.68 (the barrel exports no `Date` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword`/`Stream` either, the §v0.61/v0.64/v0.66/v0.67 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the eleven new names in sorted position, typed `builtin` (the §v0.12–§v0.67 precedent).

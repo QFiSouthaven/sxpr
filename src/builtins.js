@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -2690,7 +2690,7 @@ const randomFn = (args) => {
 // is reduced to a getter):
 const currentInexactMillisecondsFn = (args) => {
   if (args.length !== 0) throw new SxprError('builtin', `current-inexact-milliseconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 202), name-swapped
-  return Date.now(); // integer ms since epoch
+  return globalThis.Date.now(); // integer ms since epoch
 };
 
 // v0.59 — file-size (Racket's file-size — the exactFn inline 1-arg arity shape
@@ -2916,7 +2916,7 @@ const boxCasFn = (args) => {
 // pinning precedent; the expression executed this session returns a JS number).
 const currentSecondsFn = (args) => {
   if (args.length !== 0) throw new SxprError('builtin', `current-seconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 205), name-applied
-  return Math.floor(Date.now() / 1000); // integer seconds since epoch — Racket's current-seconds
+  return Math.floor(globalThis.Date.now() / 1000); // integer seconds since epoch — Racket's current-seconds
 };
 
 // v0.62 — current-inexact-monotonic-milliseconds (Racket's current-inexact-monotonic-
@@ -3356,6 +3356,109 @@ const streamReverseFn = (args) => {
   const [v] = args;
   if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-reverse expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream'
   return new Stream([...v.items].reverse()); // the brief's fixed [...items].reverse() — the shipped reverse line 3284 slice().reverse() precedent
+};
+
+// v0.68 — date (Racket's date constructor — the nine-field struct). The exact-9-arity
+// inline form (the cubeFn line 2838 / vectorRefFn line 247 inline arity template,
+// name-applied at count 9 — `date expects 9 arguments, got <n>`) + the v0.63 hypotFn
+// per-arg checkNumberB loop (line 3105 — every arg checked as a number, first offender
+// wins) + new Date(args[0]…args[8]) storing all nine fields (§v0.68.1).
+const dateFn = (args) => {
+  if (args.length !== 9) throw new SxprError('builtin', `date expects 9 arguments, got ${args.length}`); // the cubeFn/vectorRefFn inline arity template (line 2838 / line 247), name-applied at count 9 — the plural follows the n === 1 ? '' : 's' rule
+  for (const v of args) checkNumberB('date', v); // the hypotFn per-arg loop (line 3105) — `date expects a number, got <format(v)>`, strings raw, first offending arg wins
+  return new Date(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]); // the nine-field constructor — the import binding (line 2) wins over the JS global (§v0.68.13), so this constructs the ast.js class, not a JS Date
+};
+
+// v0.68 — date? (Racket's date?). The v0.14 predicateQ factory (line 515), name-applied —
+// the promiseQFn (v0.64) / keywordQFn (v0.66) / streamNullQFn (v0.67) form; the test is
+// `v instanceof Date` — the ast.js class, NEVER the JS global (the line-2 import binding
+// wins in module scope, §v0.68.13).
+const dateQFn = predicateQ('date?', (v) => v instanceof Date);
+
+// v0.68 — date-year (Racket's date-year). The shipped single-accessor shape (the
+// streamLengthFn line 3276 / vectorLengthFn line 263 form), name-applied — inline
+// 1-arg arity + the date check + return the stored field.
+const dateYearFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-year expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-year expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date' — strings raw (the v0.61 rule)
+  return v.year; // the stored-field read (the streamLengthFn line 3280 return shape)
+};
+
+// v0.68 — date-month (Racket's date-month). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateMonthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-month expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-month expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.month; // the stored-field read
+};
+
+// v0.68 — date-day (Racket's date-day). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateDayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-day expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-day expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.day; // the stored-field read
+};
+
+// v0.68 — date-hour (Racket's date-hour). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateHourFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-hour expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-hour expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.hour; // the stored-field read
+};
+
+// v0.68 — date-minute (Racket's date-minute). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateMinuteFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-minute expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-minute expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.minute; // the stored-field read
+};
+
+// v0.68 — date-second (Racket's date-second). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied.
+const dateSecondFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-second expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-second expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.second; // the stored-field read
+};
+
+// v0.68 — date-week-day (Racket's date-week-day). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied; reads the weekDay field (the camelCase
+// stored field — the brief's fixed constructor signature).
+const dateWeekDayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-week-day expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-week-day expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.weekDay; // the stored-field read
+};
+
+// v0.68 — date-year-day (Racket's date-year-day). The shipped single-accessor shape (the
+// streamLengthFn line 3276 form), name-applied; reads the yearDay field (the camelCase
+// stored field — the brief's fixed constructor signature).
+const dateYearDayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-year-day expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-year-day expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.yearDay; // the stored-field read
+};
+
+// v0.68 — date-zone-offset (Racket's date-zone-offset — seconds offset from UTC). The
+// shipped single-accessor shape (the streamLengthFn line 3276 form), name-applied; reads
+// the zoneOffset field (the camelCase stored field — the brief's fixed constructor
+// signature).
+const dateZoneOffsetFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `date-zone-offset expects 1 argument, got ${args.length}`); // the streamLengthFn inline 1-arg form (line 3277), name-applied
+  const [v] = args;
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date-zone-offset expects a date, got ${format(v)}`); // the streamLengthFn line 3279 check shape, 'a date'
+  return v.zoneOffset; // the stored-field read
 };
 
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
@@ -3843,6 +3946,17 @@ export const BUILTIN_TABLE = {
   'stream-filter': streamFilterFn,
   'stream-append': streamAppendFn,
   'stream-reverse': streamReverseFn,
+  'date': dateFn,
+  'date?': dateQFn,
+  'date-year': dateYearFn,
+  'date-month': dateMonthFn,
+  'date-day': dateDayFn,
+  'date-hour': dateHourFn,
+  'date-minute': dateMinuteFn,
+  'date-second': dateSecondFn,
+  'date-week-day': dateWeekDayFn,
+  'date-year-day': dateYearDayFn,
+  'date-zone-offset': dateZoneOffsetFn,
 };
 
 export function installGlobals(opts = {}) {

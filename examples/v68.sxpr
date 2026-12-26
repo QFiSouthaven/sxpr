@@ -1,0 +1,30 @@
+; v68.sxpr — v0.68 feature tour (SPEC.md §v0.68)
+; Run: node bin/sxpr.js examples/v68.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block
+; (the define line is silent per the §5 echo rule; each display emits its own value):
+; #<date 2024-01-15 10:30:00>
+; 2024
+; 1
+; 15
+; 10
+; 30
+; 0
+; 1
+; 15
+; -300
+; #t
+; #f
+
+(define d (date 2024 1 15 10 30 0 1 15 -300))
+(display d)
+(display (date-year d))
+(display (date-month d))
+(display (date-day d))
+(display (date-hour d))
+(display (date-minute d))
+(display (date-second d))
+(display (date-week-day d))
+(display (date-year-day d))
+(display (date-zone-offset d))
+(display (date? d))
+(display (date? 5))
