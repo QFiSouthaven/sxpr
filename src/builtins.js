@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3106,6 +3106,38 @@ const hypotFn = (args) => {
   return Math.hypot(...args); // Math.hypot(3, 4) → 5; Math.hypot(3, 4, 12) → 13 (both exact — executed this session)
 };
 
+// v0.64 — delay (Racket's delay — the dialect's builtin-over-a-0-arg-procedure form).
+// The v0.62 cubeFn (line 2837) inline template-literal arity, name-swapped
+// (`delay expects 1 argument, got <n>`) + checkCallableB('delay', args[0]) (the v0.14
+// helper at line 535, name-applied — `delay expects a function, got <format(v)>`,
+// strings raw); returns new Promise(thunk).
+const delayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `delay expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkCallableB('delay', args[0]); // the v0.14 helper (line 535) — accepts a JS function (table builtin) or a Closure; rejects everything else including Macro
+  return new Promise(args[0]); // stores the thunk unforced — this.forced = false, this.value = VOID
+};
+
+// v0.64 — force (Racket's force — memoized promise forcing). The v0.62 cubeFn (line 2837)
+// inline template-literal arity, name-swapped (`force expects 1 argument, got <n>`);
+// NO callable check — a non-Promise argument is returned unchanged (Racket's
+// (force 5) → 5). An unforced Promise → apply(thunk, []) (the §v0.2.7 call path
+// builtins.js imports from eval.js at line 4 — the same call existsFn uses at line 551);
+// the result is memoized in p.value and p.forced = true; the thunk runs at most once.
+const forceFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `force expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  const [p] = args;
+  if (!(p instanceof Promise)) return p; // Racket's (force 5) → 5 — passthrough, no error, no callable check
+  if (!p.forced) {
+    p.value = apply(p.thunk, []); // the §v0.2.7 apply path (eval.js line 906) — a thunk that raises propagates BEFORE the assignment, leaving the promise unforced (p.forced stays false — a later force retries)
+    p.forced = true; // set only after a successful apply — the memoization gate
+  }
+  return p.value; // memoized — a thunk returning VOID memoizes VOID
+};
+
+// v0.64 — promise? (Racket's promise? — true iff v is a Promise). The v0.14 predicateQ
+// factory (line 515), name-applied — the hashQFn (line 528) form.
+const promiseQFn = predicateQ('promise?', (v) => v instanceof Promise);
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3567,6 +3599,9 @@ export const BUILTIN_TABLE = {
   'tanh': tanhFn,
   'cbrt': cbrtFn,
   'hypot': hypotFn,
+  'delay': delayFn,
+  'force': forceFn,
+  'promise?': promiseQFn,
 };
 
 export function installGlobals(opts = {}) {

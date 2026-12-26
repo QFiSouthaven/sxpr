@@ -81,6 +81,15 @@ export class Bytes {
   }
 }
 
+export class Promise {
+  /** @param {Closure|Function} thunk */
+  constructor(thunk) {
+    this.thunk = thunk;
+    this.forced = false;
+    this.value = VOID;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -98,6 +107,7 @@ export function format(v) {
   if (v instanceof Vector) return `#(${v.items.map(format).join(' ')})`;
   if (v instanceof Box) return v.mutable ? `#<box ${format(v.value)}>` : `#<box-immutable ${format(v.value)}>`;
   if (v instanceof Bytes) return `#u(${v.data.join(' ')})`;
+  if (v instanceof Promise) return '#<promise>'; // Racket's rendering — the forced value is NOT shown (unlike the Box branch `#<box 5>`); unforced and forced render identically
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

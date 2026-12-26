@@ -14786,3 +14786,170 @@ Pinned expected stdout — exactly 15 lines:
 - `test/mathfns.test.js`: created in v0.63 — the §v0.63 battery (full row list in the workItems brief and the §v0.63.7 table); the v0.62 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw).
 - Every other v0.1–v0.62 test (`test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61, `test/hashext.test.js`/`test/hash-set-star` rows v0.60, `test/system.test.js` v0.59, `test/liststar.test.js` v0.58, `test/regexp.test.js` v0.57, `test/bitwise.test.js` v0.56, `test/output.test.js` + `test/numberpredicates2.test.js` v0.55, `test/numden.test.js` + `test/constructors.test.js` v0.54, `test/numberpredicates.test.js` + `test/removal.test.js` v0.53, `test/mathaliases.test.js` v0.52, `test/aliases.test.js` v0.51, `test/box.test.js` v0.50 and the rest): their consts stay byte-identical → pass. v0.63 touches no shared helper (`deepEqual`, `format`, `eqValues`, `listArity`, `checkListArg`, `checkNumberB` all unchanged) — the fifteen consts are pure additions, so `test/builtins.test.js`'s `sqrt`/`expt` rows and `test/numberpredicates.test.js`'s `nan?`/`infinite?` rows (which the §v0.63.5 domain rows reuse) are unaffected.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.63 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the fifteen new names in sorted position, typed `builtin` (the §v0.12–§v0.62 precedent).
+
+## v0.64 — delay, force, promise? (the Promise value type)
+
+**Scope.** v0.64's feature set is FIXED by the brief at three Racket lazy-evaluation names — `delay`, `force`, `promise?` — plus one new value type: "`src/ast.js` gains the `Promise` class and `src/builtins.js` gains three builtins (the v0.61 two-file precedent)". The value model gains one class: `src/ast.js` adds a `Promise` class — `constructor(thunk)` storing `this.thunk`, `this.forced = false`, `this.value = VOID` — placed between `Bytes` (lines 77–82) and `Void` (line 84), the v0.61 `Bytes` placement precedent (new value classes land after the last non-`Void` class), and `format()` gains a `Promise` branch rendering `#<promise>` adjacent to the `Bytes` branch (line 100) — Racket's rendering: the forced value is NOT shown (unlike the `Box` branch line 99, `#<box 5>`). `src/builtins.js`'s `ast.js` import line (line 2) gains `Promise` (the v0.61 precedent — that line gained `Bytes`); three new consts and three new quoted `BUILTIN_TABLE` entries take the table from **315 → 318**; every existing builtin and its exact error messages is preserved verbatim. `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.63 — the barrel exports no `Promise` and needs none (the §v0.61 precedent — it exports no `Vector`/`HashMap`/`Bytes` either; the new test imports `Promise` from `src/ast.js` directly, the `test/mathfns.test.js` precedent of importing `Sym`/`Vector`/`VOID` from `src/ast.js`), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the three new names with no `bin` change (the §v0.13–§v0.63 precedent). The three const names are FIXED by the orchestrator: `delayFn`, `forceFn`, `promiseQFn`.
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61/v0.62/v0.63 correction-history precedent).** **Zero corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count and v0.60's four-name collision remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.62 and v0.63 shipped zero). Every claim in the brief was verified against the shipped runtime this session (the v0.53/v0.60/v0.61/v0.62/v0.63 verification practice): the JS-scope claim — this version's one JS-scope claim, "the class name `Promise` shadows the global `Promise` in `src/ast.js` and `src/builtins.js` module scope" (the v0.53 lesson — check the JS claim against the shipped runtime) — was checked by reading both files: `src/ast.js` read in full this session (zero occurrences of the identifier `Promise` before this change) and `src/builtins.js` grepped for `Promise` (zero matches) — neither file references the global JS `Promise`, so the new export shadows nothing in use and both module scopes are safe; `src/index.js`'s `ast.js` import (line 2 of the barrel) names only `Sym, Closure, Box, Void, VOID, format`, so no third module's scope is touched; the table count (the v0.51 count lesson — `Object.keys(BUILTIN_TABLE).length` via node import → **315**, matching the brief's live extraction: the v0.63 table — the v0.62 300 keys plus the v0.63 math fifteen); the line citations — `Bytes` class line 77 ✓ (the class is lines 77–82 and its `format()` branch is line 100 — the class shape and branch placement replicated in §v0.64.1), `cubeFn` line 2837 ✓ (the const itself at line 2837, its inline template-literal arity at line 2838 — the 1-arg form replicated for `delay` and `force`), `checkCallableB` line 535 ✓ (the function at line 535, its message template at line 537 — `delay`'s message composes verbatim from it), `existsFn`'s `apply` call line 551 ✓ (`apply` imported from `eval.js` at `builtins.js` line 4 and defined at `eval.js` line 906 — the §v0.2.7 call path `forceFn` reuses, exactly as `existsFn` does), `predicateQ` line 515 ✓ (the v0.14 factory at line 515 — `promiseQFn` copies it name-applied); the pin derivation (the v0.55.10 lesson applied at authoring time) — every pinned stdout line was derived by executing the spec's own algorithm on each example line (§v0.64.7). The v0.61 raw-string rule carries: every v0.64 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 89).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 315 keys (the v0.63 table — the v0.62 300 keys plus the v0.63 math fifteen) and claims none of the three v0.64 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 315** — matching the brief's live extraction — and membership for all three names is **free**: `delay` → false, `force` → false, `promise?` → false. The three FIXED const names are likewise free — `delayFn`, `forceFn`, `promiseQFn` — 0 occurrences each in `src/builtins.js` (grep this session). Three new consts → three new entries, 315 → 318.
+
+**Files touched by v0.64** (every other path in the tree stays byte-identical to v0.63):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Promise` class (appended after `Bytes`, lines 77–82, before `export class Void {}` line 84 — the v0.61 `Bytes` placement precedent) + the `format()` `Promise` branch (appended after the `Bytes` branch line 100, before the `Void` branch line 101); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes` precedent — both are absent from the typedef, so `Promise` is not added to it either; the brief pins "the Promise class and its format() branch ONLY"); §v0.64.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Promise` (the v0.61 precedent — that line gained `Bytes`); three new consts appended after `hypotFn` (line 3103) and before the `// BUILTIN_TABLE entries:` comment (line 3109), per the §v0.19–§v0.63 named-const precedent; three quoted entries appended to `BUILTIN_TABLE` after `'hypot': hypotFn,` (line 3569 — the table's last entry; 315 → 318, §v0.64.5); every other existing builtin, const and module helper byte-for-byte |
+| `test/promise.test.js` | create — the §v0.64 battery (full row list in the workItems brief and the §v0.64.6 table); the v0.63 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw); `Promise` imported from `'../src/ast.js'` for the direct-construction rows (the `test/mathfns.test.js` precedent) |
+| `examples/v64.sxpr` | create — the §v0.64.7 program (FIXED by the brief); header comment pins the 5-line expected stdout (the `;`-comment style of `examples/v63.sxpr`) |
+| `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.63 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no `bin` change (the §v0.13–§v0.63 precedent); the barrel exports no `Promise` and needs none (the §v0.61 precedent) |
+
+### v0.64.1 The `Promise` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Bytes` (lines 77–82) and before `export class Void {}` (line 84) — the v0.61 `Bytes` placement precedent. The constructor mirrors the shipped single-stored-field class style (`Bytes` lines 78–82: JSDoc `@param`, store, no validation):
+
+```js
+export class Promise {
+  /** @param {Closure|Function} thunk */
+  constructor(thunk) {
+    this.thunk = thunk;
+    this.forced = false;
+    this.value = VOID;
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(thunk)` stores the thunk in `this.thunk`; `this.forced = false`; `this.value = VOID`. The `VOID` referenced in the constructor body is declared at line 85 — the constructor only runs at construction time (after module evaluation), so the reference is past the `const`'s temporal dead zone, exactly as every builtin that returns `VOID` references it. The `thunk` is a `Closure` or a JS function (the two values `checkCallableB` admits — §v0.64.2); no validation in the constructor itself (the `Vector`/`Bytes` no-validation precedent — the gate lives in `delayFn`).
+
+`format()` gains one branch, appended after the `Bytes` branch (line 100) and before the `Void` branch (line 101):
+
+```js
+  if (v instanceof Promise) return '#<promise>'; // Racket's rendering — the forced value is NOT shown (unlike the Box branch line 99 `#<box 5>`); unforced and forced render identically
+```
+
+Pinned renderings: unforced `new Promise(closure)` → `#<promise>`; the same promise after forcing (thunk returned `5`) → still `#<promise>` — the value never appears in the rendering (the brief's pinned divergence from `#<box 5>`). The `@typedef` on line 2 stays byte-identical — `Box` and `Bytes` are absent from it (the v0.50/v0.61 precedent: the typedef is not exhaustive), so `Promise` is not added to it either; the brief pins "the Promise class and its format() branch ONLY".
+
+### v0.64.2 `delay` — const `delayFn` (the v0.62 `cubeFn` inline 1-arg arity at line 2837 + the v0.14 `checkCallableB` gate at line 535)
+
+The arity line is `cubeFn`'s inline template-literal form (line 2838) name-swapped — `delay expects 1 argument, got ${args.length}` — and the callable gate is `checkCallableB('delay', args[0])` (the v0.14 helper at line 535, name-applied; its message template at line 537 composes verbatim: `delay expects a function, got <format(v)>`, strings raw). The helper accepts a JS function (a table builtin) or a `Closure` and rejects everything else including `Macro` (the v0.11 `procedure?` contract):
+
+```js
+// v0.64 — delay (Racket's delay — the dialect's builtin-over-a-0-arg-procedure form).
+// The v0.62 cubeFn (line 2837) inline template-literal arity, name-swapped
+// (`delay expects 1 argument, got <n>`) + checkCallableB('delay', args[0]) (the v0.14
+// helper at line 535, name-applied — `delay expects a function, got <format(v)>`,
+// strings raw); returns new Promise(thunk).
+const delayFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `delay expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkCallableB('delay', args[0]); // the v0.14 helper (line 535) — accepts a JS function (table builtin) or a Closure; rejects everything else including Macro
+  return new Promise(args[0]); // stores the thunk unforced — this.forced = false, this.value = VOID
+};
+```
+
+**Documented divergence (FIXED by the brief).** Racket's `delay` is a *macro* over an arbitrary expression — `(delay expr)` freezes any expression. The dialect's `delay` is a *builtin* over a 0-arg procedure: the dialect expands macros only at application time, so a `Macro` value cannot wrap an arbitrary expression here (and `checkCallableB` rejects `Macro` values outright). The stored thunk is invoked with zero arguments by `force` (§v0.64.3).
+
+Racket rows (the test battery, §v0.64.6): `(delay (lambda () 42))` → `#<promise>` (a `Closure` passes the gate); `(delay first)` → `#<promise>` (a table builtin — a JS function — passes the gate); `(delay 5)` / `(delay "x")` / `(delay (quote (a)))` → the `checkCallableB` rows below.
+
+### v0.64.3 `force` — const `forceFn` (inline 1-arg arity + the §v0.2.7 `apply` path — the call `existsFn` uses at line 551)
+
+The arity line is the same `cubeFn` inline template-literal form, name-swapped — `force expects 1 argument, got ${args.length}`. There is **no callable check**: a non-`Promise` argument is returned unchanged (Racket's `(force 5)` → `5` — no error). An unforced `Promise` is forced through `apply(thunk, [])` — the §v0.2.7 call path `builtins.js` already imports from `eval.js` (line 4; defined at `eval.js` line 906) — the same call `existsFn` uses at line 551:
+
+```js
+// v0.64 — force (Racket's force — memoized promise forcing). The v0.62 cubeFn (line 2837)
+// inline template-literal arity, name-swapped (`force expects 1 argument, got <n>`);
+// NO callable check — a non-Promise argument is returned unchanged (Racket's
+// (force 5) → 5). An unforced Promise → apply(thunk, []) (the §v0.2.7 call path
+// builtins.js imports from eval.js at line 4 — the same call existsFn uses at line 551);
+// the result is memoized in p.value and p.forced = true; the thunk runs at most once.
+const forceFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `force expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  const [p] = args;
+  if (!(p instanceof Promise)) return p; // Racket's (force 5) → 5 — passthrough, no error, no callable check
+  if (!p.forced) {
+    p.value = apply(p.thunk, []); // the §v0.2.7 apply path (eval.js line 906) — a thunk that raises propagates BEFORE the assignment, leaving the promise unforced (p.forced stays false — a later force retries)
+    p.forced = true; // set only after a successful apply — the memoization gate
+  }
+  return p.value; // memoized — a thunk returning VOID memoizes VOID
+};
+```
+
+The forcing rules, pinned (the brief's contract; the v64 example pins the memoization row by execution):
+
+| argument state | behaviour |
+|---|---|
+| non-`Promise` (any value) | returned unchanged — `5` → `5`, `"x"` → `x` (raw — the v0.61 raw-string rule), `(quote ())` → `()`, `VOID` → `#<void>` |
+| `Promise`, `forced === false` | `apply(p.thunk, [])` → result stored in `p.value`, `p.forced = true`, result returned |
+| `Promise`, `forced === true` | `p.value` returned without re-invoking the thunk — the v64 double-force pins `1` / `1` with `(unbox b)` → `1` proving the thunk ran exactly once |
+| thunk returns `VOID` | `VOID` memoizes as `VOID` — the second `force` returns `#<void>` without re-running |
+| thunk raises | the error propagates (the thunk's own phase — `apply` re-throws it); `p.value = apply(...)` never completes, so `p.forced` stays `false` — the promise stays unforced and a later `force` retries |
+
+### v0.64.4 `promise?` — const `promiseQFn` (the v0.14 `predicateQ` factory at line 515, name-applied)
+
+```js
+// v0.64 — promise? (Racket's promise? — true iff v is a Promise). The v0.14 predicateQ
+// factory (line 515), name-applied — the hashQFn (line 528) form.
+const promiseQFn = predicateQ('promise?', (v) => v instanceof Promise);
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` → `promise? expects 1 argument, got 0` / `got 2`) + `test(args[0])`. Racket rows: `(promise? p)` → `#t`; `(promise? 5)` / `(promise? "x")` / `(promise? (quote ()))` / `(promise? (vector 1))` / `(promise? (box 1))` / `(promise? (make-bytes 1))` → `#f` (the cross-type precedent — every non-`Promise` value answers `#f`).
+
+### v0.64.5 Table entries (315 → 318)
+
+Three quoted entries appended after `'hypot': hypotFn,` (line 3569 — the table's last entry), in headline order:
+
+```js
+  'delay': delayFn,
+  'force': forceFn,
+  'promise?': promiseQFn,
+```
+
+### v0.64.6 Exact-errors table (every v0.64 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `delay` | `(delay)` | `builtin: delay expects 1 argument, got 0` |
+| `delay` | `(delay (lambda () 1) (lambda () 2))` | `builtin: delay expects 1 argument, got 2` |
+| `delay` | `(delay 5)` | `builtin: delay expects a function, got 5` |
+| `delay` | `(delay "x")` | `builtin: delay expects a function, got x` — raw (the v0.61 raw-string rule) |
+| `delay` | `(delay (quote (a)))` | `builtin: delay expects a function, got (a)` |
+| `force` | `(force)` | `builtin: force expects 1 argument, got 0` |
+| `force` | `(force 1 2)` | `builtin: force expects 1 argument, got 2` |
+| `promise?` | `(promise?)` | `builtin: promise? expects 1 argument, got 0` |
+| `promise?` | `(promise? 1 2)` | `builtin: promise? expects 1 argument, got 2` |
+
+All rows are phase `'builtin'` (every v0.64 check is an inline `SxprError('builtin', …)` template, the `checkCallableB` helper, or the `predicateQ` factory — all builtin-phase). `force` and `promise?` have **no type-error rows by design**: `force` passes non-Promises through (Racket's `(force 5)` → `5`) and `promise?` answers `#f` for every non-Promise. The three `delay` non-callable rows compose verbatim from the `checkCallableB` template (`src/builtins.js` line 537, `` `${name} expects a function, got ${format(v)}` ``) — strings render raw (`src/ast.js` line 89).
+
+### v0.64.7 `examples/v64.sxpr` — the FIXED program with pinned stdout
+
+The program is FIXED by the brief — exactly these seven lines (the §5 echo rule echoes every top-level form except `define` and `display`; the two `define` lines are silent and the five `display` lines each contribute exactly their own `format(v) + '\n'`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define b (box 0))
+(define p (delay (lambda () (set-box! b (+ (unbox b) 1)) (unbox b))))
+(display (promise? p))
+(display (force p))
+(display (force p))
+(display (unbox b))
+(display (promise? 5))
+```
+
+Pinned expected stdout — exactly 5 lines (the two define lines are silent):
+
+```
+#t
+1
+1
+1
+#f
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session: line 1 `(define b (box 0))` — `define` → silent (the §5 echo rule); `b` bound to a mutable `Box` holding `0`. Line 2 `(define p (delay (lambda () (set-box! b (+ (unbox b) 1)) (unbox b))))` — `define` → silent; the `lambda` evaluates to a 0-param `Closure`; `delayFn([closure])` → `checkCallableB` passes (a `Closure` is callable) → `new Promise(closure)` stored unforced (`forced = false`, `value = VOID`). Line 3 `(display (promise? p))` → `promiseQFn([p])` → `p instanceof Promise` → `true` → `#t\n`. Line 4 `(display (force p))` — first force: `p.forced` is `false` → `apply(closure, [])` (0 params, 0 args — arity matches) → body runs `(set-box! b (+ (unbox b) 1))` → `b.value` `0` → `1` → `(unbox b)` → `1` → `p.value = 1`, `p.forced = true` → `1\n`. Line 5 `(display (force p))` — second force: `p.forced` is `true` → returns `p.value` = `1` without re-invoking the thunk → `1\n`. Line 6 `(display (unbox b))` → `1` → `1\n` — proves the thunk ran exactly once (`b` is `1`, not `2`). Line 7 `(display (promise? 5))` → `false` → `#f\n`.
+
+### v0.64.8 v0.1–v0.63 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.63 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/promise.test.js`: created in v0.64 — the §v0.64 battery (full row list in the workItems brief and the §v0.64.6 table); the v0.63 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw); `Promise` imported from `'../src/ast.js'` for the direct-construction rows (the `test/mathfns.test.js` precedent of importing `Sym`/`Vector`/`VOID` from `src/ast.js`).
+- `src/ast.js`: the `Promise` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected; the `@typedef` line 2 stays byte-identical (the v0.61 precedent — `Box` and `Bytes` are absent from it, so `Promise` is not added either).
+- Every other v0.1–v0.63 test (`test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61, `test/hashext.test.js` v0.60, `test/system.test.js` v0.59 and the rest): their consts stay byte-identical → pass. v0.64 touches no shared helper (`format`, `apply`, `checkCallableB`, `predicateQ`, `deepEqual` all unchanged — the three consts are pure additions).
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.64 (the barrel exports no `Promise` and needs none — it exports no `Vector`/`HashMap`/`Bytes` either, the §v0.61 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the three new names in sorted position, typed `builtin` (the §v0.12–§v0.63 precedent).

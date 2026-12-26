@@ -1,0 +1,17 @@
+; v64.sxpr — v0.64 feature tour (SPEC.md §v0.64)
+; Run: node bin/sxpr.js examples/v64.sxpr
+; Pinned expected stdout — exactly the 5 lines after this comment block
+; (the two define lines are silent per the §5 echo rule; the five display lines each emit their own value):
+; #t
+; 1
+; 1
+; 1
+; #f
+
+(define b (box 0))
+(define p (delay (lambda () (set-box! b (+ (unbox b) 1)) (unbox b))))
+(display (promise? p))
+(display (force p))
+(display (force p))
+(display (unbox b))
+(display (promise? 5))
