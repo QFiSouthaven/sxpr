@@ -2,7 +2,7 @@ import { SxprError } from './errors.js';
 import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
-import { readFileSync, writeFileSync, existsSync, watch } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
 
 function checkNumber(op, v) {
   if (typeof v !== 'number') {
@@ -2655,6 +2655,54 @@ const makeHashFn = (args) => {
   return new HashMap(); // the hashFn body verbatim
 };
 
+// v0.59 — getenv (Racket's getenv — the exactFn inline 1-arg arity (line 2062),
+// name-swapped + checkString (line 106) + return process.env[args[0]] ?? false.
+// Divergence: Racket's getenv is a parameter (settable via
+// current-environment-variables); the dialect reads process.env directly (the
+// read-file precedent — builtins.js already reads OS state via node:fs):
+const getEnvFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `getenv expects 1 argument, got ${args.length}`); // the exactFn inline 1-arg form (line 2062), name-swapped
+  checkString('getenv', args[0]); // `getenv expects a string, got <v>` — the v0.1 helper (line 106), name-applied
+  return process.env[args[0]] ?? false; // Racket's (getenv "no-such") → #f — ?? maps undefined → false
+};
+
+// v0.59 — random (Racket's random — the at-most-1 arity (generalizes the
+// formatFn at-least-N form (line 1892) to at-most-1) + the 0-arg inexact row
+// (Racket's (random) → inexact [0,1)) + the makeListFn non-negative-integer
+// check shape (line 2382), name-applied + Math.floor(Math.random() * n).
+// Divergence: Racket's random is a seedable parameter (random-seed); the
+// dialect uses Math.random() with no seed control — random-seed is NOT added):
+const randomFn = (args) => {
+  if (args.length > 1) throw new SxprError('builtin', `random expects at most 1 argument, got ${args.length}`); // the at-most shape — generalizes the formatFn at-least-N form (line 1892)
+  if (args.length === 0) return Math.random(); // Racket's (random) → inexact [0,1)
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `random expects a non-negative integer, got ${format(n)}`); // the makeListFn single-check shape (line 2382), name-applied
+  return n === 0 ? 0 : Math.floor(Math.random() * n); // Racket's (random 0) → 0; (random 1) → 0 — the deterministic pin row
+};
+
+// v0.59 — current-inexact-milliseconds (Racket's current-inexact-milliseconds —
+// the hashFn 0-arg arity (line 202), name-swapped + return Date.now().
+// Divergence: Racket returns an inexact ms-since-epoch float; the dialect
+// returns the integer Date.now() (ES5-standard) — the settable-parameter form
+// is reduced to a getter):
+const currentInexactMillisecondsFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `current-inexact-milliseconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 202), name-swapped
+  return Date.now(); // integer ms since epoch
+};
+
+// v0.59 — file-size (Racket's file-size — the exactFn inline 1-arg arity shape
+// (line 2062), name-swapped + checkString (line 106) + statSync(args[0]).size
+// in the read-file error-shape precedent (line 2776): ENOENT → 'file-size: no
+// such file: <p>', any other error → 'file-size: <err.message>'. Divergence:
+// Racket returns the symbol 'does-not-exist for missing files; the dialect
+// throws (the read-file precedent). statSync rides the existing node:fs import
+// (line 5 — the readFileSync import proves the module is already imported):
+const fileSizeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `file-size expects 1 argument, got ${args.length}`); // the exactFn inline 1-arg form (line 2062), name-swapped
+  checkString('file-size', args[0]); // `file-size expects a string, got <v>` — the v0.1 helper (line 106), name-applied
+  try { return statSync(args[0]).size; } catch (err) { if (err.code === 'ENOENT') throw new SxprError('builtin', `file-size: no such file: ${args[0]}`); throw new SxprError('builtin', `file-size: ${err.message}`); } // the read-file catch shape (line 2776)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3077,6 +3125,10 @@ export const BUILTIN_TABLE = {
   'list*': listStarFn,
   'append*': appendStarFn,
   'make-hash': makeHashFn,
+  'getenv': getEnvFn,
+  'random': randomFn,
+  'current-inexact-milliseconds': currentInexactMillisecondsFn,
+  'file-size': fileSizeFn,
 };
 
 export function installGlobals(opts = {}) {

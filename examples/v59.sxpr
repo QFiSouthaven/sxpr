@@ -1,0 +1,14 @@
+; v59.sxpr — v0.59 feature tour (SPEC.md §v0.59)
+; Run: node bin/sxpr.js examples/v59.sxpr
+; Pinned expected stdout — exactly the 4 lines after this comment block
+; (the (define g (getenv "PATH")) line prints nothing; every other line is a display form, so no §5 echo lines are emitted and nothing merges):
+; #t
+; 0
+; #t
+; 517
+
+(define g (getenv "PATH"))
+(display (string? g))
+(display (random 1))
+(display (number? (current-inexact-milliseconds)))
+(display (file-size "examples/v58.sxpr"))

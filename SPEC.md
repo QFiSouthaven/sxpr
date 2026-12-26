@@ -13487,3 +13487,187 @@ Pinned expected stdout — exactly 5 lines (the `define` line prints nothing):
 - `test/regexp.test.js` (the v0.57 battery), `test/bitwise.test.js` (v0.56), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.58 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `list*`, `append*`, `make-hash` in sorted position, all typed `builtin` (the §v0.12–§v0.57 precedent).
 - Full-suite verification this session: the v0.58 changes (the `flattenOneLevel` helper + three consts + three table entries) were applied to a copy of the shipped tree and `node --test` ran **1263 tests — 1263 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1263, the v0.57 `test/regexp.test.js` included; the new v0.58 test file adds its blocks on top when the coder lands them) — every v0.1–v0.57 test passes unchanged, so the three additions break nothing.
+
+## v0.59 — getenv, random, current-inexact-milliseconds, file-size (system introspection)
+
+**Scope.** v0.59 adds exactly four builtins — the Racket system-introspection names, **all new logic (no aliases)**: **`getenv`** (`getEnvFn` — the inline 1-arg arity in the `exactFn` template form (const line 2061, arity line 2062 — `if (args.length !== 1) throw new SxprError('builtin', \`exact expects 1 argument, got ${args.length}\`)`) name-swapped + `checkString('getenv', args[0])` (the v0.1 helper at line 106 — `` `${name} expects a string, got ${format(v)}` ``, name-applied) + `return process.env[args[0]] ?? false` (Racket's `(getenv "no-such")` → `#f` — `??` maps `undefined` → `false`); §v0.59.1), **`random`** (`randomFn` — the at-most-1 arity `'random expects at most 1 argument, got <n>'` (the at-most shape — generalizes the `formatFn` at-least-N precedent at line 1891 to at-most-1) + `if (args.length === 0) return Math.random()` (Racket's `(random)` → inexact `[0,1)`) + the non-negative-integer check in the `makeListFn` single-check shape (line 2382), name-applied + `return n === 0 ? 0 : Math.floor(Math.random() * n)`; §v0.59.2), **`current-inexact-milliseconds`** (`currentInexactMillisecondsFn` — the inline 0-arg arity in the `hashFn` form (const line 201, arity line 202 — `if (args.length !== 0) throw new SxprError('builtin', \`hash expects 0 arguments, got ${args.length}\`)`) name-swapped + `return Date.now()`; §v0.59.3) and **`file-size`** (`fileSizeFn` — the inline 1-arg arity in the `exactFn` template form, name-swapped + `checkString('file-size', args[0])` + `try { return statSync(args[0]).size } catch` in the `read-file` error-shape precedent (line 2776): `ENOENT` → `` `file-size: no such file: ${p}` ``, any other error → `` `file-size: ${err.message}` ``; §v0.59.4). None of the four names is an existing table key (the orchestrator ran the FULL live `BUILTIN_TABLE` extraction this session — the v0.40 lesson: the 276-key table has `read-file` and `write-file` but no `getenv`, `random`, `current-inexact-milliseconds` or `file-size`; re-verification result below). All four read live process/filesystem state; the spec documents each divergence from Racket's parameter-based API. The feature set is FIXED by the brief — no expansion, no shrink (notably `random-seed` is NOT added this version). The const names are FIXED by the orchestrator: `getEnvFn`, `randomFn`, `currentInexactMillisecondsFn`, `fileSizeFn`. Table count: 276 → 280 (quoted keys — `'getenv': getEnvFn,` · `'random': randomFn,` · `'current-inexact-milliseconds': currentInexactMillisecondsFn,` · `'file-size': fileSizeFn,` — appended after `'make-hash': makeHashFn,` (line 3079 — the table's last entry; the v0.34–v0.58 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 276 existing entries and every existing module helper byte-identical). The `node:fs` import (line 5) gains `statSync` — `import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';` (the `readFileSync` import at line 5 proves the module is already imported; `statSync` is a `node:fs` export — checked this session per the v0.53 lesson).
+
+**Corrections made at authoring time (the v0.44/v0.53 correction-history precedent).** Zero corrections this session (the v0.45–v0.52, v0.54–v0.58 zero-correction precedent continues; v0.53 shipped with the `Number.isInfinite` correction and the lesson stands — every JS API claim in this brief is Node/ES2020-standard or a shipped-module fact, checked this session: `process.env` (Node global), `Math.random()` (ES1), `Date.now()` (ES5), `??` (ES2020), `Number.isInteger` (ES6) and the `node:fs` `statSync` export all hold). The brief's line citations were re-verified against the shipped file: `exactFn` const at line 2061 with its inline 1-arg arity at line 2062 ✓ (the brief's "line 2062" names the arity line itself — the v0.57/v0.58 citation precedent), `checkString` at line 106 ✓, `hashFn` const at line 201 with its 0-arg arity at line 202 ✓, `formatFn` const at line 1891 with its at-least-1 arity at line 1892 ✓ (the brief's "line 1891" names the const itself), `makeListFn` const at line 2379 with its non-negative-integer check at line 2382 ✓, and the `read-file` table entry at line 2776 with its `ENOENT`/generic-error catch shape ✓ — confirming the brief's "the readFileSync import at the top of builtins.js proves the module is already imported" (line 5). The v0.59 brief was pre-grounded against the shipped code this session (the live 276-key extraction plus the exact source bodies at lines 106/202/1891/2062/2379/2776 — `checkString`, `hashFn`, `formatFn`, `exactFn`, `makeListFn`, `read-file`); every check stack is quoted in the brief and re-verified by direct read this session.
+
+All four are **impure by design** — each reads live process/filesystem state (the `read-file`/`write-file`/`file-exists?` family at lines 2776–2778 is the dialect's existing OS-state precedent; v0.59 extends it to the process environment, the JS PRNG, the clock and file metadata), no new value classes (`getenv` returns a JS string or `false`; `random`, `current-inexact-milliseconds` and `file-size` return JS numbers), no new error phase (every v0.59 error is `'builtin'` — the v0.12+ convention via the inline arity templates), and **one import change**: the `node:fs` import (line 5) gains `statSync` (appended after `watch` — the minimal-diff position; every other import line byte-identical). §1–§7 and §v0.2–§v0.58 remain in force verbatim; this section extends §3.10 (builtin table: 276 → 280 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.58 (single-file version — the v0.48–v0.58 precedent: `src/index.js` needs no change because the new test imports only `installGlobals`/`runSource`/`SxprError`, all already exported by the barrel).
+
+**Files touched by v0.59** (every other path in the tree stays byte-identical to v0.58):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — four new consts `getEnvFn` / `randomFn` / `currentInexactMillisecondsFn` / `fileSizeFn`, appended after `makeHashFn` (the v0.58 const, line 2653) and before the `// BUILTIN_TABLE entries:` comment (line 2658), per the §v0.19–§v0.58 named-const precedent and the §v0.59.1–§v0.59.4 code blocks; four entries appended to `BUILTIN_TABLE` (276 → 280, §v0.59.5); the `node:fs` import (line 5) gains `statSync`; the 276 existing entries and every existing module helper byte-identical (the §v0.13–§v0.58 precedent) |
+| `test/system.test.js` | create — the §v0.59.1–§v0.59.4 battery: `getenv` rows (`env.get('getenv')(['PATH'])` → `typeof string`; `(['SXPR_NO_SUCH_VAR_XYZ'])` → `false`; `run('(define g (getenv "PATH")) (display (string? g))')` → `'#t\n'`; arity rows `[]` → `'getenv expects 1 argument, got 0'` and `[1,2]` → `'got 2'`; `checkString` row `([1])` → `'getenv expects a string, got 1'`); `random` rows (`([1])` → `0` exact; `([0])` → `0` exact; `([10])` → integer in `[0,10)`; `([])` → number in `[0,1)`; `[1,2]` → `'random expects at most 1 argument, got 2'`; `[-1]` → `'random expects a non-negative integer, got -1'`; `[1.5]` → `'got 1.5'`; `run('(display (random 1))')` → `'0\n'`); `current-inexact-milliseconds` rows (number > `1.7e12`; `[1]` → `'current-inexact-milliseconds expects 0 arguments, got 1'`; `run('(display (number? (current-inexact-milliseconds)))')` → `'#t\n'`); `file-size` rows (`['package.json']` → number > 0; `['no-such-file.xyz']` → `'file-size: no such file: no-such-file.xyz'`; `[]` → `'file-size expects 1 argument, got 0'`; `([1])` → `'file-size expects a string, got 1'`; `run('(display (file-size "package.json"))')` matches `/^\d+\n$/`). The v0.58 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — the v0.40 lesson) |
+| `examples/v59.sxpr` | create — the §v0.59.7 program (FIXED by the brief); header comment pins the 4-line expected stdout incl. the MEASURED `517` (the `;`-comment style of `examples/v58.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.58 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no `bin` change (the §v0.13–§v0.58 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 276-key table).** All four names — `getenv`, `random`, `current-inexact-milliseconds`, `file-size` — are **NOT** existing `BUILTIN_TABLE` keys, and the four const names (`getEnvFn`/`randomFn`/`currentInexactMillisecondsFn`/`fileSizeFn`) are **NOT** module consts (0 occurrences in `src/builtins.js`). Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.58 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **276** and membership checks return `read-file` → **true**, `write-file` → **true** (the two existing fs-family relatives — `file-size` is the family's fourth member, a new name with new logic, not an alias), and `getenv` → **false**, `random` → **false**, `current-inexact-milliseconds` → **false**, `file-size` → **false** — confirming the orchestrator's check. Table count: 276 → 280 (verified by execution this session — the four consts and four entries were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 280).
+
+### v0.59.1 `getenv` — Racket's getenv: the exactFn 1-arg arity + checkString + process.env (src/builtins.js)
+
+The first new const, appended after `makeHashFn` (the v0.58 const, line 2653) and before the `// BUILTIN_TABLE entries:` comment (line 2658):
+
+```js
+// v0.59 — getenv (Racket's getenv — the exactFn inline 1-arg arity (line 2062),
+// name-swapped + checkString (line 106) + return process.env[args[0]] ?? false.
+// Divergence: Racket's getenv is a parameter (settable via
+// current-environment-variables); the dialect reads process.env directly (the
+// read-file precedent — builtins.js already reads OS state via node:fs):
+const getEnvFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `getenv expects 1 argument, got ${args.length}`); // the exactFn inline 1-arg form (line 2062), name-swapped
+  checkString('getenv', args[0]); // `getenv expects a string, got <v>` — the v0.1 helper (line 106), name-applied
+  return process.env[args[0]] ?? false; // Racket's (getenv "no-such") → #f — ?? maps undefined → false
+};
+```
+
+Semantics and check stack: the `exactFn` inline 1-arg arity (const line 2061, arity line 2062 — `if (args.length !== 1) throw new SxprError('builtin', \`exact expects 1 argument, got ${args.length}\`)`) name-swapped → `` `getenv expects 1 argument, got ${args.length}` `` + `checkString('getenv', args[0])` (the v0.1 helper at line 106 — `` `${name} expects a string, got ${format(v)}` ``; strings render RAW, the v0.40 lesson) + `return process.env[args[0]] ?? false` (`??` is ES2020 — verified per the v0.53 lesson; maps `undefined` → `false`, matching Racket's `(getenv "no-such")` → `#f`). **Documented divergence (fixed by the brief):** Racket's `getenv` is a parameter (settable via `current-environment-variables`); the dialect reads `process.env` directly — the `read-file` precedent (builtins.js already reads OS state via `node:fs`). Windows note (pinned by the example): Node's `process.env` resolves case-insensitively on Windows — `process.env['PATH']` and `process.env['Path']` both work. Racket rows reproduced: `(getenv "PATH")` → the PATH string, `(getenv "no-such")` → `#f`.
+
+| call | result | note |
+|---|---|---|
+| `(getenv "PATH")` | the PATH string | example line 1 via `(define g (getenv "PATH"))` — `define` is silent; Windows resolves case-insensitively |
+| `(getenv "SXPR_NO_SUCH_VAR_XYZ")` | `#f` | Racket's `(getenv "no-such")` → `#f` — `??` maps `undefined` → `false` |
+| `(getenv 1)` | error | `checkString` row — `builtin: getenv expects a string, got 1` |
+
+Table entry: `'getenv': getEnvFn,` (quoted key — the v0.34–v0.58 quoted-key table style).
+
+### v0.59.2 `random` — Racket's random: the at-most-1 arity + Math.random() (src/builtins.js)
+
+The new const, appended after `getEnvFn`:
+
+```js
+// v0.59 — random (Racket's random — the at-most-1 arity (generalizes the
+// formatFn at-least-N form (line 1892) to at-most-1) + the 0-arg inexact row
+// (Racket's (random) → inexact [0,1)) + the makeListFn non-negative-integer
+// check shape (line 2382), name-applied + Math.floor(Math.random() * n).
+// Divergence: Racket's random is a seedable parameter (random-seed); the
+// dialect uses Math.random() with no seed control — random-seed is NOT added):
+const randomFn = (args) => {
+  if (args.length > 1) throw new SxprError('builtin', `random expects at most 1 argument, got ${args.length}`); // the at-most shape — generalizes the formatFn at-least-N form (line 1892)
+  if (args.length === 0) return Math.random(); // Racket's (random) → inexact [0,1)
+  const [n] = args;
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `random expects a non-negative integer, got ${format(n)}`); // the makeListFn single-check shape (line 2382), name-applied
+  return n === 0 ? 0 : Math.floor(Math.random() * n); // Racket's (random 0) → 0; (random 1) → 0 — the deterministic pin row
+};
+```
+
+Semantics and check stack: the at-most-1 arity `'random expects at most 1 argument, got <n>'` — the at-most shape, generalizing the `formatFn` at-least-N precedent (const line 1891, arity line 1892 — `if (args.length === 0) throw new SxprError('builtin', 'format expects at least 1 argument, got 0')`) to at-most-1; unlike `formatFn`'s literal `'got 0'`, the at-most form templates `got ${args.length}` because the count varies (the error fires only at 2+ args, so `'argument'` stays the fixed singular of the phrase `at most 1 argument`) + `if (args.length === 0) return Math.random()` (Racket's `(random)` → inexact `[0,1)` — `Math.random()` is ES1-standard, verified per the v0.53 lesson) + the non-negative-integer check in the `makeListFn` single-check shape (line 2382 — `if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', \`make-list expects a non-negative integer, got ${format(n)}\`)`), name-applied → `` `random expects a non-negative integer, got ${format(n)}` `` (raw rendering — the v0.40 lesson) + `return n === 0 ? 0 : Math.floor(Math.random() * n)` (the explicit `n === 0` guard pins Racket's `(random 0)` → `0`; for `n ≥ 1`, `Math.floor` of `[0, n)`). **Documented divergence (fixed by the brief):** Racket's `random` is a seedable parameter (`random-seed`); the dialect uses `Math.random()` with no seed control — `random-seed` is NOT added this version. Racket rows reproduced: `(random 0)` → `0`, `(random 1)` → `0` (the deterministic pin row), `(random 10)` → integer in `[0,10)`, `(random)` → inexact `[0,1)`.
+
+| call | result | note |
+|---|---|---|
+| `(random)` | number in `[0,1)` | `Math.random()` — Racket's `(random)` → inexact `[0,1)` |
+| `(random 0)` | `0` | Racket's `(random 0)` → `0` — the explicit `n === 0` guard |
+| `(random 1)` | `0` | example line 3 — the deterministic pin row: `Math.random()` ∈ `[0,1)` → `×1` ∈ `[0,1)` → `Math.floor` → `0` exactly |
+| `(random 10)` | integer in `[0,10)` | `Math.floor(Math.random() * 10)` — Racket's `(random 10)` |
+| `(random 1.5)` | error | `builtin: random expects a non-negative integer, got 1.5` — the `makeListFn` check shape |
+
+Table entry: `'random': randomFn,` (quoted key).
+
+### v0.59.3 `current-inexact-milliseconds` — Racket's current-inexact-milliseconds: the hashFn 0-arg arity + Date.now() (src/builtins.js)
+
+The new const, appended after `randomFn`:
+
+```js
+// v0.59 — current-inexact-milliseconds (Racket's current-inexact-milliseconds —
+// the hashFn 0-arg arity (line 202), name-swapped + return Date.now().
+// Divergence: Racket returns an inexact ms-since-epoch float; the dialect
+// returns the integer Date.now() (ES5-standard) — the settable-parameter form
+// is reduced to a getter):
+const currentInexactMillisecondsFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `current-inexact-milliseconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 202), name-swapped
+  return Date.now(); // integer ms since epoch
+};
+```
+
+Semantics and check stack: the `hashFn` inline 0-arg arity (const line 201, arity line 202 — `if (args.length !== 0) throw new SxprError('builtin', \`hash expects 0 arguments, got ${args.length}\`)`) name-swapped → `` `current-inexact-milliseconds expects 0 arguments, got ${args.length}` `` + `return Date.now()` (`Date.now()` is ES5-standard — verified per the v0.53 lesson; the shipped `hashFn` 0-arg form at line 202 is the template, exactly as `makeHashFn` reused it in v0.58). **Documented divergence (fixed by the brief):** Racket returns an inexact ms-since-epoch float and the parameter is settable (`(current-inexact-milliseconds now)`); the dialect returns the integer `Date.now()` and the settable-parameter form is reduced to a getter. Racket rows reproduced: `(current-inexact-milliseconds)` → ms-since-epoch (a number — `number?` → `#t`).
+
+| call | result | note |
+|---|---|---|
+| `(current-inexact-milliseconds)` | integer ms since epoch | example line 4 — `number?` → `#t`; measured `> 1.7e12` this session (the 2026 epoch) |
+| `(current-inexact-milliseconds 1)` | error | `builtin: current-inexact-milliseconds expects 0 arguments, got 1` — the `hashFn` 0-arg form, name-swapped |
+
+Table entry: `'current-inexact-milliseconds': currentInexactMillisecondsFn,` (quoted key).
+
+### v0.59.4 `file-size` — Racket's file-size: checkString + statSync in the read-file error-shape precedent (src/builtins.js)
+
+The new const, appended after `currentInexactMillisecondsFn`. This is the version's only import change — `statSync` is added to the existing `node:fs` import (line 5): `import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';` (the `readFileSync` import proves the module is already imported — the read-file entry at line 2776):
+
+```js
+// v0.59 — file-size (Racket's file-size — the exactFn inline 1-arg arity shape
+// (line 2062), name-swapped + checkString (line 106) + statSync(args[0]).size
+// in the read-file error-shape precedent (line 2776): ENOENT → 'file-size: no
+// such file: <p>', any other error → 'file-size: <err.message>'. Divergence:
+// Racket returns the symbol 'does-not-exist for missing files; the dialect
+// throws (the read-file precedent). statSync rides the existing node:fs import
+// (line 5 — the readFileSync import proves the module is already imported):
+const fileSizeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `file-size expects 1 argument, got ${args.length}`); // the exactFn inline 1-arg form (line 2062), name-swapped
+  checkString('file-size', args[0]); // `file-size expects a string, got <v>` — the v0.1 helper (line 106), name-applied
+  try { return statSync(args[0]).size; } catch (err) { if (err.code === 'ENOENT') throw new SxprError('builtin', `file-size: no such file: ${args[0]}`); throw new SxprError('builtin', `file-size: ${err.message}`); } // the read-file catch shape (line 2776)
+};
+```
+
+Semantics and check stack: the `exactFn` inline 1-arg arity shape (line 2062), name-swapped → `` `file-size expects 1 argument, got ${args.length}` `` + `checkString('file-size', args[0])` (the v0.1 helper at line 106 — the brief pins the `checkString` wording `'file-size expects a string, got <v>'`, not the `read-file` entry's inline `'read-file expects a string as its first argument, got <renderArg(p)>'` variant — the brief's explicit choice) + `try { return statSync(args[0]).size } catch` in the `read-file` error-shape precedent (line 2776 — `if (err.code === 'ENOENT') throw new SxprError('builtin', \`read-file: no such file: ${p}\`); throw new SxprError('builtin', \`read-file: ${err.message}\`)`), name-applied → `ENOENT` → `` `file-size: no such file: ${args[0]}` ``, any other error → `` `file-size: ${err.message}` ``. **Documented divergence (fixed by the brief):** Racket's `(file-size path)` returns the symbol `'does-not-exist` for missing files; the dialect throws (the `read-file` precedent). Racket rows reproduced: `(file-size "examples/v58.sxpr")` → `517` (MEASURED — see §v0.59.7), `(file-size "no-such-file.xyz")` → error (Racket: `'does-not-exist`).
+
+| call | result | note |
+|---|---|---|
+| `(file-size "examples/v58.sxpr")` | `517` | example line 5 — MEASURED this session (`wc -c` and `(Get-Item).Length` both 517 — the v0.51 count lesson) |
+| `(file-size "package.json")` | `223` | the test row — `run('(display (file-size "package.json"))')` matches `/^\d+\n$/` |
+| `(file-size "no-such-file.xyz")` | error | `builtin: file-size: no such file: no-such-file.xyz` — Racket returns `'does-not-exist`; the dialect throws (the `read-file` precedent) |
+
+Table entry: `'file-size': fileSizeFn,` (quoted key).
+
+### v0.59.5 Table entries (276 → 280)
+
+`'getenv': getEnvFn,` · `'random': randomFn,` · `'current-inexact-milliseconds': currentInexactMillisecondsFn,` · `'file-size': fileSizeFn,` — quoted keys, appended after `'make-hash': makeHashFn,` (line 3079 — the table's last entry; the v0.34–v0.58 quoted-key table style). Table count: 276 → 280, verified by execution this session (the four consts and four entries were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 280).
+
+### v0.59.6 Exact-errors table (every v0.59 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `getenv` | `(getenv)` | `builtin: getenv expects 1 argument, got 0` |
+| `getenv` | `(getenv 1 2)` | `builtin: getenv expects 1 argument, got 2` |
+| `getenv` | `(getenv 1)` | `builtin: getenv expects a string, got 1` |
+| `random` | `(random 1 2)` | `builtin: random expects at most 1 argument, got 2` |
+| `random` | `(random -1)` | `builtin: random expects a non-negative integer, got -1` |
+| `random` | `(random 1.5)` | `builtin: random expects a non-negative integer, got 1.5` |
+| `current-inexact-milliseconds` | `(current-inexact-milliseconds 1)` | `builtin: current-inexact-milliseconds expects 0 arguments, got 1` |
+| `file-size` | `(file-size)` | `builtin: file-size expects 1 argument, got 0` |
+| `file-size` | `(file-size 1)` | `builtin: file-size expects a string, got 1` |
+| `file-size` | `(file-size "no-such-file.xyz")` | `builtin: file-size: no such file: no-such-file.xyz` |
+
+All ten rows verified by execution this session (the consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson). All rows are phase `'builtin'` (the v0.12+ convention — the inline arity templates: the `exactFn` 1-arg template name-swapped for `getenv`/`file-size`, the `formatFn` at-least-N form generalized to at-most-1 for `random`, the `hashFn` 0-arg template name-swapped for `current-inexact-milliseconds`, the `makeListFn` non-negative-integer check name-applied for `random`, the `checkString` helper for `getenv`/`file-size`, and the `read-file` ENOENT/generic catch shape for `file-size`). **`random` has no arity error at 0 or 1 args** — the at-most-1 form errors only at 2+; `(random)` and `(random 1)` are value rows (§v0.59.2). **`current-inexact-milliseconds` has no value-side error** — `Date.now()` cannot throw.
+
+### v0.59.7 `examples/v59.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these five lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line prints nothing and every other line is a `display` form, so no echo lines are emitted and no merge complications arise; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define g (getenv "PATH"))
+(display (string? g))
+(display (random 1))
+(display (number? (current-inexact-milliseconds)))
+(display (file-size "examples/v58.sxpr"))
+```
+
+Pinned expected stdout — exactly 4 lines (the `define` line prints nothing):
+
+```
+#t
+0
+#t
+517
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** The first three pinned lines were derived by executing the spec's own algorithm on each example line: line 1 `(define g (getEnvFn(['PATH'])))` → `process.env['PATH']` → a string on Windows (Node resolves `process.env` case-insensitively — `['PATH']` and `['Path']` both work), `define` silent; line 2 `string?` of a string → `#t` → `#t`; line 3 `randomFn([1])` → `Math.floor(Math.random() * 1)` → `0` exactly (`Math.random()` ∈ `[0,1)` → `×1` ∈ `[0,1)` → floor `0` — the deterministic pin row) → `0`; line 4 `currentInexactMillisecondsFn([])` → `Date.now()` → `typeof number` → `number?` → `#t` → `#t`. The FOURTH pin line (file-size) was MEASURED, not guessed (the v0.51 count lesson — counts taken from the actual file, never the prose): `wc -c examples/v58.sxpr` and `(Get-Item examples/v58.sxpr).Length` both report **517** bytes; the measured value is written into both this pin table and the `examples/v59.sxpr` header. Confirmed by execution this session: the program was run through `bin/sxpr.js` on a copy of the shipped module with the four consts, the `statSync` import and four table entries added — the captured stdout is `#t\n0\n#t\n517\n`, exactly the four pinned lines. The v0.55 merge lesson (§v0.55.10) does not apply here: every non-`define` line is a `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each line contributes exactly its own `format(v) + '\n'` and nothing merges. The v0.59 brief was pre-grounded against the shipped code this session (the live 276-key extraction plus the exact source bodies at lines 106/202/1891/2062/2379/2776 — `checkString`, `hashFn`, `formatFn`, `exactFn`, `makeListFn`, `read-file`); every check stack is quoted in the brief and re-verified by direct read this session; the `process.env`/`Math.random`/`Date.now`/`??`/`Number.isInteger`/`statSync` claims (Node/ES2020-standard or node:fs exports) were checked this session and hold (the v0.53 lesson).
+
+### v0.59.8 v0.1–v0.58 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.58 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/system.test.js`: created in v0.59 — the §v0.59.1–§v0.59.4 battery (full description in the files table above); the v0.58 harness shape (`installGlobals({ write: () => {} })` + direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw, the v0.40 lesson).
+- `test/liststar.test.js` (the v0.58 battery), `test/regexp.test.js` (v0.57), `test/bitwise.test.js` (v0.56), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.59 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `getenv`, `random`, `current-inexact-milliseconds`, `file-size` in sorted position, all typed `builtin` (the §v0.12–§v0.58 precedent).
+- Full-suite verification this session: the v0.59 changes (the four consts + the `statSync` import + four table entries) were applied to a copy of the shipped tree and `node --test` ran **1267 tests — 1267 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1267: the v0.58 spec recorded 1263 before `test/liststar.test.js` landed, and that file's four `test()` blocks bring it to 1267, verified by direct read this session; the new v0.59 test file adds its blocks on top when the coder lands them) — every v0.1–v0.58 test passes unchanged, so the four additions break nothing.
