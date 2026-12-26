@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3191,6 +3191,173 @@ const stringToKeywordFn = (args) => {
   return new Keyword(s); // the only constructor — no content validation (the string->symbol accepts-any-string precedent)
 };
 
+// v0.67 — stream (Racket's stream — any number of args → a Stream of them; the v0.10
+// vectorFn (line 245) variadic-constructor shape, name-applied). Zero args returns the
+// module-level shared EMPTY_STREAM — the (eq? (stream) (stream-null)) → #t identity rule
+// the brief pins (the eqValues reference-identity rule, line 677).
+const EMPTY_STREAM = new Stream([]); // module-level shared empty instance — streamFn, streamNullFn and streamAppendFn all return THIS object
+const streamFn = (args) => (args.length === 0 ? EMPTY_STREAM : new Stream([...args]));
+
+// v0.67 — stream-null (Racket's stream-null — the empty stream). The v0.62 currentSecondsFn
+// (line 2917) zero-arity form, name-applied — `stream-null expects 0 arguments, got <n>`;
+// returns the shared EMPTY_STREAM (the streamFn §v0.67.2 identity rule).
+const streamNullFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `stream-null expects 0 arguments, got ${args.length}`); // the currentSecondsFn 0-arg form (line 2918), name-applied
+  return EMPTY_STREAM; // the same object streamFn returns for zero args — (eq? (stream) (stream-null)) → #t
+};
+
+// v0.67 — stream-null? (Racket's stream-null? — true iff v is the empty Stream). The v0.14
+// predicateQ factory (line 515), name-applied — the keywordQFn (line 3167) form; the test
+// is `v instanceof Stream && v.items.length === 0` (the vectorEmptyQFn line 1201 test shape).
+const streamNullQFn = predicateQ('stream-null?', (v) => v instanceof Stream && v.items.length === 0);
+
+// v0.67 — stream-cons (Racket's stream-cons — a value plus a Stream tail. The first arg is
+// ANY value (never type-checked — the consFn x precedent, line 82); the second must be a
+// Stream (the consFn b-gate shape, line 84, name-applied — `stream-cons expects a stream,
+// got <format(v)>`, strings raw); returns new Stream([x, ...rest.items]).
+const streamConsFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-cons expects 2 arguments, got ${args.length}`); // the cubeFn inline 2-arg form (the vectorRefFn line 247 template), name-applied
+  const [x, rest] = args;
+  if (!(rest instanceof Stream)) throw new SxprError('builtin', `stream-cons expects a stream, got ${format(rest)}`); // the consFn b-gate shape (line 84), name-applied — 'a list as its second argument' → 'a stream' (the brief's fixed wording)
+  return new Stream([x, ...rest.items]); // the consFn [a, ...b] construction (line 91) — a NEW Stream; the tail is never mutated
+};
+
+// v0.67 — stream-car (Racket's stream-car — the first element). Inline 1-arg arity (the
+// cubeFn line 2838 template, name-applied) + ONE combined non-empty-stream check — the
+// brief's fixed wording `stream-car expects a non-empty stream, got <format(v)>` merges
+// the shipped carFn's two checks (the type check line 62 + the empty check line 63) into
+// a single builtin-phase gate; returns items[0].
+const streamCarFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-car expects 1 argument, got ${args.length}`); // the cubeFn inline 1-arg arity (line 2838), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream) || v.items.length === 0) throw new SxprError('builtin', `stream-car expects a non-empty stream, got ${format(v)}`); // the brief's fixed single-check wording — see the §v0.67.6 citation note
+  return v.items[0]; // the Vector L62 stored-field read (the vectorRefFn line 252 return shape)
+};
+
+// v0.67 — stream-cdr (Racket's stream-cdr — the rest of the stream). The same arity +
+// single non-empty-stream check as streamCarFn (§v0.67.6), name-applied; returns
+// new Stream(items.slice(1)) — the shipped cdrFn's v.slice(1) return (line 77), the
+// brief's fixed construction.
+const streamCdrFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-cdr expects 1 argument, got ${args.length}`); // the cubeFn inline 1-arg arity (line 2838), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream) || v.items.length === 0) throw new SxprError('builtin', `stream-cdr expects a non-empty stream, got ${format(v)}`); // the same single-check shape, name-applied
+  return new Stream(v.items.slice(1)); // the cdrFn slice return (line 77) — a NEW Stream; the input is never mutated
+};
+
+// v0.67 — stream-ref (Racket's stream-ref). The v0.61 bytesRefFn (line 2742) precedent —
+// the vectorRefFn (line 246 — the brief cites L244, the historical comment position; see
+// the corrections note) inline 2-arg arity, the stream check inline (the checkVectorArg
+// shape, line 200, 'a stream' for 'a vector'), and the checkVectorIndex (line 201) +
+// checkVectorRange (line 202) wordings, name-applied; returns items[n].
+const streamRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-ref expects 2 arguments, got ${args.length}`); // the vectorRefFn inline 2-arg form (line 246), name-applied
+  const [v, i] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-ref expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream' — the bytesRefFn line 2745 inline-check precedent
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `stream-ref expects an integer index, got ${format(i)}`); // the checkVectorIndex wording (line 201), name-applied — the bytesRefFn line 2746 precedent
+  if (i < 0 || i >= v.items.length) throw new SxprError('builtin', `stream-ref: index out of range: ${format(i)}`); // the checkVectorRange wording (line 202), name-applied — negative included; the bytesRefFn line 2747 precedent
+  return v.items[i]; // the Vector L62 stored-field read (the vectorRefFn line 252 return shape)
+};
+
+// v0.67 — stream->list (Racket's stream->list — the stream's elements as a fresh list).
+// The v0.10 vectorToListFn (line 269) shape, name-applied — inline 1-arg arity + the
+// stream check + a FRESH ARRAY COPY: the shipped vector->list returns `v.items.slice()`
+// (line 273); the brief pins the spread form `[...v.items]` — both produce a fresh copy
+// (mutating the returned list never touches the stream — verified this session).
+const streamToListFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream->list expects 1 argument, got ${args.length}`); // the vectorToListFn inline 1-arg form (line 270), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream->list expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream' — the vectorToListFn line 272 call-site precedent
+  return [...v.items]; // fresh copy — the brief's fixed spread form (the shipped vector->list uses .slice() at line 273; same fresh-copy semantics)
+};
+
+// v0.67 — stream-length (Racket's stream-length). The v0.10 vectorLengthFn (line 263)
+// shape, name-applied — inline 1-arg arity + the stream check + return items.length.
+const streamLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-length expects 1 argument, got ${args.length}`); // the vectorLengthFn inline 1-arg form (line 264), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-length expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream'
+  return v.items.length; // the vectorLengthFn line 267 return shape
+};
+
+// v0.67 — stream-take (Racket's stream-take — the first n elements). The v0.12 takeDrop
+// factory's check stack (lines 372–381), name-applied — arity `stream-take expects 2
+// arguments, got <n>`, the stream check (the checkVectorArg shape, 'a stream'), the
+// integer wording (line 377) and the count wording (line 378) — then
+// new Stream(items.slice(0, n)); short streams take fewer (the takeFn line 382
+// slice-clamp precedent: n > length → whole stream).
+const streamTakeFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-take expects 2 arguments, got ${args.length}`); // the takeDrop inline 2-arg arity (line 374), name-applied
+  const [v, n] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-take expects a stream, got ${format(v)}`); // the takeDrop receiver-check shape (line 376), 'a stream' for 'a list'
+  if (!Number.isInteger(n)) throw new SxprError('builtin', `stream-take expects an integer, got ${format(n)}`); // the takeDrop integer wording (line 377), name-applied
+  if (n < 0) throw new SxprError('builtin', `stream-take: count must be non-negative, got ${format(n)}`); // the takeDrop count wording (line 378), name-applied
+  return new Stream(v.items.slice(0, n)); // the takeFn line 382 body — JS slice clamps: n > length → whole stream
+};
+
+// v0.67 — stream-drop (Racket's stream-drop — everything but the first n elements). The
+// same §v0.67.11 check stack, name-applied; returns new Stream(items.slice(n)) — the
+// dropFn line 383 body (n > length → the empty Stream).
+const streamDropFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-drop expects 2 arguments, got ${args.length}`); // the takeDrop inline 2-arg arity (line 374), name-applied
+  const [v, n] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-drop expects a stream, got ${format(v)}`); // the takeDrop receiver-check shape (line 376), 'a stream'
+  if (!Number.isInteger(n)) throw new SxprError('builtin', `stream-drop expects an integer, got ${format(n)}`); // the takeDrop integer wording (line 377), name-applied
+  if (n < 0) throw new SxprError('builtin', `stream-drop: count must be non-negative, got ${format(n)}`); // the takeDrop count wording (line 378), name-applied
+  return new Stream(v.items.slice(n)); // the dropFn line 383 body — n > length → [] → the empty rendering
+};
+
+// v0.67 — stream-map (Racket's stream-map — f over every element). The v0.33 vectorMapFn
+// (line 1376) check stack, name-applied — inline 2-arg arity, then checkCallableB('stream-map',
+// f) (the v0.14 helper at line 535 — f checked BEFORE the stream, the higherOrder line 545
+// pinned order), then the stream check; returns new Stream(items.map(x => apply(f, [x])))
+// — the vectorMapFn line 1382 construction + the §v0.2.7 apply path; f's errors propagate.
+const streamMapFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-map expects 2 arguments, got ${args.length}`); // the vectorMapFn inline 2-arg form (line 1377), name-applied
+  const [f, v] = args;
+  checkCallableB('stream-map', f); // f BEFORE the stream — the higherOrder line 545 pinned order; `stream-map expects a function, got <format(f)>` — the v0.11 handler-push! contract wording (a Macro is NOT callable)
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-map expects a stream, got ${format(v)}`); // the vectorMapFn line 1380 check-site precedent, 'a stream'
+  return new Stream(v.items.map((x) => apply(f, [x]))); // the vectorMapFn line 1382 construction + the §v0.2.7 apply path — f's errors propagate (the v0.20 apply precedent)
+};
+
+// v0.67 — stream-filter (Racket's stream-filter — keep the elements f accepts). The same
+// §v0.67.13 check stack, name-applied; the truthiness convention is the shipped filter's
+// exact form — the inline table entry at lines 3292–3297 (no const named filterFn exists;
+// see the corrections note) — `apply(args[0], [x]) !== false` (line 3296): only #f is
+// falsy (the v0.2 if rule). Returns new Stream of the items that pass.
+const streamFilterFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-filter expects 2 arguments, got ${args.length}`); // the vectorMapFn inline 2-arg form (line 1377), name-applied
+  const [f, v] = args;
+  checkCallableB('stream-filter', f); // f BEFORE the stream — the higherOrder line 545 pinned order
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-filter expects a stream, got ${format(v)}`); // the vectorMapFn line 1380 check-site precedent, 'a stream'
+  return new Stream(v.items.filter((x) => apply(f, [x]) !== false)); // the shipped filter's !== false body (line 3296), the vectorMapFn new-Stream construction
+};
+
+// v0.67 — stream-append (Racket's stream-append). The v0.61 bytesAppendFn (line 2822)
+// shape — variadic, NO arity constraint (the appendFn/bytesAppendFn/vectorAppendFn
+// variadic precedent — zero arity error rows) — every arg must be a Stream (per-arg loop,
+// first offender wins, the brief's fixed wording `stream-append expects a stream,
+// got <format(v)>`); zero args → the shared EMPTY_STREAM; returns new Stream of the
+// concatenated items (the vectorAppendFn line 1414 flatMap shape).
+const streamAppendFn = (args) => {
+  for (const v of args) {
+    if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-append expects a stream, got ${format(v)}`); // the bytesAppendFn per-arg loop (line 2823) — the brief's fixed 'a stream' wording; first offender wins
+  }
+  if (args.length === 0) return EMPTY_STREAM; // zero args → the shared empty instance (the §v0.67.2 identity rule — the bytesAppendFn zero-arg → #u() precedent)
+  return new Stream(args.flatMap((v) => v.items)); // the vectorAppendFn line 1414 flatMap construction
+};
+
+// v0.67 — stream-reverse (Racket's stream-reverse). Inline 1-arg arity (the cubeFn
+// line 2838 template, name-applied) + the stream check + new Stream([...items].reverse())
+// — the brief's fixed spread form (the shipped reverse entry at line 3284 uses
+// `args[0].slice().reverse()` — same fresh-copy-then-reverse semantics).
+const streamReverseFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-reverse expects 1 argument, got ${args.length}`); // the cubeFn inline 1-arg arity (line 2838), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-reverse expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream'
+  return new Stream([...v.items].reverse()); // the brief's fixed [...items].reverse() — the shipped reverse line 3284 slice().reverse() precedent
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3661,6 +3828,21 @@ export const BUILTIN_TABLE = {
   'keyword?': keywordQFn,
   'keyword->string': keywordToStringFn,
   'string->keyword': stringToKeywordFn,
+  'stream': streamFn,
+  'stream-null': streamNullFn,
+  'stream-null?': streamNullQFn,
+  'stream-cons': streamConsFn,
+  'stream-car': streamCarFn,
+  'stream-cdr': streamCdrFn,
+  'stream-ref': streamRefFn,
+  'stream->list': streamToListFn,
+  'stream-length': streamLengthFn,
+  'stream-take': streamTakeFn,
+  'stream-drop': streamDropFn,
+  'stream-map': streamMapFn,
+  'stream-filter': streamFilterFn,
+  'stream-append': streamAppendFn,
+  'stream-reverse': streamReverseFn,
 };
 
 export function installGlobals(opts = {}) {

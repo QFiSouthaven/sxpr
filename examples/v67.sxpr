@@ -1,0 +1,32 @@
+; v67.sxpr — v0.67 feature tour (SPEC.md §v0.67)
+; Run: node bin/sxpr.js examples/v67.sxpr
+; Pinned expected stdout — exactly the 13 lines after this comment block
+; (the define line is silent per the §5 echo rule; each display emits its own value):
+; 4
+; 1
+; #<stream 2 3 4>
+; 3
+; (1 2)
+; (3 4)
+; (1 4 9 16)
+; (1 3)
+; (0 1 2 3 4)
+; (4 3 2 1)
+; (1 2 3 4 1 2 3 4)
+; #f
+; #t
+
+(define s (stream 1 2 3 4))
+(display (stream-length s))
+(display (stream-car s))
+(display (stream-cdr s))
+(display (stream-ref s 2))
+(display (stream->list (stream-take s 2)))
+(display (stream->list (stream-drop s 2)))
+(display (stream->list (stream-map (lambda (x) (* x x)) s)))
+(display (stream->list (stream-filter odd? s)))
+(display (stream->list (stream-cons 0 s)))
+(display (stream->list (stream-reverse s)))
+(display (stream->list (stream-append s s)))
+(display (stream-null? s))
+(display (stream-null? (stream-null)))

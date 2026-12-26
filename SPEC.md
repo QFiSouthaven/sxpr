@@ -15245,3 +15245,423 @@ foo
 - `src/ast.js`: the `Keyword` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected; the `@typedef` line 2 stays byte-identical (the v0.61/v0.64 precedent — `Box`, `Bytes` and `Promise` are absent from it, so `Keyword` is not added either).
 - Every other v0.1–v0.65 test (`test/longtail2.test.js` v0.65, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.66 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `deepEqual` all unchanged — the three consts are pure additions).
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.66 (the barrel exports no `Keyword` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise` either, the §v0.61/v0.64 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the three new names in sorted position, typed `builtin` (the §v0.12–§v0.65 precedent).
+
+## v0.67 — the stream family (stream, stream-null, stream-null?, stream-cons, stream-car, stream-cdr, stream-ref, stream->list, stream-length, stream-take, stream-drop, stream-map, stream-filter, stream-append, stream-reverse)
+
+**Scope.** v0.67's feature set is FIXED by the brief at fifteen Racket stream-family names — `stream`, `stream-null`, `stream-null?`, `stream-cons`, `stream-car`, `stream-cdr`, `stream-ref`, `stream->list`, `stream-length`, `stream-take`, `stream-drop`, `stream-map`, `stream-filter`, `stream-append`, `stream-reverse` — plus one new value type: "`src/ast.js` gains the `Stream` class and `src/builtins.js` gains fifteen builtins (the v0.61 bytes-family scale, the v0.61/v0.64/v0.66 two-file precedent)". The value model gains one class: `src/ast.js` adds a `Stream` class — `constructor(items)` storing `this.items`, the `Vector` (line 62) array-backed class shape — placed between `Keyword` (lines 93–98) and `export class Void {}` (line 100), the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64) and `Keyword` (v0.66), and `format()` gains a `Stream` branch adjacent to the `Keyword` branch (line 118): non-empty renders `'#<stream ' + items.map(format).join(' ') + '>'` (Racket's rendering — `(stream 1 2 3)` prints as `#<stream 1 2 3>`), the empty stream renders `'#<stream>'` (Racket's rendering of `(stream)`). `src/builtins.js`'s `ast.js` import line (line 2) gains `Stream` (the v0.61/v0.64/v0.66 precedent — that line gained `Bytes`, then `Promise`, then `Keyword`; the list mirrors the class order, so `Stream` slots between `Keyword` and `Void`); fifteen new consts and fifteen new quoted `BUILTIN_TABLE` entries take the table from **324 → 339**; every existing builtin and its exact error messages is preserved verbatim. `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.66 — the barrel exports no `Stream` and needs none (the §v0.61/v0.64/v0.66 precedent — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword` either; the new test imports `Stream` from `src/ast.js` directly), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the fifteen new names with no `bin` change (the §v0.13–§v0.66 precedent). The fifteen const names are FIXED by the orchestrator: `streamFn`, `streamNullFn`, `streamNullQFn`, `streamConsFn`, `streamCarFn`, `streamCdrFn`, `streamRefFn`, `streamToListFn`, `streamLengthFn`, `streamTakeFn`, `streamDropFn`, `streamMapFn`, `streamFilterFn`, `streamAppendFn`, `streamReverseFn`. The dialect's value surface today has no stream type at all — Racket's lazy stream family is represented from v0.67 by a strict array-backed `Stream` class whose constructors are `stream`, `stream-null`, `stream-cons`, `stream-append` and `stream-reverse` (the strictness divergence, §v0.67.1).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61/v0.62/v0.63/v0.64/v0.65/v0.66 correction-history precedent).** **Two corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61–v0.63 and v0.65 shipped zero spec corrections — v0.64 needed one fix round but no spec correction; v0.66 shipped green on round 1): (1) the brief cites `vectorRefFn (L244 — the index check for stream-ref)`; the shipped const is at `src/builtins.js` lines **246–253** (line 244 is `equalFn`'s closing brace) — L244 is the historical position the v0.54 `makeVectorFn` and v0.61 `bytesRefFn` comments cite ("vectorRefFn inline 2-arg form (line 244)"), and the line has since shifted; the master rule applies — the codebase wins and §v0.67.8 cites lines 246–253 as the copy source. (2) the brief names `filterFn` among "the shipped helpers the brief names with line numbers"; the shipped form is the inline table entry `'filter': (args) => {…}` at `src/builtins.js` lines 3292–3297 (the v0.8 inline-entry precedent — no const named `filterFn` exists in the file; grep this session: the only `filter` const is `filterMapFn` at line 1561, a distinct name). The quoted convention — `apply(args[0], [x]) !== false` at line 3296 — matches the brief's "the !== false form" byte-for-byte, so `streamFilterFn`'s truthiness composes correctly; §v0.67.14 pins the inline-entry form (the `!== false` filter body) as the copy source — the same correction shape as v0.66's `stringToSymbolFn`. Every other citation in the brief was verified correct against the shipped files this session: `Vector` at `src/ast.js` line 62 ✓ (the array-backed class shape the `Stream` class mirrors — `constructor(items)` storing `this.items`, lines 62–67); the v0.66 `Keyword` class at lines 93–98 ✓ (its placement — `Stream` goes between `Keyword` and `Void`); `format()` at line 103 ✓ (the `Keyword` branch line 118, the `Void` branch line 119 — the `Stream` branch lands between them); `predicateQ` at line 515 ✓ (the v0.14 factory — `streamNullQFn` copies it name-applied); `checkCallableB` at line 535 ✓ (the callable check for `stream-map`/`stream-filter`); `higherOrder` at line 541 ✓ (the f-before-collection check order — the `checkCallableB(name, f)` call is line 545, `f checked BEFORE lst — pinned`); `bytesAppendFn` at lines 2822–2831 ✓ (the variadic per-arg loop for `stream-append`); `currentSecondsFn` at lines 2917–2920 ✓ (the zero-arity form for `stream-null`); the v0.66 `stringToKeywordFn` at lines 3187–3192 ✓ (the inline template-literal arity + gate form replicated by every fixed-arity v0.67 const); `vectorToListFn` at lines 269–274 ✓ (the copy-or-alias precedent for `stream->list` — `return v.items.slice()` at line 273); `takeFn` at line 382 via the `takeDrop` factory at lines 372–381 ✓ (the count wording for `stream-take`/`stream-drop` — the integer wording at line 377, the count wording at line 378); the shipped `car` at lines 54–65 ✓ (see the §v0.67.6 citation note). One citation note (not a brief claim): §v0.66 cites `src/ast.js` line 98 for the raw-string rule — the v0.66 `Keyword` class shifted that line to **105** (`if (typeof v === 'string') return v;`), and v0.67 cites line 105. The v0.51 count lesson applied: the live test tree is **116** `.test.js` files (counted via `ls test/*.test.js | wc -l` this session — the v0.66 truth, matching §v0.66's predicted 116), and `test/stream.test.js` takes it to **117**. The v0.61 raw-string rule carries: every v0.67 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 105). The brief's JS claims (`Array.isArray`, `items.slice`, `[...items].reverse()`, `apply(f, [x])`) are standard and were checked against the shipped runtime this session (the v0.53 lesson — `apply` is the eval.js export at line 906 that every higher-order builtin already calls).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 324 keys (the v0.66 table — the v0.65 321 keys plus `keyword?`, `keyword->string`, `string->keyword`) and claims none of the fifteen v0.67 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 324** — matching the brief's live extraction — and membership for all fifteen names is **free**: `stream` → false, `stream-null` → false, `stream-null?` → false, `stream-cons` → false, `stream-car` → false, `stream-cdr` → false, `stream-ref` → false, `stream->list` → false, `stream-length` → false, `stream-take` → false, `stream-drop` → false, `stream-map` → false, `stream-filter` → false, `stream-append` → false, `stream-reverse` → false. The fifteen FIXED const names are likewise free — `streamFn`, `streamNullFn`, `streamNullQFn`, `streamConsFn`, `streamCarFn`, `streamCdrFn`, `streamRefFn`, `streamToListFn`, `streamLengthFn`, `streamTakeFn`, `streamDropFn`, `streamMapFn`, `streamFilterFn`, `streamAppendFn`, `streamReverseFn` — 0 occurrences each in `src/builtins.js` (grep this session), and the identifier `Stream` has 0 occurrences in `src/builtins.js`. Fifteen new consts → fifteen new entries, 324 → 339.
+
+**Files touched by v0.67** (every other path in the tree stays byte-identical to v0.66):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Stream` class (appended after `Keyword`, lines 93–98, before `export class Void {}` line 100 — the append-before-Void pattern set by `Bytes`, `Promise` and `Keyword`) + the `format()` `Stream` branch (appended after the `Keyword` branch line 118, before the `Void` branch line 119); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes`/`Promise`/`Keyword` precedent — all four are absent from the typedef, so `Stream` is not added to it either; the brief pins "the Stream class and its format() branch ONLY"); §v0.67.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Stream` (between `Keyword` and `Void`, mirroring the class order); the module-level `const EMPTY_STREAM = new Stream([])` and the fifteen new consts appended after `stringToKeywordFn` (line 3192) and before the `// BUILTIN_TABLE entries:` comment (line 3194), per the §v0.19–§v0.66 named-const precedent; fifteen quoted entries appended to `BUILTIN_TABLE` after `'string->keyword': stringToKeywordFn,` (line 3663 — the table's last entry; 324 → 339, §v0.67.17); every other existing builtin, const and module helper byte-for-byte |
+| `test/stream.test.js` | create — the §v0.67 battery (full row list in the workItems brief and the §v0.67.18 table); the v0.64/v0.66 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw); `Stream` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/promise.test.js` / `test/keyword.test.js` precedent of importing `Promise`/`Keyword` from `src/ast.js`) |
+| `examples/v67.sxpr` | create — the §v0.67.19 program (FIXED by the brief); header comment pins the 13-line expected stdout (the `;`-comment style of `examples/v66.sxpr`) |
+| `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.66 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the fifteen new names are auto-defined with no `bin` change (the §v0.13–§v0.66 precedent); the barrel exports no `Stream` and needs none (the §v0.61/v0.64/v0.66 precedent) |
+
+### v0.67.1 The `Stream` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Keyword` (lines 93–98) and before `export class Void {}` (line 100) — the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64) and `Keyword` (v0.66). The constructor mirrors the shipped array-backed class shape (`Vector` lines 62–67: JSDoc `@param {Value[]}`, store, no validation):
+
+```js
+export class Stream {
+  /** @param {Value[]} items */
+  constructor(items) {
+    this.items = items;
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(items)` stores the element array in `this.items`; no validation in the constructor itself (the `Vector`/`Bytes` no-validation precedent — every gate lives in the fifteen consts, §v0.67.2–v0.67.16). The `items` is a JS array (the `Vector` stored-field precedent).
+
+`format()` gains one branch, appended after the `Keyword` branch (line 118) and before the `Void` branch (line 119):
+
+```js
+  if (v instanceof Stream) return v.items.length === 0 ? '#<stream>' : '#<stream ' + v.items.map(format).join(' ') + '>'; // Racket's rendering — (stream 1 2 3) prints as #<stream 1 2 3>; the empty stream renders #<stream> (Racket's rendering of (stream)) — the ternary shape of the Box branch (line 115)
+```
+
+Pinned renderings (the brief's contract; executed this session against the shipped `format` plus the spec's own branch): `new Stream([1, 2, 3])` → `#<stream 1 2 3>`; `new Stream([1])` → `#<stream 1>`; `new Stream([])` → `#<stream>` (the empty-stream row — Racket renders `(stream)` as `#<stream>`; the `Box` branch's ternary form is the two-rendering precedent). The branch is string concatenation, not a template literal — the brief pins `'#<stream ' + items.map(format).join(' ') + '>'` (the `Keyword` branch's `'#:' + v.name` concat precedent, line 118). The `@typedef` on line 2 stays byte-identical — `Box`, `Bytes`, `Promise` and `Keyword` are absent from it (the v0.50/v0.61/v0.64/v0.66 precedent: the typedef is not exhaustive), so `Stream` is not added to it either; the brief pins "the Stream class and its format() branch ONLY".
+
+**Documented divergence (FIXED by the brief).** Racket's streams are lazy — `stream-cons` is a macro that delays the tail, and `stream` is itself a macro over `stream-cons`. The dialect's `Stream` is strict and array-backed (the dialect's builtin builtins cannot delay arguments — every argument is evaluated before the builtin runs; the tail must be a `Stream` value — Racket's finite literal `(stream 1 2 3)` behaves identically to the dialect's eager construction). The shared `EMPTY_STREAM` instance (§v0.67.2) is the dialect's stand-in for Racket's empty stream value.
+
+### v0.67.2 `stream` — const `streamFn` (the v0.10 `vectorFn` one-liner at line 245 — the variadic constructor shape)
+
+```js
+// v0.67 — stream (Racket's stream — any number of args → a Stream of them; the v0.10
+// vectorFn (line 245) variadic-constructor shape, name-applied). Zero args returns the
+// module-level shared EMPTY_STREAM — the (eq? (stream) (stream-null)) → #t identity rule
+// the brief pins (the eqValues reference-identity rule, line 677).
+const EMPTY_STREAM = new Stream([]); // module-level shared empty instance — streamFn, streamNullFn and streamAppendFn all return THIS object
+const streamFn = (args) => (args.length === 0 ? EMPTY_STREAM : new Stream([...args]));
+```
+
+Check stack: NO arity check (variadic — the `vectorFn` line 245 precedent; `stream` can produce no arity error) and NO type gate (any value is a legal element — the `vectorFn` any-value precedent). Racket rows (the test battery, §v0.67.18): `(stream 1 2 3 4)` → `#<stream 1 2 3 4>`; `(stream 1)` → `#<stream 1>`; `(stream)` → `#<stream>` AND `(eq? (stream) (stream-null))` → `#t` (both return the shared `EMPTY_STREAM` — Racket's `(eq? (stream) (stream-null))` → `#t` is matched via the module-level shared instance; verified this session via the shipped `eqFn`).
+
+### v0.67.3 `stream-null` — const `streamNullFn` (the v0.62 `currentSecondsFn` zero-arity form at lines 2917–2920, name-applied)
+
+```js
+// v0.67 — stream-null (Racket's stream-null — the empty stream). The v0.62 currentSecondsFn
+// (line 2917) zero-arity form, name-applied — `stream-null expects 0 arguments, got <n>`;
+// returns the shared EMPTY_STREAM (the streamFn §v0.67.2 identity rule).
+const streamNullFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `stream-null expects 0 arguments, got ${args.length}`); // the currentSecondsFn 0-arg form (line 2918), name-applied
+  return EMPTY_STREAM; // the same object streamFn returns for zero args — (eq? (stream) (stream-null)) → #t
+};
+```
+
+Racket rows: `(stream-null)` → `#<stream>`; the arity rows are `(stream-null 1)` → `builtin: stream-null expects 0 arguments, got 1` and `(stream-null 1 2)` → `… got 2` (the `currentSecondsFn`/`hashFn` 0-arg template — `n` is 0, so the plural `arguments` follows checkArity's `n === 1 ? '' : 's'` rule).
+
+### v0.67.4 `stream-null?` — const `streamNullQFn` (the v0.14 `predicateQ` factory at line 515, name-applied — the `keywordQFn` line 3167 form)
+
+```js
+// v0.67 — stream-null? (Racket's stream-null? — true iff v is the empty Stream). The v0.14
+// predicateQ factory (line 515), name-applied — the keywordQFn (line 3167) form; the test
+// is `v instanceof Stream && v.items.length === 0` (the vectorEmptyQFn line 1201 test shape).
+const streamNullQFn = predicateQ('stream-null?', (v) => v instanceof Stream && v.items.length === 0);
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` at line 517 → `stream-null? expects 1 argument, got 0` / `got 2`) + `test(args[0])`. Racket rows (the test battery): `(stream-null? (stream-null))` → `#t`; `(stream-null? (stream))` → `#t` (the shared instance); `(stream-null? s)` (non-empty) → `#f`; `(stream-null? 5)` / `(stream-null? "x")` / `(stream-null? (quote ()))` / `(stream-null? (vector))` / `(stream-null? VOID)` → `#f` (the cross-type precedent — every non-`Stream` value answers `#f`; the empty LIST `()` is NOT the empty stream — the v0.64 `promise?` battery shape). **No type-error rows by design** — the `predicateQ` family answers `#f` for every non-`Stream`.
+
+### v0.67.5 `stream-cons` — const `streamConsFn` (the v0.1 `consFn` value+tail shape at lines 80–92, name-applied)
+
+```js
+// v0.67 — stream-cons (Racket's stream-cons — a value plus a Stream tail. The first arg is
+// ANY value (never type-checked — the consFn x precedent, line 82); the second must be a
+// Stream (the consFn b-gate shape, line 84, name-applied — `stream-cons expects a stream,
+// got <format(v)>`, strings raw); returns new Stream([x, ...rest.items]).
+const streamConsFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-cons expects 2 arguments, got ${args.length}`); // the cubeFn inline 2-arg form (the vectorRefFn line 247 template), name-applied
+  const [x, rest] = args;
+  if (!(rest instanceof Stream)) throw new SxprError('builtin', `stream-cons expects a stream, got ${format(rest)}`); // the consFn b-gate shape (line 84), name-applied — 'a list as its second argument' → 'a stream' (the brief's fixed wording)
+  return new Stream([x, ...rest.items]); // the consFn [a, ...b] construction (line 91) — a NEW Stream; the tail is never mutated
+};
+```
+
+Racket rows: `(stream-cons 0 s)` → `#<stream 0 1 2 3 4>` (the example's line 9 via `stream->list` → `(0 1 2 3 4)`); `(stream-cons 1 (stream-null))` → `#<stream 1>`; the non-stream-tail rows are `(stream-cons 1 5)` → `builtin: stream-cons expects a stream, got 5`, `(stream-cons 1 "x")` → `… got x` (raw — the v0.61 rule), `(stream-cons 1 (quote (1 2)))` → `… got (1 2)` (a list is NOT a stream — the `cons`/`vector` disjoint-types precedent). The first arg `x` is never type-checked (the `consFn`/`memberFn` x precedent — any value, including VOID or a list).
+
+### v0.67.6 `stream-car` — const `streamCarFn` (the v0.1 `carFn` single non-empty check at lines 54–65, name-applied)
+
+```js
+// v0.67 — stream-car (Racket's stream-car — the first element). Inline 1-arg arity (the
+// cubeFn line 2838 template, name-applied) + ONE combined non-empty-stream check — the
+// brief's fixed wording `stream-car expects a non-empty stream, got <format(v)>` merges
+// the shipped carFn's two checks (the type check line 62 + the empty check line 63) into
+// a single builtin-phase gate; returns items[0].
+const streamCarFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-car expects 1 argument, got ${args.length}`); // the cubeFn inline 1-arg arity (line 2838), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream) || v.items.length === 0) throw new SxprError('builtin', `stream-car expects a non-empty stream, got ${format(v)}`); // the brief's fixed single-check wording — see the §v0.67.6 citation note
+  return v.items[0]; // the Vector L62 stored-field read (the vectorRefFn line 252 return shape)
+};
+```
+
+**Citation note (the brief's "the shipped car (the single non-empty check shape)").** The shipped `car` (`carFn`, lines 54–65) is a `function` declaration with TWO separate eval-phase checks — `car expects a list, got ${format(v)}` (line 62) and `car: empty list` (line 63) — plus the v0.1 zero-arg quirk (line 55–57, `car: empty list` for no args at all). The brief's fixed `stream-car` wording merges type + emptiness into ONE builtin-phase check (`stream-car expects a non-empty stream, got <format(v)>`); the spec pins the brief's fixed message (the orchestrator fixed it) and documents the shipped shape — the same correction shape as v0.66's `stringToSymbolFn` (the quoted wording wins; the shipped form is recorded). Racket rows: `(stream-car s)` → `1` (the example's line 2); the non-stream and empty-stream rows are `(stream-car 5)` → `builtin: stream-car expects a non-empty stream, got 5`, `(stream-car (quote (1)))` → `… got (1)`, `(stream-car VOID)` → `… got #<void>`; `(stream-car (stream-null))` → `… got #<stream>` (the empty stream renders `#<stream>` — the §v0.67.1 branch).
+
+### v0.67.7 `stream-cdr` — const `streamCdrFn` (the same single check; the v0.1 `cdrFn` slice return at line 77)
+
+```js
+// v0.67 — stream-cdr (Racket's stream-cdr — the rest of the stream). The same arity +
+// single non-empty-stream check as streamCarFn (§v0.67.6), name-applied; returns
+// new Stream(items.slice(1)) — the shipped cdrFn's v.slice(1) return (line 77), the
+// brief's fixed construction.
+const streamCdrFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-cdr expects 1 argument, got ${args.length}`); // the cubeFn inline 1-arg arity (line 2838), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream) || v.items.length === 0) throw new SxprError('builtin', `stream-cdr expects a non-empty stream, got ${format(v)}`); // the same single-check shape, name-applied
+  return new Stream(v.items.slice(1)); // the cdrFn slice return (line 77) — a NEW Stream; the input is never mutated
+};
+```
+
+Racket rows: `(stream-cdr s)` → `#<stream 2 3 4>` (the example's line 3 — pinned); `(stream-cdr (stream-cons 1 (stream-null)))` → `#<stream>` (the one-element stream's cdr is the empty Stream — NOT an error; Racket agrees: `(stream-cdr (stream 1))` → `(stream)`); the arity/non-stream rows mirror §v0.67.6.
+
+### v0.67.8 `stream-ref` — const `streamRefFn` (the v0.10 `vectorRefFn` at lines 246–253 — the index check, name-applied; the v0.61 `bytesRefFn` lines 2742–2749 inline-copy precedent)
+
+```js
+// v0.67 — stream-ref (Racket's stream-ref). The v0.61 bytesRefFn (line 2742) precedent —
+// the vectorRefFn (line 246 — the brief cites L244, the historical comment position; see
+// the corrections note) inline 2-arg arity, the stream check inline (the checkVectorArg
+// shape, line 200, 'a stream' for 'a vector'), and the checkVectorIndex (line 201) +
+// checkVectorRange (line 202) wordings, name-applied; returns items[n].
+const streamRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-ref expects 2 arguments, got ${args.length}`); // the vectorRefFn inline 2-arg form (line 246), name-applied
+  const [v, i] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-ref expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream' — the bytesRefFn line 2745 inline-check precedent
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `stream-ref expects an integer index, got ${format(i)}`); // the checkVectorIndex wording (line 201), name-applied — the bytesRefFn line 2746 precedent
+  if (i < 0 || i >= v.items.length) throw new SxprError('builtin', `stream-ref: index out of range: ${format(i)}`); // the checkVectorRange wording (line 202), name-applied — negative included; the bytesRefFn line 2747 precedent
+  return v.items[i]; // the Vector L62 stored-field read (the vectorRefFn line 252 return shape)
+};
+```
+
+Check order (pinned): arity → stream → index-integer → index-range (the `vectorRefFn`/`bytesRefFn` receiver-before-index order). Racket rows: `(stream-ref s 2)` → `3` (the example's line 4); `(stream-ref s 0)` → `1`; `(stream-ref s 3)` → `4`; the out-of-range rows are `(stream-ref s 4)` → `builtin: stream-ref: index out of range: 4`, `(stream-ref s -1)` → `… index out of range: -1`, `(stream-ref (stream-null) 0)` → `… index out of range: 0`; the non-integer rows are `(stream-ref s 1.5)` → `builtin: stream-ref expects an integer index, got 1.5`, `(stream-ref s "x")` → `… got x` (raw).
+
+### v0.67.9 `stream->list` — const `streamToListFn` (the v0.10 `vectorToListFn` at lines 269–274 — the copy-or-alias precedent, read and matched)
+
+```js
+// v0.67 — stream->list (Racket's stream->list — the stream's elements as a fresh list).
+// The v0.10 vectorToListFn (line 269) shape, name-applied — inline 1-arg arity + the
+// stream check + a FRESH ARRAY COPY: the shipped vector->list returns `v.items.slice()`
+// (line 273); the brief pins the spread form `[...v.items]` — both produce a fresh copy
+// (mutating the returned list never touches the stream — verified this session).
+const streamToListFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream->list expects 1 argument, got ${args.length}`); // the vectorToListFn inline 1-arg form (line 270), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream->list expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream' — the vectorToListFn line 272 call-site precedent
+  return [...v.items]; // fresh copy — the brief's fixed spread form (the shipped vector->list uses .slice() at line 273; same fresh-copy semantics)
+};
+```
+
+Racket rows: `(stream->list s)` → `(1 2 3 4)`; `(stream->list (stream-null))` → `()` (the empty stream's list is the empty list — `format([])` → `()`); the returned array is fresh — pushing onto it leaves `s.items` unchanged (the `vector->list`/`list-copy` never-alias precedent, verified this session). The result is a plain JS array (the `vector->list` return-shape precedent), so `display` renders it `(…)` and `car`/`length`/`map` accept it.
+
+### v0.67.10 `stream-length` — const `streamLengthFn` (the v0.10 `vectorLengthFn` at lines 263–268, name-applied)
+
+```js
+// v0.67 — stream-length (Racket's stream-length). The v0.10 vectorLengthFn (line 263)
+// shape, name-applied — inline 1-arg arity + the stream check + return items.length.
+const streamLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-length expects 1 argument, got ${args.length}`); // the vectorLengthFn inline 1-arg form (line 264), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-length expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream'
+  return v.items.length; // the vectorLengthFn line 267 return shape
+};
+```
+
+Racket rows: `(stream-length s)` → `4` (the example's line 1); `(stream-length (stream-null))` → `0`; arity rows `(stream-length)` → `got 0`, `(stream-length s 2)` → `got 2`; `(stream-length 5)` → `builtin: stream-length expects a stream, got 5`. (Divergence note: Racket's `stream-length` forces the stream and is O(n) on a lazy stream; the dialect's is the array read — same answer.)
+
+### v0.67.11 `stream-take` — const `streamTakeFn` (the v0.12 `takeDrop` factory at lines 372–381 — the count wording, name-applied)
+
+```js
+// v0.67 — stream-take (Racket's stream-take — the first n elements). The v0.12 takeDrop
+// factory's check stack (lines 372–381), name-applied — arity `stream-take expects 2
+// arguments, got <n>`, the stream check (the checkVectorArg shape, 'a stream'), the
+// integer wording (line 377) and the count wording (line 378) — then
+// new Stream(items.slice(0, n)); short streams take fewer (the takeFn line 382
+// slice-clamp precedent: n > length → whole stream).
+const streamTakeFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-take expects 2 arguments, got ${args.length}`); // the takeDrop inline 2-arg arity (line 374), name-applied
+  const [v, n] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-take expects a stream, got ${format(v)}`); // the takeDrop receiver-check shape (line 376), 'a stream' for 'a list'
+  if (!Number.isInteger(n)) throw new SxprError('builtin', `stream-take expects an integer, got ${format(n)}`); // the takeDrop integer wording (line 377), name-applied
+  if (n < 0) throw new SxprError('builtin', `stream-take: count must be non-negative, got ${format(n)}`); // the takeDrop count wording (line 378), name-applied
+  return new Stream(v.items.slice(0, n)); // the takeFn line 382 body — JS slice clamps: n > length → whole stream
+};
+```
+
+Racket rows: `(stream-take s 2)` → `#<stream 1 2>` (the example's line 5 via `stream->list` → `(1 2)`); `(stream-take s 0)` → `#<stream>`; `(stream-take s 10)` → `#<stream 1 2 3 4>` (short stream takes fewer — slice semantics match the shipped `take`, verified this session); the count rows are `(stream-take s 1.5)` → `builtin: stream-take expects an integer, got 1.5`, `(stream-take s -1)` → `builtin: stream-take: count must be non-negative, got -1`; arity rows `(stream-take s)` → `got 1`, `(stream-take s 1 2)` → `got 3`; `(stream-take 5 1)` → `builtin: stream-take expects a stream, got 5`.
+
+### v0.67.12 `stream-drop` — const `streamDropFn` (the same factory shape; the `dropFn` line 383 body)
+
+```js
+// v0.67 — stream-drop (Racket's stream-drop — everything but the first n elements). The
+// same §v0.67.11 check stack, name-applied; returns new Stream(items.slice(n)) — the
+// dropFn line 383 body (n > length → the empty Stream).
+const streamDropFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-drop expects 2 arguments, got ${args.length}`); // the takeDrop inline 2-arg arity (line 374), name-applied
+  const [v, n] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-drop expects a stream, got ${format(v)}`); // the takeDrop receiver-check shape (line 376), 'a stream'
+  if (!Number.isInteger(n)) throw new SxprError('builtin', `stream-drop expects an integer, got ${format(n)}`); // the takeDrop integer wording (line 377), name-applied
+  if (n < 0) throw new SxprError('builtin', `stream-drop: count must be non-negative, got ${format(n)}`); // the takeDrop count wording (line 378), name-applied
+  return new Stream(v.items.slice(n)); // the dropFn line 383 body — n > length → [] → the empty rendering
+};
+```
+
+Racket rows: `(stream-drop s 2)` → `#<stream 3 4>` (the example's line 6 via `stream->list` → `(3 4)`); `(stream-drop s 0)` → `#<stream 1 2 3 4>`; `(stream-drop s 4)` → `#<stream>`; `(stream-drop s 10)` → `#<stream>` (verified this session); the count/arity/non-stream rows mirror §v0.67.11 with the name swapped.
+
+### v0.67.13 `stream-map` — const `streamMapFn` (the v0.14 `checkCallableB` at line 535 + the v0.15 `higherOrder` f-before-collection order at line 541; the v0.33 `vectorMapFn` lines 1376–1383 shape)
+
+```js
+// v0.67 — stream-map (Racket's stream-map — f over every element). The v0.33 vectorMapFn
+// (line 1376) check stack, name-applied — inline 2-arg arity, then checkCallableB('stream-map',
+// f) (the v0.14 helper at line 535 — f checked BEFORE the stream, the higherOrder line 545
+// pinned order), then the stream check; returns new Stream(items.map(x => apply(f, [x])))
+// — the vectorMapFn line 1382 construction + the §v0.2.7 apply path; f's errors propagate.
+const streamMapFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-map expects 2 arguments, got ${args.length}`); // the vectorMapFn inline 2-arg form (line 1377), name-applied
+  const [f, v] = args;
+  checkCallableB('stream-map', f); // f BEFORE the stream — the higherOrder line 545 pinned order; `stream-map expects a function, got <format(f)>` — the v0.11 handler-push! contract wording (a Macro is NOT callable)
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-map expects a stream, got ${format(v)}`); // the vectorMapFn line 1380 check-site precedent, 'a stream'
+  return new Stream(v.items.map((x) => apply(f, [x]))); // the vectorMapFn line 1382 construction + the §v0.2.7 apply path — f's errors propagate (the v0.20 apply precedent)
+};
+```
+
+Check order (pinned by the brief): arity → **f** → stream (the `higherOrder` L541 order — `checkCallableB(name, f)` precedes the collection check). Racket rows: `(stream-map (lambda (x) (* x x)) s)` → `#<stream 1 4 9 16>` (the example's line 7 via `stream->list` → `(1 4 9 16)`); `(stream-map odd? s)` → `#<stream #t #f #t #f>`; the f-before-stream row is `(stream-map 5 s)` → `builtin: stream-map expects a function, got 5` (f fails first even though the stream arg would also fail — `(stream-map 5 5)` throws the FUNCTION message, not the stream message); `(stream-map f 5)` → `builtin: stream-map expects a stream, got 5`; arity rows `(stream-map f)` → `got 1`, `(stream-map f s 2)` → `got 3`; f's errors propagate — a throwing f yields f's own message re-raised unchanged (verified this session: `builtin: boom`).
+
+### v0.67.14 `stream-filter` — const `streamFilterFn` (the same order; the shipped `filter` inline entry's exact truthiness convention at lines 3292–3297)
+
+```js
+// v0.67 — stream-filter (Racket's stream-filter — keep the elements f accepts). The same
+// §v0.67.13 check stack, name-applied; the truthiness convention is the shipped filter's
+// exact form — the inline table entry at lines 3292–3297 (no const named filterFn exists;
+// see the corrections note) — `apply(args[0], [x]) !== false` (line 3296): only #f is
+// falsy (the v0.2 if rule). Returns new Stream of the items that pass.
+const streamFilterFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `stream-filter expects 2 arguments, got ${args.length}`); // the vectorMapFn inline 2-arg form (line 1377), name-applied
+  const [f, v] = args;
+  checkCallableB('stream-filter', f); // f BEFORE the stream — the higherOrder line 545 pinned order
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-filter expects a stream, got ${format(v)}`); // the vectorMapFn line 1380 check-site precedent, 'a stream'
+  return new Stream(v.items.filter((x) => apply(f, [x]) !== false)); // the shipped filter's !== false body (line 3296), the vectorMapFn new-Stream construction
+};
+```
+
+Racket rows: `(stream-filter odd? s)` → `#<stream 1 3>` (the example's line 8 via `stream->list` → `(1 3)`); a f returning `0`/`""`/VOID keeps the element (truthy-but-not-true — the `!== false` rule, the `filterMapFn` line 1569 comment precedent); the f-before-stream row is `(stream-filter 5 s)` → `builtin: stream-filter expects a function, got 5`; `(stream-filter f 5)` → `builtin: stream-filter expects a stream, got 5`; arity rows `(stream-filter f)` → `got 1`, `(stream-filter f s 2)` → `got 3`.
+
+### v0.67.15 `stream-append` — const `streamAppendFn` (the v0.61 `bytesAppendFn` variadic per-arg loop at lines 2822–2831; the v0.34 `vectorAppendFn` flatMap shape at line 1414)
+
+```js
+// v0.67 — stream-append (Racket's stream-append). The v0.61 bytesAppendFn (line 2822)
+// shape — variadic, NO arity constraint (the appendFn/bytesAppendFn/vectorAppendFn
+// variadic precedent — zero arity error rows) — every arg must be a Stream (per-arg loop,
+// first offender wins, the brief's fixed wording `stream-append expects a stream,
+// got <format(v)>`); zero args → the shared EMPTY_STREAM; returns new Stream of the
+// concatenated items (the vectorAppendFn line 1414 flatMap shape).
+const streamAppendFn = (args) => {
+  for (const v of args) {
+    if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-append expects a stream, got ${format(v)}`); // the bytesAppendFn per-arg loop (line 2823) — the brief's fixed 'a stream' wording; first offender wins
+  }
+  if (args.length === 0) return EMPTY_STREAM; // zero args → the shared empty instance (the §v0.67.2 identity rule — the bytesAppendFn zero-arg → #u() precedent)
+  return new Stream(args.flatMap((v) => v.items)); // the vectorAppendFn line 1414 flatMap construction
+};
+```
+
+Racket rows: `(stream-append s s)` → `#<stream 1 2 3 4 1 2 3 4>` (the example's line 11 via `stream->list` → `(1 2 3 4 1 2 3 4)`); `(stream-append s (stream-null))` → `#<stream 1 2 3 4>`; `(stream-append)` → `#<stream>` (zero args → the shared `EMPTY_STREAM` — `(eq? (stream-append) (stream-null))` → `#t`); the per-arg rows are `(stream-append 5)` → `builtin: stream-append expects a stream, got 5`, `(stream-append s 5)` → `… got 5` (s passes, 5 throws — first offender wins), `(stream-append (quote (1)))` → `… got (1)` (a list is not a stream); **no arity rows** (variadic — the `bytes-append` precedent).
+
+### v0.67.16 `stream-reverse` — const `streamReverseFn` (the shipped `reverse` inline entry's copy-then-reverse shape at lines 3281–3285)
+
+```js
+// v0.67 — stream-reverse (Racket's stream-reverse). Inline 1-arg arity (the cubeFn
+// line 2838 template, name-applied) + the stream check + new Stream([...items].reverse())
+// — the brief's fixed spread form (the shipped reverse entry at line 3284 uses
+// `args[0].slice().reverse()` — same fresh-copy-then-reverse semantics).
+const streamReverseFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `stream-reverse expects 1 argument, got ${args.length}`); // the cubeFn inline 1-arg arity (line 2838), name-applied
+  const [v] = args;
+  if (!(v instanceof Stream)) throw new SxprError('builtin', `stream-reverse expects a stream, got ${format(v)}`); // the checkVectorArg shape (line 200), 'a stream'
+  return new Stream([...v.items].reverse()); // the brief's fixed [...items].reverse() — the shipped reverse line 3284 slice().reverse() precedent
+};
+```
+
+Racket rows: `(stream-reverse s)` → `#<stream 4 3 2 1>` (the example's line 10 via `stream->list` → `(4 3 2 1)`); `(stream-reverse (stream-null))` → `#<stream>`; arity rows `(stream-reverse)` → `got 0`, `(stream-reverse s 2)` → `got 2`; `(stream-reverse 5)` → `builtin: stream-reverse expects a stream, got 5`.
+
+### v0.67.17 Table entries (324 → 339)
+
+Fifteen quoted entries appended after `'string->keyword': stringToKeywordFn,` (line 3663 — the table's last entry), in headline order:
+
+```js
+  'stream': streamFn,
+  'stream-null': streamNullFn,
+  'stream-null?': streamNullQFn,
+  'stream-cons': streamConsFn,
+  'stream-car': streamCarFn,
+  'stream-cdr': streamCdrFn,
+  'stream-ref': streamRefFn,
+  'stream->list': streamToListFn,
+  'stream-length': streamLengthFn,
+  'stream-take': streamTakeFn,
+  'stream-drop': streamDropFn,
+  'stream-map': streamMapFn,
+  'stream-filter': streamFilterFn,
+  'stream-append': streamAppendFn,
+  'stream-reverse': streamReverseFn,
+```
+
+### v0.67.18 Exact-errors table (every v0.67 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `stream` | — | no error rows — variadic, any args (the `vectorFn` precedent); zero args → `EMPTY_STREAM` |
+| `stream-null` | `(stream-null 1)` | `builtin: stream-null expects 0 arguments, got 1` |
+| `stream-null` | `(stream-null 1 2)` | `builtin: stream-null expects 0 arguments, got 2` |
+| `stream-null?` | `(stream-null?)` | `builtin: stream-null? expects 1 argument, got 0` |
+| `stream-null?` | `(stream-null? 1 2)` | `builtin: stream-null? expects 1 argument, got 2` |
+| `stream-null?` | `(stream-null? 5)` / `(stream-null? (quote ()))` / `(stream-null? VOID)` | no error — answers `#f` (the `predicateQ` family has no type-error rows) |
+| `stream-cons` | `(stream-cons 1)` | `builtin: stream-cons expects 2 arguments, got 1` |
+| `stream-cons` | `(stream-cons 1 2 3)` | `builtin: stream-cons expects 2 arguments, got 3` |
+| `stream-cons` | `(stream-cons 1 5)` | `builtin: stream-cons expects a stream, got 5` |
+| `stream-cons` | `(stream-cons 1 "x")` | `builtin: stream-cons expects a stream, got x` — raw (the v0.61 raw-string rule, `src/ast.js` line 105) |
+| `stream-cons` | `(stream-cons 1 (quote (1 2)))` | `builtin: stream-cons expects a stream, got (1 2)` — a list is not a stream |
+| `stream-car` | `(stream-car)` | `builtin: stream-car expects 1 argument, got 0` |
+| `stream-car` | `(stream-car 1 2)` | `builtin: stream-car expects 1 argument, got 2` |
+| `stream-car` | `(stream-car 5)` | `builtin: stream-car expects a non-empty stream, got 5` |
+| `stream-car` | `(stream-car (quote (1)))` | `builtin: stream-car expects a non-empty stream, got (1)` |
+| `stream-car` | `(stream-car VOID)` | `builtin: stream-car expects a non-empty stream, got #<void>` |
+| `stream-car` | `(stream-car (stream-null))` | `builtin: stream-car expects a non-empty stream, got #<stream>` — the empty-stream row |
+| `stream-cdr` | `(stream-cdr)` / `(stream-cdr 1 2)` / `(stream-cdr 5)` | the three §v0.67.7 rows with `stream-cdr` in place of `stream-car` (executed this session) |
+| `stream-ref` | `(stream-ref s)` | `builtin: stream-ref expects 2 arguments, got 1` |
+| `stream-ref` | `(stream-ref s 1 2)` | `builtin: stream-ref expects 2 arguments, got 3` |
+| `stream-ref` | `(stream-ref 5 0)` | `builtin: stream-ref expects a stream, got 5` |
+| `stream-ref` | `(stream-ref s 1.5)` | `builtin: stream-ref expects an integer index, got 1.5` |
+| `stream-ref` | `(stream-ref s "x")` | `builtin: stream-ref expects an integer index, got x` — raw |
+| `stream-ref` | `(stream-ref s 4)` | `builtin: stream-ref: index out of range: 4` |
+| `stream-ref` | `(stream-ref s -1)` | `builtin: stream-ref: index out of range: -1` |
+| `stream-ref` | `(stream-ref (stream-null) 0)` | `builtin: stream-ref: index out of range: 0` |
+| `stream->list` | `(stream->list)` / `(stream->list s 2)` / `(stream->list 5)` | `builtin: stream->list expects 1 argument, got 0` / `… got 2` / `builtin: stream->list expects a stream, got 5` |
+| `stream-length` | `(stream-length)` / `(stream-length s 2)` / `(stream-length 5)` | `builtin: stream-length expects 1 argument, got 0` / `… got 2` / `builtin: stream-length expects a stream, got 5` |
+| `stream-take` | `(stream-take s)` / `(stream-take s 1 2)` | `builtin: stream-take expects 2 arguments, got 1` / `… got 3` |
+| `stream-take` | `(stream-take 5 1)` | `builtin: stream-take expects a stream, got 5` |
+| `stream-take` | `(stream-take s 1.5)` | `builtin: stream-take expects an integer, got 1.5` |
+| `stream-take` | `(stream-take s -1)` | `builtin: stream-take: count must be non-negative, got -1` |
+| `stream-drop` | `(stream-drop s)` / `(stream-drop s 1 2)` / `(stream-drop 5 1)` / `(stream-drop s 1.5)` / `(stream-drop s -1)` | the five §v0.67.12 rows with `stream-drop` in place of `stream-take` (executed this session) |
+| `stream-map` | `(stream-map f)` / `(stream-map f s 2)` | `builtin: stream-map expects 2 arguments, got 1` / `… got 3` |
+| `stream-map` | `(stream-map 5 s)` | `builtin: stream-map expects a function, got 5` — **f checked BEFORE the stream** (the `higherOrder` L545 pinned order; `(stream-map 5 5)` throws the function message) |
+| `stream-map` | `(stream-map f 5)` | `builtin: stream-map expects a stream, got 5` |
+| `stream-map` | f throws `boom` | `builtin: boom` — f's error propagates unchanged (the v0.20 apply precedent; executed this session) |
+| `stream-filter` | `(stream-filter f)` / `(stream-filter f s 2)` / `(stream-filter 5 s)` / `(stream-filter f 5)` | the four §v0.67.14 rows with `stream-filter` in place of `stream-map` (executed this session) |
+| `stream-append` | `(stream-append 5)` | `builtin: stream-append expects a stream, got 5` — **no arity rows** (variadic); per-arg loop, first offender wins |
+| `stream-append` | `(stream-append s 5)` | `builtin: stream-append expects a stream, got 5` — s passes, 5 throws |
+| `stream-append` | `(stream-append (quote (1)))` | `builtin: stream-append expects a stream, got (1)` |
+| `stream-reverse` | `(stream-reverse)` / `(stream-reverse s 2)` / `(stream-reverse 5)` | `builtin: stream-reverse expects 1 argument, got 0` / `… got 2` / `builtin: stream-reverse expects a stream, got 5` |
+
+All rows are phase `'builtin'` — every arity row is an inline `SxprError('builtin', …)` template-literal (the `cubeFn` line 2838 / `vectorRefFn` line 246 family forms) or the `predicateQ` factory's inline template (line 517); every type-gate row is the brief's fixed wording or the `checkVectorArg`/`checkVectorIndex`/`checkVectorRange`/`checkCallableB` wordings name-applied. Every message above was reproduced by executing the spec's own function bodies against each row's arguments this session (the v0.55.10/v0.65/v0.66 practice).
+
+### v0.67.19 `examples/v67.sxpr` — the FIXED program with pinned stdout
+
+The program is FIXED by the brief — exactly these fourteen lines (one `define` + thirteen `display` forms; the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line is silent and each `display` line contributes exactly its own `format(v) + '\n'`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define s (stream 1 2 3 4))
+(display (stream-length s))
+(display (stream-car s))
+(display (stream-cdr s))
+(display (stream-ref s 2))
+(display (stream->list (stream-take s 2)))
+(display (stream->list (stream-drop s 2)))
+(display (stream-map (lambda (x) (* x x)) s))
+(display (stream->list (stream-filter odd? s)))
+(display (stream->list (stream-cons 0 s)))
+(display (stream->list (stream-reverse s)))
+(display (stream->list (stream-append s s)))
+(display (stream-null? s))
+(display (stream-null? (stream-null)))
+```
+
+Pinned expected stdout — exactly 13 lines (the define line is silent):
+
+```
+4
+1
+#<stream 2 3 4>
+3
+(1 2)
+(3 4)
+(1 4 9 16)
+(1 3)
+(0 1 2 3 4)
+(4 3 2 1)
+(1 2 3 4 1 2 3 4)
+#f
+#t
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the spec's fifteen function bodies plus the shipped `format`/`apply`/`eqFn`, via node): line 1 `(define s (stream 1 2 3 4))` — `define` → silent (the §5 echo rule); `streamFn([1,2,3,4])` → `new Stream([1,2,3,4])` bound to `s`. Line 2 `(display (stream-length s))` → `4\n`. Line 3 `(display (stream-car s))` → `1\n`. Line 4 `(display (stream-cdr s))` → `new Stream([2,3,4])` → `#<stream 2 3 4>\n` (the §v0.67.1 branch). Line 5 `(display (stream-ref s 2))` → `3\n`. Line 6 → `streamToListFn([streamTakeFn([s,2])])` → `[1,2]` → `(1 2)\n`. Line 7 → `[3,4]` → `(3 4)\n`. Line 8 → `streamMapFn([(lambda (x) (* x x)) → [1,4,9,16])` → `(1 4 9 16)\n`. Line 9 → `streamFilterFn([odd?, s])` → `[1,3]` → `(1 3)\n` (the shipped `odd?` is callable via `checkCallableB` — `typeof v === 'function'`). Line 10 → `streamConsFn([0, s])` → `[0,1,2,3,4]` → `(0 1 2 3 4)\n`. Line 11 → `streamReverseFn([s])` → `[4,3,2,1]` → `(4 3 2 1)\n`. Line 12 → `streamAppendFn([s, s])` → `[1,2,3,4,1,2,3,4]` → `(1 2 3 4 1 2 3 4)\n`. Line 13 `(display (stream-null? s))` → `false` → `#f\n`. Line 14 `(display (stream-null? (stream-null)))` → `streamNullFn([])` is the shared `EMPTY_STREAM` → `true` → `#t\n`. (All thirteen `format()` results and every §v0.67.18 error message were executed via node this session against the shipped `format` plus the spec's own function bodies — the run printed `ALL PIN ROWS OK`.)
+
+### v0.67.20 v0.1–v0.66 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending fifteen keys cannot break it (the §v0.13–§v0.66 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/stream.test.js`: created in v0.67 — the §v0.67 battery (full row list in the workItems brief and the §v0.67.18 table); the v0.64/v0.66 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw); `Stream` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/promise.test.js` / `test/keyword.test.js` precedent). The live tree is 116 `.test.js` files → 117 with this file (the v0.51 count lesson — count the files, not the prose).
+- `src/ast.js`: the `Stream` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected (the new branch is additive — no existing value renders differently); the `@typedef` line 2 stays byte-identical (the v0.50/v0.61/v0.64/v0.66 precedent — `Box`, `Bytes`, `Promise` and `Keyword` are absent from it, so `Stream` is not added either).
+- Every other v0.1–v0.66 test (`test/keyword.test.js` v0.66, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.67 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `checkCallableB`, `deepEqual`, `takeDrop` all unchanged — the fifteen consts are pure additions; `streamTakeFn`/`streamDropFn` copy the `takeDrop` wordings inline rather than calling the vector/list-scoped factories).
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.67 (the barrel exports no `Stream` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword` either, the §v0.61/v0.64/v0.66 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the fifteen new names in sorted position, typed `builtin` (the §v0.12–§v0.66 precedent).

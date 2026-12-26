@@ -97,6 +97,13 @@ export class Keyword {
   }
 }
 
+export class Stream {
+  /** @param {Value[]} items */
+  constructor(items) {
+    this.items = items;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -116,6 +123,7 @@ export function format(v) {
   if (v instanceof Bytes) return `#u(${v.data.join(' ')})`;
   if (v instanceof Promise) return '#<promise>'; // Racket's rendering — the forced value is NOT shown (unlike the Box branch `#<box 5>`); unforced and forced render identically
   if (v instanceof Keyword) return '#:' + v.name; // Racket's rendering — a keyword renders as its literal text (e.g. #:foo); unlike the Box branch `#<box 5>` the content IS the rendering
+  if (v instanceof Stream) return v.items.length === 0 ? '#<stream>' : '#<stream ' + v.items.map(format).join(' ') + '>'; // Racket's rendering — (stream 1 2 3) prints as #<stream 1 2 3>; the empty stream renders #<stream> — the ternary shape of the Box branch
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);
