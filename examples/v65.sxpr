@@ -1,0 +1,23 @@
+; v65.sxpr — v0.65 feature tour (SPEC.md §v0.65)
+; Run: node bin/sxpr.js examples/v65.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block
+; (every line is a display form, each emitting its own value):
+; #t
+; #t
+; #f
+; #t
+; #f
+; 5
+; 5
+; 0
+; 10
+
+(display (exact? 5))
+(display (exact? 5.5))
+(display (exact? "x"))
+(display (inexact? 5))
+(display (inexact? "x"))
+(display (integer-sqrt 25))
+(display (integer-sqrt 26))
+(display (integer-sqrt 0))
+(display (integer-sqrt 100))

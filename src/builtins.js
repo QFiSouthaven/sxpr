@@ -3138,6 +3138,30 @@ const forceFn = (args) => {
 // factory (line 515), name-applied — the hashQFn (line 528) form.
 const promiseQFn = predicateQ('promise?', (v) => v instanceof Promise);
 
+// v0.65 — exact? (Racket's exact? — the v0.14 predicateQ factory (line 515) with the
+// numberQFn (line 521) test, name-applied — every JS number is exact (the v0.48 exactFn
+// line 2064 identity rationale: exact(5.5) → 5.5 succeeds, so 5.5 counts as exact).
+const exactQFn = predicateQ('exact?', (v) => typeof v === 'number');
+
+// v0.65 — inexact? (Racket's inexact? — the v0.14 predicateQ factory (line 515) with
+// the numberQFn (line 521) test, name-applied — the same test as exactQFn: every JS
+// number is also inexact (the v0.48 inexactFn line 2073 identity rationale —
+// inexact(5) → 5).
+const inexactQFn = predicateQ('inexact?', (v) => typeof v === 'number');
+
+// v0.65 — integer-sqrt (Racket's integer-sqrt — the v0.62 cubeFn (line 2837) inline
+// template-literal arity, name-swapped (`integer-sqrt expects 1 argument, got <n>`) +
+// checkNumberB('integer-sqrt', args[0]) (the v0.12 helper at line 303, name-applied —
+// `integer-sqrt expects a number, got <format(v)>`, strings raw) + the makeListFn-shape
+// non-negative-integer gate (line 2382 wording, name-applied — Number.isInteger(v) &&
+// v >= 0, checked AFTER the number check) + Math.floor(Math.sqrt(n)).
+const integerSqrtFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `integer-sqrt expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('integer-sqrt', args[0]); // cubeFn's number check (line 2839) — the v0.12 helper at line 303, name-applied
+  if (!Number.isInteger(args[0]) || args[0] < 0) throw new SxprError('builtin', `integer-sqrt expects a non-negative integer, got ${format(args[0])}`); // one inline check — the makeListFn single-check shape (line 2385), name-applied; 4.5 and -1 share this message
+  return Math.floor(Math.sqrt(args[0])); // verified this session: 25 → 5, 26 → 5, 0 → 0, 100 → 10, 2 → 1
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3602,6 +3626,9 @@ export const BUILTIN_TABLE = {
   'delay': delayFn,
   'force': forceFn,
   'promise?': promiseQFn,
+  'exact?': exactQFn,
+  'inexact?': inexactQFn,
+  'integer-sqrt': integerSqrtFn,
 };
 
 export function installGlobals(opts = {}) {

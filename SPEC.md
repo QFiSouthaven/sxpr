@@ -14953,3 +14953,140 @@ Pinned expected stdout — exactly 5 lines (the two define lines are silent):
 - `src/ast.js`: the `Promise` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected; the `@typedef` line 2 stays byte-identical (the v0.61 precedent — `Box` and `Bytes` are absent from it, so `Promise` is not added either).
 - Every other v0.1–v0.63 test (`test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61, `test/hashext.test.js` v0.60, `test/system.test.js` v0.59 and the rest): their consts stay byte-identical → pass. v0.64 touches no shared helper (`format`, `apply`, `checkCallableB`, `predicateQ`, `deepEqual` all unchanged — the three consts are pure additions).
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.64 (the barrel exports no `Promise` and needs none — it exports no `Vector`/`HashMap`/`Bytes` either, the §v0.61 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the three new names in sorted position, typed `builtin` (the §v0.12–§v0.63 precedent).
+
+## v0.65 — exact?, inexact?, integer-sqrt (long-tail parity #2)
+
+**Scope.** v0.65's feature set is FIXED by the brief at three Racket number-model names — `exact?`, `inexact?`, `integer-sqrt` — all new logic (no aliases), in a single-file version: `src/builtins.js` gains three consts and three quoted `BUILTIN_TABLE` entries, taking the table from **318 → 321**; every existing builtin and its exact error messages is preserved verbatim. `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.64 — the v0.62 single-file precedent (v0.62 touched only `src/builtins.js` plus test, example and SPEC), and v0.65 adds no value class, so `src/ast.js` needs no change at all (unlike v0.64's `Promise` class). `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the three new names with no `bin` change (the §v0.13–§v0.64 precedent). The three const names are FIXED by the orchestrator: `exactQFn`, `inexactQFn`, `integerSqrtFn`. The table's exact/inexact surface today is the v0.48 converters `exact` (const line 2064) and `inexact` (const line 2073) — both identity functions on numbers (the JS-number rationale: JS has no separate exact representation, so `exact(5.5)` → `5.5` and `inexact(5)` → `5`) — plus the v0.51 arrow converters `exact->inexact` (line 2198) / `inexact->exact` (line 2206), the v0.52 rounding aliases `exact-round`/`exact-truncate`/`exact-floor`/`exact-ceiling` (lines 2217–2248) and the v0.55 integer predicates `integer?`/`exact-integer?`/`exact-nonnegative-integer?` (lines 2462–2475) — but NO plain `exact?`/`inexact?` predicates and NO `integer-sqrt`. Racket has all three — this version ships them.
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61/v0.62/v0.63/v0.64 correction-history precedent).** **One correction this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count and v0.60's four-name collision remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59 and v0.61–v0.64 shipped zero spec corrections — v0.64 needed one fix round, the first since v0.60, but no spec correction): the brief describes the table's existing exact/inexact surface as "exact->inexact/inexact->exact (v0.53), exact-round/exact-truncate/exact-floor/exact-ceiling (v0.53), integer?/exact-integer?/exact-nonnegative-integer? (v0.53)" — the codebase and the spec's own headings date those three groups differently: `exact->inexact`/`inexact->exact` are **v0.51** consts (lines 2198/2206 — §v0.51 heading, line 11402), `exact-round`/`exact-truncate`/`exact-floor`/`exact-ceiling` are **v0.52** consts (lines 2217–2248 — §v0.52 heading, line 11696), and `integer?`/`exact-integer?`/`exact-nonnegative-integer?` are **v0.55** consts (lines 2462–2475 — §v0.55 heading, line 12540); v0.53 itself shipped `real?`/`rational?`/`nan?`/`infinite?`/`finite?` + `remv`/`remq` (§v0.53 heading, line 11963). The master rule applies — the codebase wins; every other version tag and line citation in the brief (v0.48 `exact` L2064 / `inexact` L2073, v0.14 `predicateQ` L515, `numberQFn` L521, v0.62 `cubeFn` L2837, `checkNumberB` L303) verified correct against the shipped file this session. The JS claims were verified by execution this session (the v0.53 lesson): `Number.isInteger(5.5)` → `false`, `Math.floor(Math.sqrt(26))` → `5`, `Math.floor(Math.sqrt(25))` → `5`, `Math.floor(Math.sqrt(0))` → `0`, `Math.floor(Math.sqrt(100))` → `10`, `Math.floor(Math.sqrt(2))` → `1` — all standard ES6, matching the brief. The v0.51 count lesson applied: the live test tree is **114** `.test.js` files (counted via `ls test/*.test.js | wc -l` this session — the v0.64 truth), and `test/longtail2.test.js` takes it to **115**. The v0.61 raw-string rule carries: every v0.65 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 89).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 318 keys (the v0.64 table — the v0.63 315 keys plus `delay`, `force`, `promise?`) and claims none of the three v0.65 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 318** — matching the brief's live extraction — and membership for all three names is **free**: `exact?` → false, `inexact?` → false, `integer-sqrt` → false. The three FIXED const names are likewise free — `exactQFn`, `inexactQFn`, `integerSqrtFn` — 0 occurrences each in `src/builtins.js` (grep this session; the existing `exactFn` line 2064, `inexactFn` line 2073 and `integerQFn` line 2462 are distinct names). Three new consts → three new entries, 318 → 321.
+
+**Files touched by v0.65** (every other path in the tree stays byte-identical to v0.64):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — three new consts appended after `promiseQFn` (line 3139) and before the `// BUILTIN_TABLE entries:` comment (line 3141), per the §v0.19–§v0.64 named-const precedent; three quoted entries appended to `BUILTIN_TABLE` after `'promise?': promiseQFn,` (line 3604 — the table's last entry; 318 → 321, §v0.65.4); every other existing builtin, const and module helper byte-for-byte |
+| `test/longtail2.test.js` | create — the §v0.65 battery (full row list in the workItems brief and the §v0.65.5 table); the v0.64 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw); `VOID` imported from `'../src/ast.js'` for the two VOID rows (the `test/mathfns.test.js` precedent of importing `Sym`/`Vector`/`VOID` from `src/ast.js`) |
+| `examples/v65.sxpr` | create — the §v0.65.6 program (FIXED by the brief); header comment pins the 9-line expected stdout (the `;`-comment style of `examples/v64.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.64 test and example | **unchanged** — single-file version (the v0.62 precedent): `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no `bin` change; v0.65 adds no value class, so `src/ast.js` needs no change |
+
+### v0.65.1 `exact?` — const `exactQFn` (the v0.14 `predicateQ` factory at line 515 — the `numberQFn` line 521 form)
+
+```js
+// v0.65 — exact? (Racket's exact? — the v0.14 predicateQ factory (line 515) with the
+// numberQFn (line 521) test, name-applied — every JS number is exact (the v0.48 exactFn
+// line 2064 identity rationale: exact(5.5) → 5.5 succeeds, so 5.5 counts as exact).
+const exactQFn = predicateQ('exact?', (v) => typeof v === 'number');
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` at line 517 → `exact? expects 1 argument, got 0` / `got 2`) + `test(args[0])` — the `numberQFn` test verbatim (`typeof v === 'number'`; no `checkNumberB` call — `numberQFn` itself has none, the typeof test IS the number check; the v0.53 `realQFn` line 2271 and v0.55 `complexQFn` line 2454 factory-call precedents).
+
+Agreement with the v0.48 converter (FIXED by the brief): `exactFn` (line 2064) is the identity on numbers — `exact(5.5)` → `5.5` succeeds, so the converter accepts 5.5 as already-exact; `exactQFn` must agree — every value `exact` accepts answers `#t`, and every value it rejects (`(exact "x")` → `exact expects a number, got x`) answers `#f`. The lattice relation the test cross-checks (the v0.53 `rational?` ≡ `finite?` / v0.55 `exact-integer?` ≡ `integer?` precedent): **`exact?` ≡ `number?` ≡ `inexact?`** in the dialect.
+
+**Documented divergence (FIXED by the brief).** Racket's `(exact? 5.0)` → `#f` — Racket's number tower splits exact integers from inexact floats, and `5.0` is inexact. JS cannot represent the exact/inexact split (every value is an IEEE754 double), so the dialect's `exact?` answers `#t` for `5.5` and every other number — the v0.48 `exact` converter's own behaviour (`exact(5.5)` → `5.5`) is the shipped rationale. Racket rows: `(exact? 5)` → `#t`; `(exact? 5.5)` → `#t` (the divergence row); `(exact? "x")` → `#f`; `(exact? VOID)` → `#f` (VOID is not a number — the cross-type precedent).
+
+### v0.65.2 `inexact?` — const `inexactQFn` (the same factory at line 515, the same `numberQFn` test at line 521)
+
+```js
+// v0.65 — inexact? (Racket's inexact? — the v0.14 predicateQ factory (line 515) with
+// the numberQFn (line 521) test, name-applied — the same test as exactQFn: every JS
+// number is also inexact (the v0.48 inexactFn line 2073 identity rationale —
+// inexact(5) → 5).
+const inexactQFn = predicateQ('inexact?', (v) => typeof v === 'number');
+```
+
+**Documented divergence (FIXED by the brief).** Racket's `(inexact? 5)` → `#f` — `5` is exact in Racket's tower. Unrepresentable in JS: the dialect's `inexactFn` (line 2073) returns `5` unchanged for input `5`, so `5` counts as inexact and `inexactQFn` answers `#t`. Racket rows: `(inexact? 5)` → `#t` (the divergence row); `(inexact? "x")` → `#f`; `(inexact? VOID)` → `#f`. (The fixed battery gives `inexact?` no `5.5` row — `#t` there is implied by the same test and the §v0.65.1 lattice relation.)
+
+### v0.65.3 `integer-sqrt` — const `integerSqrtFn` (the v0.62 `cubeFn` inline 1-arg arity at line 2837 + the v0.12 `checkNumberB` at line 303 + the non-negative-integer gate)
+
+Check order (FIXED by the brief): **arity → number check → non-negative-integer gate → compute.**
+
+```js
+// v0.65 — integer-sqrt (Racket's integer-sqrt — the v0.62 cubeFn (line 2837) inline
+// template-literal arity, name-swapped (`integer-sqrt expects 1 argument, got <n>`) +
+// checkNumberB('integer-sqrt', args[0]) (the v0.12 helper at line 303, name-applied —
+// `integer-sqrt expects a number, got <format(v)>`, strings raw) + the makeListFn-shape
+// non-negative-integer gate (line 2382 wording, name-applied — Number.isInteger(v) &&
+// v >= 0, checked AFTER the number check) + Math.floor(Math.sqrt(n)).
+const integerSqrtFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `integer-sqrt expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('integer-sqrt', args[0]); // cubeFn's number check (line 2839) — the v0.12 helper at line 303, name-applied
+  if (!Number.isInteger(args[0]) || args[0] < 0) throw new SxprError('builtin', `integer-sqrt expects a non-negative integer, got ${format(args[0])}`); // one inline check — the makeListFn single-check shape (line 2385), name-applied; 4.5 and -1 share this message
+  return Math.floor(Math.sqrt(args[0])); // verified this session: 25 → 5, 26 → 5, 0 → 0, 100 → 10, 2 → 1
+};
+```
+
+Gate-order rationale: `checkNumberB` (line 303) runs first, so a non-number arg reports `integer-sqrt expects a number, got x` (strings raw — the v0.61 rule); the gate then runs `Number.isInteger(v) && v >= 0` as ONE inline check covering non-integers AND negatives (the `replicateFn` line 952 / `makeListFn` line 2382 single-check precedent — `4.5` and `-1` share the message shape). `Infinity` passes `checkNumberB` (its typeof is `number`) and fails `Number.isInteger` → `integer-sqrt expects a non-negative integer, got Infinity` (the v0.55 `integerQFn` line 2462 precedent — `Number.isInteger(Infinity)` is false).
+
+**Documented divergences (FIXED by the brief).**
+1. **The values protocol.** Racket's `(integer-sqrt 25)` returns `(values 5 0)` — root `q` and remainder `r`. The dialect has no values protocol yet, so only the root `q` is returned; `r` is dropped pending the future values/let-values version. Pinned: `(integer-sqrt 25)` → `5` (not `(values 5 0)`).
+2. **Precision.** `Math.sqrt` is exact for `n ≤ 2^53` — every integer up to 2^53 is exactly representable as a double and `Math.sqrt` returns the correctly-rounded result, so `Math.floor(Math.sqrt(n))` is the true integer root across the dialect's full integer range (verified this session: `Math.sqrt(25)` → `5`, `Math.floor(Math.sqrt(26))` → `5`, `Math.sqrt(2**53)` → `94906265.62425156`, floor `94906265`). Beyond 2^53 the dialect's numbers themselves lose integer precision; `integer-sqrt` does not BigInt-bridge (the `cubeFn`/`squareFn` plain-double-math precedent, unlike the v0.56 bitwise family).
+
+Racket rows (the test battery, §v0.65.5): `(integer-sqrt 25)` → `5`; `(integer-sqrt 26)` → `5`; `(integer-sqrt 0)` → `0`; `(integer-sqrt 100)` → `10`; `(integer-sqrt 2)` → `1`.
+
+### v0.65.4 Table entries (318 → 321)
+
+Three quoted entries appended after `'promise?': promiseQFn,` (line 3604 — the table's last entry), in headline order:
+
+```js
+  'exact?': exactQFn,
+  'inexact?': inexactQFn,
+  'integer-sqrt': integerSqrtFn,
+```
+
+### v0.65.5 Exact-errors table (every v0.65 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `exact?` | `(exact?)` | `builtin: exact? expects 1 argument, got 0` |
+| `exact?` | `(exact? 1 2)` | `builtin: exact? expects 1 argument, got 2` |
+| `inexact?` | `(inexact?)` | `builtin: inexact? expects 1 argument, got 0` |
+| `inexact?` | `(inexact? 1 2)` | `builtin: inexact? expects 1 argument, got 2` |
+| `integer-sqrt` | `(integer-sqrt)` | `builtin: integer-sqrt expects 1 argument, got 0` |
+| `integer-sqrt` | `(integer-sqrt 1 2)` | `builtin: integer-sqrt expects 1 argument, got 2` |
+| `integer-sqrt` | `(integer-sqrt "x")` | `builtin: integer-sqrt expects a number, got x` — raw (the v0.61 raw-string rule) |
+| `integer-sqrt` | `(integer-sqrt -1)` | `builtin: integer-sqrt expects a non-negative integer, got -1` |
+| `integer-sqrt` | `(integer-sqrt 4.5)` | `builtin: integer-sqrt expects a non-negative integer, got 4.5` |
+
+All rows are phase `'builtin'` — the two `predicateQ` arity rows come from the factory's inline template (line 517); `integer-sqrt`'s three rows are inline `SxprError('builtin', …)` templates (the `cubeFn` arity form, the `checkNumberB` wording, the `makeListFn` gate wording). `exact?` and `inexact?` have **no type-error rows by design** — the `predicateQ` family answers `#f` for every non-number (the `numberQFn` precedent); their only errors are the arity rows. `integer-sqrt`'s full error surface is the five rows above (arity → number → gate).
+
+### v0.65.6 `examples/v65.sxpr` — the FIXED program with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines, every one a `display` form (no defines at all — the §5 echo rule echoes every top-level form except `define` and `display`; with no defines and every line a display, each line contributes exactly its own `format(v) + '\n'`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (exact? 5))
+(display (exact? 5.5))
+(display (exact? "x"))
+(display (inexact? 5))
+(display (inexact? "x"))
+(display (integer-sqrt 25))
+(display (integer-sqrt 26))
+(display (integer-sqrt 0))
+(display (integer-sqrt 100))
+```
+
+Pinned expected stdout — exactly 9 lines:
+
+```
+#t
+#t
+#f
+#t
+#f
+5
+5
+0
+10
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session: line 1 `(display (exact? 5))` → `exactQFn([5])` → `typeof 5 === 'number'` → `true` → `#t\n`. Line 2 `(display (exact? 5.5))` → `true` → `#t\n` — the documented divergence row (Racket says `#f`; the v0.48 converter accepts 5.5 as already-exact). Line 3 `(display (exact? "x"))` → `false` → `#f\n`. Line 4 `(display (inexact? 5))` → `true` → `#t\n` — the second divergence row (Racket says `#f`). Line 5 `(display (inexact? "x"))` → `false` → `#f\n`. Line 6 `(display (integer-sqrt 25))` → `checkNumberB` passes, gate passes, `Math.floor(Math.sqrt(25))` = `Math.floor(5)` = `5` → `5\n`. Line 7 `(display (integer-sqrt 26))` → `Math.floor(5.0990195135927845)` = `5` → `5\n`. Line 8 `(display (integer-sqrt 0))` → `Math.floor(0)` = `0` → `0\n`. Line 9 `(display (integer-sqrt 100))` → `Math.floor(10)` = `10` → `10\n`. (All six `Math.floor(Math.sqrt(...))` values and both predicate results were executed via node this session.)
+
+### v0.65.7 v0.1–v0.64 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.64 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/longtail2.test.js`: created in v0.65 — the §v0.65 battery (full row list in the workItems brief and the §v0.65.5 table); the v0.64 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw); `VOID` imported from `'../src/ast.js'` for the two VOID rows (v0.65 adds no value class, so no other `src/ast.js` import is needed — unlike v0.64's `Promise` import precedent).
+- `src/ast.js`: untouched in v0.65 (single-file version — the v0.62 precedent) → every existing `format()` row in every existing test is unaffected.
+- Every other v0.1–v0.64 test (`test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.65 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `deepEqual` all unchanged — the three consts are pure additions).
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.65 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the three new names in sorted position, typed `builtin` (the §v0.12–§v0.64 precedent).
