@@ -15990,3 +15990,184 @@ Pinned expected stdout — exactly 12 lines (the define line is silent):
 - `src/builtins.js`: the import line + the two `globalThis.Date.now()` rewrites (§v0.68.13 — the only permitted edits to existing lines) + eleven consts + eleven entries; every other existing builtin byte-for-byte → all existing tests pass unchanged; `test/system.test.js` (v0.59) and `test/longtail.test.js` (v0.62) assert typeof/range for the two rewritten clock consts and pass unchanged (verified this session).
 - Every other v0.1–v0.67 test (`test/stream.test.js` v0.67, `test/keyword.test.js` v0.66, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass. v0.68 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `checkCallableB`, `deepEqual`, `takeDrop` all unchanged — the eleven consts are pure additions; the two clock rewrites change only the return expression, not the arity messages).
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.68 (the barrel exports no `Date` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword`/`Stream` either, the §v0.61/v0.64/v0.66/v0.67 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the eleven new names in sorted position, typed `builtin` (the §v0.12–§v0.67 precedent).
+
+## v0.69 — the exn family (exn, exn?, exn-message, raise)
+
+**Scope.** v0.69's feature set is FIXED by the brief at four Racket exn-family names — `exn`, `exn?`, `exn-message`, `raise` — plus one new value type: "`src/ast.js` gains the `Exn` class and `src/builtins.js` gains four builtins (the v0.66 keyword-family scale: one class + constructor/predicate/accessor; the v0.61/v0.64/v0.66/v0.67/v0.68 two-file precedent)". The value model gains one class: `src/ast.js` adds an `Exn` class — `constructor(message)` storing the single field `this.message` (Racket's `exn` struct has exactly the `message` field; the `Keyword` line 93 single-field class shape the brief names as the shape the `Exn` class mirrors, and the `Box` line 69 field-storing precedent) — placed between `Date` (lines 107–120) and `export class Void {}` (line 122), the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64), `Keyword` (v0.66), `Stream` (v0.67) and `Date` (v0.68), and `format()` gains an `Exn` branch adjacent to the `Date` branch (line 142): renders `'#<exn ' + format(v.message) + '>'` (e.g. `#<exn boom>` — the `Box` branch's raw-content rendering `#<box hi>` applied to the message; Racket's own rendering is the transparent-struct print `(exn "boom")`, which the dialect does not copy — documented, §v0.69.1). `src/builtins.js`'s `ast.js` import line (line 2) gains `Exn` (between `Date` and `Void`, mirroring the class order — the v0.61/v0.64/v0.66/v0.67/v0.68 precedent); four new consts and four new quoted `BUILTIN_TABLE` entries take the table from **350 → 354**; every existing builtin and its exact error messages is preserved verbatim — in particular the inline `error` entry at lines 3600–3605, whose contract is pinned by `test/error.test.js` (arity 1 → `builtin: error expects 1 argument, got <n>`; string gate → `builtin: error expects a string, got <format(msg)>`; `throw new SxprError('user', msg)`), and v0.69 adds the exn family alongside it, not by changing it. `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.68 — the barrel exports no `Exn` and needs none (the §v0.61/v0.64/v0.66/v0.67/v0.68 precedent — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword`/`Stream`/`Date` either; the new test imports `Exn` from `src/ast.js` directly), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the four new names with no `bin` change (the §v0.13–§v0.68 precedent). The four const names are FIXED by the orchestrator: `exnFn`, `exnQFn`, `exnMessageFn`, `raiseFn`. The dialect's value surface today has no exception type at all — Racket's `exn` struct is represented from v0.69 by a single-field `Exn` class whose only gate is the `exn` const's string check (§v0.69.2); Racket's `exn:fail` / `exn:fail:contract` substructure hierarchy and the `with-handlers` catch form are deferred (§v0.69.5).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.68 correction-history precedent).** **Zero corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63, v0.65, v0.66 and v0.68 shipped zero spec corrections — v0.64 and v0.65 needed one fix round each but no spec correction). Every citation in the brief was verified correct against the shipped files this session: the `error` entry at `src/builtins.js` lines 3600–3605 ✓ (the brief's pinned contract — arity 1 at line 3601, string gate `error expects a string, got ${format(msg)}` at line 3603, `throw new SxprError('user', msg)` at line 3604 — matches the live entry byte-for-byte, and `test/error.test.js` lines 9–34 pin it: `(error "boom")` → phase `'user'`, message `user: boom`, plus the arity/type table); `Keyword` at `src/ast.js` line 93 ✓ (the single-field class shape — `constructor(name)` storing `this.name`, lines 93–98 — the shape the `Exn` class mirrors); `Box` at line 69 ✓ (stores `this.value`); the v0.68 `Date` class at lines 107–120 ✓ (its placement — `Exn` goes between `Date` and `Void` line 122); `format()` at line 125 ✓ (the `Date` branch line 142, the `Void` branch line 143 — the `Exn` branch lands between them); `predicateQ` at line 515 ✓ (the v0.14 factory — `exnQFn` copies it name-applied); the v0.68 `dateYearFn` at lines 3381–3386 ✓ (the inline template-literal arity + gate form replicated by `exnMessageFn`); the v0.66 `keywordToStringFn` at lines 3174–3179 ✓ (the same template for `exnFn`'s arity line). The v0.51 count lesson applied: the live test tree is **118** `.test.js` files (counted via `ls test/*.test.js | wc -l` this session — the v0.68 truth, matching §v0.68's predicted 118), and `test/exn.test.js` takes it to **119**. The v0.61 raw-string rule carries: every v0.69 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 127). The brief's JS claims (the `Exn` class shape, the `error` entry at L3600) were checked against the live file this session (the v0.53 lesson), and every pinned message plus the example's four stdout lines were reproduced by executing the spec's own class + branch + four function bodies via node this session (the `.verify-v069.mjs` run printed `ALL PIN ROWS OK`).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 350 keys (the v0.68 table — the v0.67 339 keys plus the eleven date names) and claims none of the four v0.69 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node — the table's older entries use UNQUOTED keys, so the live extraction, never a grep of quoted forms, is the source of truth: the v0.60 brief claimed five new hash names but four had existed since v0.16) gives **COUNT 350** — matching the brief's live extraction — and membership for all four names is **free**: `exn` → false, `exn?` → false, `exn-message` → false, `raise` → false. The table DOES contain `error` (the inline entry at line 3600) — the v0.60 lesson restated: the four v0.69 names are checked against the live table and all four are absent, unlike v0.60's stale extraction. The four FIXED const names are likewise free — `exnFn`, `exnQFn`, `exnMessageFn`, `raiseFn` — 0 occurrences each in `src/builtins.js` (grep this session), and the identifier `Exn` appears nowhere in `src/` (grep this session), so adding `Exn` to the line-2 import creates no shadowing conflict (unlike v0.68's `Date`, which shadowed a JS global in use and forced the two `globalThis.Date.now()` rewrites — `Exn` shadows nothing). Four new consts → four new entries, 350 → 354.
+
+**Files touched by v0.69** (every other path in the tree stays byte-identical to v0.68):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Exn` class (appended after `Date`, lines 107–120, before `export class Void {}` line 122 — the append-before-Void pattern set by `Bytes`, `Promise`, `Keyword`, `Stream` and `Date`) + the `format()` `Exn` branch (appended after the `Date` branch line 142, before the `Void` branch line 143); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes`/`Promise`/`Keyword`/`Stream`/`Date` precedent — all six are absent from the typedef, so `Exn` is not added to it either; the brief pins "the Exn class and its format() branch ONLY"); §v0.69.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Exn` (between `Date` and `Void`, mirroring the class order); the four new consts appended after `dateZoneOffsetFn` (line 3462) and before the `// BUILTIN_TABLE entries:` comment (line 3464), per the §v0.19–§v0.68 named-const precedent; four quoted entries appended to `BUILTIN_TABLE` after `'date-zone-offset': dateZoneOffsetFn,` (line 3959 — the table's last entry; 350 → 354, §v0.69.6); every other existing builtin, const and module helper byte-for-byte — the `error` entry at lines 3600–3605 untouched (the brief's fixed contract: this version adds the exn family alongside it, not by changing it); no `globalThis` rewrite is needed (the v0.68 `Date` precedent required two because the JS global was in use; `Exn` shadows nothing) |
+| `test/exn.test.js` | create — the §v0.69 battery (full row list in the workItems brief and the §v0.69.7 table); the v0.64/v0.66/v0.67/v0.68 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase` and the exact composed message via the `throws(fn, message, phase = 'builtin')` helper (the `test/date.test.js` line 9 shape) — the v0.53 lesson restated in v0.67: never the bare body; the raise value rows pass the helper's `phase` argument as `'user'`; `Exn` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/promise.test.js` / `test/keyword.test.js` / `test/stream.test.js` / `test/date.test.js` precedent of importing `Promise`/`Keyword`/`Stream`/`Date` from `src/ast.js`) |
+| `examples/v69.sxpr` | create — the §v0.69.8 program (FIXED by the brief); header comment pins the 4-line expected stdout (the `;`-comment style of `examples/v68.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.68 spec intact |
+| `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.68 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the four new names are auto-defined with no `bin` change (the §v0.13–§v0.68 precedent); the barrel exports no `Exn` and needs none (the §v0.61/v0.64/v0.66/v0.67/v0.68 precedent) |
+
+### v0.69.1 The `Exn` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Date` (lines 107–120) and before `export class Void {}` (line 122) — the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64), `Keyword` (v0.66), `Stream` (v0.67) and `Date` (v0.68). The constructor mirrors the shipped single-field class shape (`Keyword` lines 93–98: JSDoc `@param`, store the one field, no validation — the brief names it as the shape the `Exn` class mirrors; `Box` line 69 stores `this.value`), and Racket's `exn` struct has exactly the `message` field:
+
+```js
+export class Exn {
+  /** @param {string} message */
+  constructor(message) {
+    this.message = message;
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(message)` stores the single argument as `this.message`; no validation in the constructor itself (the `Box`/`Keyword` no-validation precedent — the only gate lives in the `exn` const, §v0.69.2). The single field is the dialect's stand-in for Racket's `exn` struct field (Racket's `exn` has exactly `message`; the `exn:fail` / `exn:fail:contract` substructure that carries the message in real Racket is deferred, §v0.69.5).
+
+`format()` gains one branch, appended after the `Date` branch (line 142) and before the `Void` branch (line 143):
+
+```js
+  if (v instanceof Exn) return '#<exn ' + format(v.message) + '>'; // v0.69 — the brief's pinned '#<exn ' + format(this.message) + '>' (this.message = the instance's message field — v.message in format's scope); the Box branch's raw-content rendering (`#<box hi>` via `format(v.value)`) applied to the message — strings render RAW (the v0.61 rule), so the message content IS the rendering between the brackets
+```
+
+Pinned renderings (the brief's contract; executed this session via the spec's own class + branch — the `.verify-v069.mjs` run printed `ALL PIN ROWS OK`): `new Exn('boom')` → `#<exn boom>` (the example's `define` value); `new Exn('')` → `#<exn >` (the empty-message row — `format('')` is `''`, so the brackets close directly after the space). The branch is string concatenation, not a template literal — the brief pins `'#<exn ' + format(this.message) + '>'` (the `Keyword` branch's `'#:' + v.name` and `Stream` branch's `'#<stream ' + … + '>'` concat precedent). The `@typedef` on line 2 stays byte-identical — `Box`, `Bytes`, `Promise`, `Keyword`, `Stream` and `Date` are absent from it (the v0.50/v0.61/v0.64/v0.66/v0.67/v0.68 precedent: the typedef is not exhaustive), so `Exn` is not added to it either; the brief pins "the Exn class and its format() branch ONLY".
+
+**Documented divergence (rendering, FIXED by the brief).** Racket's own rendering of an `(exn "boom")` value is the transparent-struct print `(exn "boom")` (and, for real Racket values, the `exn:fail` / `exn:fail:contract` struct forms); the dialect renders `#<exn boom>` — the `#<type content>` rendering the dialect uses for `Box` (`#<box hi>`), `Watcher` (`#<watcher path>`) and `HashMap` (`#<hashmap 3>`), with the message rendered raw inside. The brief pins this and documents that the dialect does not copy Racket's transparent print.
+
+### v0.69.2 `exn` — const `exnFn` (the v0.66 `keywordToStringFn` inline template-literal arity at line 3375 + the shipped `error` entry's string gate at line 3603, name-applied)
+
+```js
+// v0.69 — exn (Racket's exn constructor — the single-message struct). The inline
+// 1-arg arity (the keywordToStringFn line 3375 template-literal form — the brief's
+// named template for exnFn's arity line, byte-identical in shape to the dateYearFn
+// line 3382 form — `exn expects 1 argument, got <n>`) + the string gate copied from
+// the shipped error inline entry (line 3603 — `error expects a string, got
+// <format(msg)>` applied to the name: `exn expects a string, got <format(v)>`,
+// strings raw) + new Exn(v) — Racket's transparent-struct constructor (exn "boom").
+const exnFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exn expects 1 argument, got ${args.length}`); // the keywordToStringFn inline 1-arg arity template (line 3375), name-applied — the plural follows the n === 1 ? '' : 's' rule
+  const [v] = args;
+  if (typeof v !== 'string') throw new SxprError('builtin', `exn expects a string, got ${format(v)}`); // the error entry's gate wording (line 3603), name-applied — `error expects a string, got …` → `exn expects a string, got …`; strings raw (the v0.61 rule)
+  return new Exn(v); // the single-field constructor (§v0.69.1) — Racket's (exn "boom")
+};
+```
+
+Check stack (pinned): arity → type (the `error` entry's own order — its arity throw precedes the string gate; the gate is the inline `typeof` form copied from line 3603 — byte-identical in shape to what `checkString('exn', v)` composes, per the brief's "the string gate copied from the shipped error inline entry"). Racket rows (the test battery, §v0.69.7): `(exn "boom")` → the `Exn` value, renders `#<exn boom>` (the example's line 1 via `define`); the arity rows are `(exn)` → `builtin: exn expects 1 argument, got 0`, `(exn "a" "b")` → `… got 2`; the non-string rows are `(exn 5)` → `builtin: exn expects a string, got 5`, `(exn #t)` → `… got #t`, `(exn (quote ()))` → `… got ()` (all raw — the v0.61 rule; executed this session).
+
+### v0.69.3 `exn?` — const `exnQFn` (the v0.14 `predicateQ` factory at line 515, name-applied — the `promiseQFn`/`keywordQFn`/`streamNullQFn`/`dateQFn` form)
+
+```js
+// v0.69 — exn? (Racket's exn?). The v0.14 predicateQ factory (line 515), name-applied —
+// the promiseQFn (v0.64) / keywordQFn (v0.66) / streamNullQFn (v0.67) / dateQFn (v0.68)
+// form; the test is `v instanceof Exn` — the ast.js class.
+const exnQFn = predicateQ('exn?', (v) => v instanceof Exn);
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` at line 517 → `exn? expects 1 argument, got 0` / `got 2`) + `test(args[0])`. Racket rows (the test battery): `(exn? e)` → `#t` (the example's line 4); `(exn? 5)` / `(exn? "x")` (raw) / `(exn? (quote (1)))` / `(exn? VOID)` / `(exn? (vector))` / `(exn? (box 5))` / `(exn? (bytes))` / `(exn? (delay (lambda () 1)))` / `(exn? (stream))` / `(exn? (string->keyword "a"))` / `(exn? (date 2024 1 15 10 30 0 1 15 -300))` → `#f` (the cross-type precedent — every non-`Exn` value answers `#f`; the test builds these via direct `ast.js` construction — `new Sym('a')`, `new Vector([])`, `new Box(5)`, `new Bytes(new Uint8Array([1, 2, 3]))`, `new Promise(() => {})`, `new Stream([])`, `new Keyword('a')`, `new Date(2024, 1, 15, 10, 30, 0, 1, 15, -300)` — and via `runSource` datums, the `test/date.test.js` precedent). **No type-error rows by design** — the `predicateQ` family answers `#f` for every non-`Exn`.
+
+### v0.69.4 `exn-message` — const `exnMessageFn` (the v0.68 `dateYearFn` at lines 3381–3386 — the single-accessor shape, name-applied)
+
+```js
+// v0.69 — exn-message (Racket's exn-message). The shipped single-accessor shape (the
+// dateYearFn line 3381 / streamLengthFn line 3276 form), name-applied — inline
+// 1-arg arity + the exn check + return the stored field.
+const exnMessageFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exn-message expects 1 argument, got ${args.length}`); // the dateYearFn inline 1-arg form (line 3382), name-applied
+  const [v] = args;
+  if (!(v instanceof Exn)) throw new SxprError('builtin', `exn-message expects an exn, got ${format(v)}`); // the dateYearFn line 3384 check shape, 'a date' → 'an exn' — strings raw (the v0.61 rule)
+  return v.message; // the stored-field read (the dateYearFn line 3385 return shape)
+};
+```
+
+Racket rows: `(exn-message e)` → `"boom"` — the string value; `display` renders it RAW (`boom`, the v0.61 rule — the example's line 2); the non-exn rows are `(exn-message 5)` → `builtin: exn-message expects an exn, got 5`, `(exn-message "x")` → `… got x` (raw); the arity rows are `(exn-message)` → `… got 0`, `(exn-message e 2)` → `… got 2` (executed this session).
+
+### v0.69.5 `raise` — const `raiseFn` (inline 1-arg arity + the any-value contract + the `error` entry's `SxprError('user', …)` throw shape)
+
+```js
+// v0.69 — raise (Racket's raise — raises ANY value; the arg is never type-checked).
+// The inline 1-arg arity (the keywordToStringFn line 3375 / dateYearFn line 3382
+// template, name-applied — `raise expects 1 argument, got <n>`) + throws
+// new SxprError('user', v instanceof Exn ? v.message : format(v)) — the error
+// entry's throw (line 3604) generalized to any value.
+const raiseFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `raise expects 1 argument, got ${args.length}`); // the keywordToStringFn/dateYearFn inline 1-arg arity template, name-applied
+  const [v] = args;
+  throw new SxprError('user', v instanceof Exn ? v.message : format(v)); // Racket raises anything — the arg is NEVER type-checked (the member x-precedent); the message is the Exn's own message when the value is an Exn, else format(v) (strings raw)
+};
+```
+
+Check stack (pinned): arity only — no type gate (Racket's `raise` accepts any value; the dialect's only other any-value pattern is `voidFn` line 2020, which has no arity check at all — `raiseFn` keeps the arity check per the brief). Racket rows: `(raise e)` where `e` is `(exn "boom")` → throws `SxprError` with message `user: boom`, phase `'user'` — **identical to the shipped `error` entry's throw** for `(error "boom")` (same phase, same composed string — the parity the brief pins: "For an Exn the message round-trips identically to the shipped error entry's throw"); `(raise 5)` → `user: 5`; `(raise "x")` → `user: x` (raw); `(raise (quote ()))` → `user: ()`; the arity rows are `(raise)` → `builtin: raise expects 1 argument, got 0`, `(raise 1 2)` → `… got 2` (executed this session).
+
+**Documented divergence (value preservation, FIXED by the brief).** Racket's `raise` preserves the raised VALUE for the handler side — `(with-handlers ([exn? …]) (raise v))` hands the handler the exact value `v`. The dialect's `SxprError` carries only a string message, so the value survives intact iff it is an `Exn` (its `message` field is re-attached verbatim); any other value survives as `format(v)` — strings raw, numbers via `String`, booleans as `#t`/`#f`, lists as `(…)`. The `test/error.test.js` `try` form (the dialect's existing catch story — it returns the error's message body with the phase prefix stripped, pinned at lines 44–46: `(try (error "boom"))` → `boom`) therefore sees `(try (raise e))` → `boom` for an `Exn` value — verified this session (the `.verify-v069.mjs` parity row).
+
+**Deferred (document, FIXED by the brief).** `with-handlers` — Racket's catch form — needs an `eval.js` per-form handler-dispatch story (`evaluate()` already propagates `SxprError` to the caller, and the existing `try` special form is the dialect's current catch); the `exn:fail` / `exn:fail:contract` substructure hierarchy (Racket's `exn` is the parent struct of the whole error tower; the dialect's single `Exn` class stands in for it until the substructure is added).
+
+### v0.69.6 Table entries (350 → 354)
+
+Four quoted entries appended after `'date-zone-offset': dateZoneOffsetFn,` (line 3959 — the table's last entry), in headline order, in the table's local key-quoting style (every key quoted — the neighboring v0.68 block, `'date': dateFn,` … `'date-zone-offset': dateZoneOffsetFn,`):
+
+```js
+  'exn': exnFn,
+  'exn?': exnQFn,
+  'exn-message': exnMessageFn,
+  'raise': raiseFn,
+```
+
+### v0.69.7 Exact-errors table (every v0.69 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `exn` | `(exn)` | `builtin: exn expects 1 argument, got 0` |
+| `exn` | `(exn "a" "b")` | `builtin: exn expects 1 argument, got 2` |
+| `exn` | `(exn 5)` | `builtin: exn expects a string, got 5` — raw (the v0.61 raw-string rule, `src/ast.js` line 127); the gate wording is the shipped `error` entry's line-3603 form, name-applied |
+| `exn` | `(exn #t)` / `(exn (quote ()))` | `… got #t` / `… got ()` — raw (executed this session) |
+| `exn` | `(exn "boom")` | no error — returns the `Exn` value → renders `#<exn boom>` |
+| `exn?` | `(exn?)` | `builtin: exn? expects 1 argument, got 0` |
+| `exn?` | `(exn? 1 2)` | `builtin: exn? expects 1 argument, got 2` |
+| `exn?` | `(exn? 5)` / `(exn? "x")` / `(exn? (quote (1)))` / `(exn? VOID)` / `(exn? (vector))` / `(exn? (box 5))` / `(exn? (bytes))` / `(exn? (stream))` / `(exn? (string->keyword "a"))` / `(exn? (date 2024 1 15 10 30 0 1 15 -300))` | no error — answers `#f` (the `predicateQ` family has no type-error rows; the v0.64 `promise?` / v0.68 `date?` battery shape) |
+| `exn-message` | `(exn-message)` | `builtin: exn-message expects 1 argument, got 0` |
+| `exn-message` | `(exn-message e 2)` | `builtin: exn-message expects 1 argument, got 2` |
+| `exn-message` | `(exn-message 5)` | `builtin: exn-message expects an exn, got 5` |
+| `exn-message` | `(exn-message "x")` | `builtin: exn-message expects an exn, got x` — raw |
+| `raise` | `(raise)` | `builtin: raise expects 1 argument, got 0` |
+| `raise` | `(raise 1 2)` | `builtin: raise expects 1 argument, got 2` |
+| `raise` | `(raise e)` — `e` = `(exn "boom")` | `user: boom` — phase `'user'` (the value survives intact — §v0.69.5; identical to the shipped `error` entry's throw for `(error "boom")`) |
+| `raise` | `(raise 5)` | `user: 5` — phase `'user'` (`format(v)` — the value survives as its rendered form) |
+| `raise` | `(raise "x")` | `user: x` — phase `'user'`, raw |
+| `raise` | `(raise (quote ()))` | `user: ()` — phase `'user'` |
+
+All arity rows are phase `'builtin'` — every arity row is an inline `SxprError('builtin', …)` template-literal (the `keywordToStringFn` line 3375 / `dateYearFn` line 3382 family forms) or the `predicateQ` factory's inline template (line 517); every type-gate row is the `error` entry's line-3603 wording name-applied (`exn`) or the `dateYearFn` line-3384 check shape (`exn-message`). The `raise` value rows are phase `'user'` — the `error` entry's throw phase (line 3604). Every message above was reproduced by executing the spec's own function bodies against each row's arguments this session (the v0.55.10/v0.65/v0.66/v0.67/v0.68 practice — the `.verify-v069.mjs` run printed `ALL PIN ROWS OK`).
+
+### v0.69.8 `examples/v69.sxpr` — the FIXED program with pinned stdout
+
+The program is FIXED by the brief — exactly these five lines (one `define` + four `display` forms; the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line is silent and each `display` line contributes exactly its own `format(v) + '\n'`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define e (exn "boom"))
+(display e)
+(display (exn-message e))
+(display (exn? e))
+(display (exn? 5))
+```
+
+Pinned expected stdout — exactly 4 lines (the define line is silent):
+
+```
+#<exn boom>
+boom
+#t
+#f
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the spec's `Exn` class + `format()` branch + four function bodies, via node — the `.verify-v069.mjs` run printed `ALL PIN ROWS OK`): line 1 `(define e (exn "boom"))` — `define` → silent (the §5 echo rule); `exnFn(['boom'])` → the single-field class instance bound to `e`. Line 2 `(display e)` → the §v0.69.1 branch → `#<exn boom>\n`. Line 3 `(display (exn-message e))` → `boom\n` (the string renders RAW — the v0.61 rule). Line 4 `(display (exn? e))` → `true` → `#t\n`. Line 5 `(display (exn? 5))` → `false` → `#f\n`.
+
+### v0.69.9 v0.1–v0.68 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending four keys cannot break it (the §v0.13–§v0.68 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/error.test.js`: the `error` entry at lines 3600–3605 is untouched → its pinned rows (lines 9–34: `(error "boom")` → `user: boom` phase `'user'`; the arity/type table) pass unchanged. v0.69 adds the exn family alongside `error`, not by changing it (the brief's fixed contract).
+- `test/exn.test.js`: created in v0.69 — the §v0.69 battery (full row list in the workItems brief and the §v0.69.7 table); the v0.64/v0.66/v0.67/v0.68 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase` and the exact composed message via the `throws(fn, message, phase = 'builtin')` helper — the v0.53 lesson restated in v0.67, never the bare body; the raise value rows pass `phase = 'user'`); `Exn` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/promise.test.js` / `test/keyword.test.js` / `test/stream.test.js` / `test/date.test.js` precedent). The live tree is 118 `.test.js` files → 119 with this file (the v0.51 count lesson — count the files, not the prose).
+- `src/ast.js`: the `Exn` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected (the new branch is additive — no existing value renders differently); the `@typedef` line 2 stays byte-identical (the v0.50/v0.61/v0.64/v0.66/v0.67/v0.68 precedent — `Box`, `Bytes`, `Promise`, `Keyword`, `Stream` and `Date` are absent from it, so `Exn` is not added either).
+- `src/builtins.js`: the import line + four consts + four entries; every other existing builtin byte-for-byte → all existing tests pass unchanged. v0.69 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `checkCallableB`, `deepEqual`, `takeDrop` all unchanged — the four consts are pure additions) and needs no `globalThis` rewrite (the v0.68 `Date` precedent required two because the JS global was in use; `Exn` shadows no JS global).
+- Every other v0.1–v0.68 test (`test/date.test.js` v0.68, `test/stream.test.js` v0.67, `test/keyword.test.js` v0.66, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.69 (the barrel exports no `Exn` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword`/`Stream`/`Date` either, the §v0.61/v0.64/v0.66/v0.67/v0.68 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the four new names in sorted position, typed `builtin` (the §v0.12–§v0.68 precedent).

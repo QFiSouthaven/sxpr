@@ -119,6 +119,13 @@ export class Date {
   }
 }
 
+export class Exn {
+  /** @param {string} message */
+  constructor(message) {
+    this.message = message;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -140,6 +147,7 @@ export function format(v) {
   if (v instanceof Keyword) return '#:' + v.name; // Racket's rendering — a keyword renders as its literal text (e.g. #:foo); unlike the Box branch `#<box 5>` the content IS the rendering
   if (v instanceof Stream) return v.items.length === 0 ? '#<stream>' : '#<stream ' + v.items.map(format).join(' ') + '>'; // Racket's rendering — (stream 1 2 3) prints as #<stream 1 2 3>; the empty stream renders #<stream> — the ternary shape of the Box branch
   if (v instanceof Date) return '#<date ' + String(v.year) + '-' + String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0') + ' ' + String(v.hour).padStart(2, '0') + ':' + String(v.minute).padStart(2, '0') + ':' + String(v.second).padStart(2, '0') + '>'; // v0.68 — year renders as-is; month/day/hour/minute/second zero-pad to two digits; weekDay/yearDay/zoneOffset stored but NOT rendered
+  if (v instanceof Exn) return '#<exn ' + format(v.message) + '>'; // v0.69 — the brief's pinned '#<exn ' + format(this.message) + '>' (this.message = the instance's message field — v.message in format's scope); the Box branch's raw-content rendering (`#<box hi>` via `format(v.value)`) applied to the message — strings render RAW (the v0.61 rule), so the message content IS the rendering between the brackets
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

@@ -1,0 +1,14 @@
+; v69.sxpr — v0.69 feature tour (SPEC.md §v0.69)
+; Run: node bin/sxpr.js examples/v69.sxpr
+; Pinned expected stdout — exactly the 4 lines after this comment block
+; (the define line is silent per the §5 echo rule; each display emits its own value):
+; #<exn boom>
+; boom
+; #t
+; #f
+
+(define e (exn "boom"))
+(display e)
+(display (exn-message e))
+(display (exn? e))
+(display (exn? 5))

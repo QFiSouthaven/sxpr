@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3461,6 +3461,46 @@ const dateZoneOffsetFn = (args) => {
   return v.zoneOffset; // the stored-field read
 };
 
+// v0.69 — exn (Racket's exn constructor — the single-message struct). The inline
+// 1-arg arity (the keywordToStringFn line 3375 template-literal form — the brief's
+// named template for exnFn's arity line, byte-identical in shape to the dateYearFn
+// line 3382 form — `exn expects 1 argument, got <n>`) + the string gate copied from
+// the shipped error inline entry (line 3603 — `error expects a string, got
+// <format(msg)>` applied to the name: `exn expects a string, got <format(v)>`,
+// strings raw) + new Exn(v) — Racket's transparent-struct constructor (exn "boom").
+const exnFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exn expects 1 argument, got ${args.length}`); // the keywordToStringFn inline 1-arg arity template (line 3375), name-applied — the plural follows the n === 1 ? '' : 's' rule
+  const [v] = args;
+  if (typeof v !== 'string') throw new SxprError('builtin', `exn expects a string, got ${format(v)}`); // the error entry's gate wording (line 3603), name-applied — `error expects a string, got …` → `exn expects a string, got …`; strings raw (the v0.61 rule)
+  return new Exn(v); // the single-field constructor (§v0.69.1) — Racket's (exn "boom")
+};
+
+// v0.69 — exn? (Racket's exn?). The v0.14 predicateQ factory (line 515), name-applied —
+// the promiseQFn (v0.64) / keywordQFn (v0.66) / streamNullQFn (v0.67) / dateQFn (v0.68)
+// form; the test is `v instanceof Exn` — the ast.js class.
+const exnQFn = predicateQ('exn?', (v) => v instanceof Exn);
+
+// v0.69 — exn-message (Racket's exn-message). The shipped single-accessor shape (the
+// dateYearFn line 3381 / streamLengthFn line 3276 form), name-applied — inline
+// 1-arg arity + the exn check + return the stored field.
+const exnMessageFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exn-message expects 1 argument, got ${args.length}`); // the dateYearFn inline 1-arg form (line 3382), name-applied
+  const [v] = args;
+  if (!(v instanceof Exn)) throw new SxprError('builtin', `exn-message expects an exn, got ${format(v)}`); // the dateYearFn line 3384 check shape, 'a date' → 'an exn' — strings raw (the v0.61 rule)
+  return v.message; // the stored-field read (the dateYearFn line 3385 return shape)
+};
+
+// v0.69 — raise (Racket's raise — raises ANY value; the arg is never type-checked).
+// The inline 1-arg arity (the keywordToStringFn line 3375 / dateYearFn line 3382
+// template, name-applied — `raise expects 1 argument, got <n>`) + throws
+// new SxprError('user', v instanceof Exn ? v.message : format(v)) — the error
+// entry's throw (line 3604) generalized to any value.
+const raiseFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `raise expects 1 argument, got ${args.length}`); // the keywordToStringFn/dateYearFn inline 1-arg arity template, name-applied
+  const [v] = args;
+  throw new SxprError('user', v instanceof Exn ? v.message : format(v)); // Racket raises anything — the arg is NEVER type-checked (the member x-precedent); the message is the Exn's own message when the value is an Exn, else format(v) (strings raw)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3957,6 +3997,10 @@ export const BUILTIN_TABLE = {
   'date-week-day': dateWeekDayFn,
   'date-year-day': dateYearDayFn,
   'date-zone-offset': dateZoneOffsetFn,
+  'exn': exnFn,
+  'exn?': exnQFn,
+  'exn-message': exnMessageFn,
+  'raise': raiseFn,
 };
 
 export function installGlobals(opts = {}) {
