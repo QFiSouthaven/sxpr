@@ -2605,6 +2605,56 @@ const regexpQuoteFn = (args) => {
   return args[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // the canonical JS metacharacter-escape idiom — $& replacement pattern, ES1-standard
 };
 
+// v0.58 — flattenOneLevel (the v0.20 shared-helper precedent — gcdValues (line 831)
+// and rationalParts (line 2327) are plain module functions shared by two table
+// entries each; this one is shared by listStarFn and appendStarFn). Spreads each
+// list argument one level and wraps each non-list argument as a single element —
+// the appendFn body's spread idiom (line 365) generalized to accept non-lists.
+// Total function: no type errors possible (the appendFn 'append expects lists'
+// error at line 362 does NOT apply to the star variants — matching Racket, where
+// (list* 1 2) and (append* 1 2) are legal):
+function flattenOneLevel(args) {
+  const out = [];
+  for (const v of args) {
+    if (Array.isArray(v)) out.push(...v); // list → spread its elements
+    else out.push(v);                     // non-list → the element itself
+  }
+  return out;
+}
+
+// v0.58 — list* (Racket's list* — the at-least-1 arity in the formatFn shape
+// (const line 1891, arity line 1892 — a literal 'got 0', name-applied) + the
+// single-arg identity return (Racket's (list* 1) → 1 — the argument returned
+// as-is, list or not) + flattenOneLevel. Racket's improper result (list* 1 2) →
+// (1 . 2) is represented as the proper list (1 2) — the v0.42 cons precedent
+// (no Pair class; lists are JS arrays):
+const listStarFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'list* expects at least 1 argument, got 0'); // the formatFn at-least-N shape (line 1892), name-applied
+  if (args.length === 1) return args[0]; // Racket's (list* 1) → 1 — returned as-is, list or not
+  return flattenOneLevel(args);
+};
+
+// v0.58 — append* (Racket's append* — variadic with NO arity error: the appendFn
+// precedent at line 360 (append validates element types, not count; append*
+// validates nothing) + the empty/single-arg identities + flattenOneLevel.
+// Racket's (append*) → () and (append* 1) → 1; the improper (append* '(1) 2) →
+// (1 . 2) is represented as the proper list (1 2) — the v0.42 cons precedent):
+const appendStarFn = (args) => {
+  if (args.length === 0) return []; // Racket's (append*) → ()
+  if (args.length === 1) return args[0]; // Racket's (append* 1) → 1 — returned as-is
+  return flattenOneLevel(args);
+};
+
+// v0.58 — make-hash (Racket's make-hash — the v0.54 makeListFn pure-alias
+// precedent (line 2379): the hashFn 0-arg arity (line 202) name-swapped +
+// return new HashMap(). Documented divergence: Racket's (make-hash init)
+// init-list form is NOT supported — the shipped hashFn is 0-arg only (the
+// codebase-wins rule):
+const makeHashFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `make-hash expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 202), name-swapped
+  return new HashMap(); // the hashFn body verbatim
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3024,6 +3074,9 @@ export const BUILTIN_TABLE = {
   'regexp-replace': regexpReplaceFn,
   'regexp-split': regexpSplitFn,
   'regexp-quote': regexpQuoteFn,
+  'list*': listStarFn,
+  'append*': appendStarFn,
+  'make-hash': makeHashFn,
 };
 
 export function installGlobals(opts = {}) {

@@ -13318,3 +13318,172 @@ a\.b
 - `test/bitwise.test.js` (the v0.56 battery), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.57 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `regexp-match`, `regexp-replace`, `regexp-split`, `regexp-quote` in sorted position, all typed `builtin` (the §v0.12–§v0.56 precedent).
 - Full-suite verification this session: the v0.57 changes (the four consts + four table entries) were applied to a copy of the shipped tree and `node --test` ran **1255 tests — 1255 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1255, the v0.56 `test/bitwise.test.js` included; the new v0.57 test file adds its blocks on top when the coder lands them) — every v0.1–v0.56 test passes unchanged, so the four additions break nothing.
+
+## v0.58 — list*, append*, make-hash (list/hash family completion)
+
+**Scope.** v0.58 adds exactly three builtins — the Racket names completing the list and hash families: **`list*`** (`listStarFn` — the at-least-1 arity in the `formatFn` shape (const line 1891, arity line 1892 — `if (args.length === 0) throw new SxprError('builtin', 'format expects at least 1 argument, got 0')`, a literal `'got 0'`, name-applied) + the single-arg identity return `if (args.length === 1) return args[0]` (Racket's `(list* 1)` → `1` — the argument returned as-is, list or not) + `flattenOneLevel(args)`; §v0.58.1), **`append*`** (`appendStarFn` — variadic with **no** arity error (the `appendFn` precedent at line 360 — `append` validates element types, not count; `append*` validates nothing) + `if (args.length === 0) return []` (Racket's `(append*)` → `()`) + `if (args.length === 1) return args[0]` (Racket's `(append* 1)` → `1`) + `flattenOneLevel(args)`; §v0.58.2) and **`make-hash`** (`makeHashFn` — pure alias of the `hashFn` stack (the v0.54 `makeListFn` pure-alias precedent at line 2379 — the source stack copied with the name swapped, NOT a shared reference): the `hashFn` 0-arg arity (line 202 — `if (args.length !== 0) throw new SxprError('builtin', \`hash expects 0 arguments, got ${args.length}\`)`) name-swapped + `return new HashMap()`; §v0.58.3) — plus one new module-local shared helper, `flattenOneLevel` (the v0.20 shared-helper precedent — `gcdValues` (line 831) and `rationalParts` (line 2327) are plain module functions shared by two table entries each; this one is shared by `listStarFn` and `appendStarFn`). None of the three names is an existing table key (the orchestrator ran the FULL live `BUILTIN_TABLE` extraction this session — the v0.40 lesson: the 273-key table has `list`, `append` and `hash` but no `list*`, `append*` or `make-hash`; re-verification result below). The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `listStarFn`, `appendStarFn`, `makeHashFn`, plus the shared helper `flattenOneLevel`. Table count: 273 → 276 (quoted keys — `'list*': listStarFn,` · `'append*': appendStarFn,` · `'make-hash': makeHashFn,` — appended after `'regexp-quote': regexpQuoteFn,` (line 3026 — the table's last entry; the v0.34–v0.57 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 273 existing entries and every existing module helper byte-identical).
+
+**Dialect representation note (improper lists — grounded in the value model).** Racket's `list*`/`append*` produce improper lists whenever the last argument is a non-list — `(list* 1 2)` → `(1 . 2)`, `(append* '(1) 2)` → `(1 . 2)`. The dialect has **no Pair class** — lists are JS arrays — so improper results are represented as **proper lists** (`(1 2)`), exactly how the dialect already represents `(cons 1 2)` (the v0.42 pin precedent). The spec documents this; it is not a new divergence.
+
+**Corrections made at authoring time (the v0.44/v0.53 correction-history precedent).** Zero corrections this session (the v0.45–v0.52, v0.54–v0.57 zero-correction precedent continues; v0.53 shipped with the `Number.isInfinite` correction and the lesson stands — every JS API claim in this brief is an ES1-standard or shipped-class fact, checked this session: `Array.isArray`/spread/`push` are ES1-standard; `new HashMap()` is the shipped class (`src/ast.js` line 55 — `constructor(map = new Map())`, so a fresh map is empty and `hash-size` → `0`)). The brief's line citations were re-verified against the shipped file: `formatFn` const at line 1891 with its at-least-1 arity at line 1892 ✓ (the brief's "line 1891" names the const itself — the v0.57 vectorRefFn citation precedent), `hashFn` const at line 201 with its 0-arg arity at line 202 ✓ (the brief's "line 202" names the arity line itself), `appendFn` const at line 360 with its `'append expects lists'` element check at line 362 ✓, `makeListFn` const at line 2379 (the v0.54 pure-alias precedent) ✓, `gcdValues` at line 831 / `rationalParts` at line 2327 (the v0.20 shared-helper precedent) ✓, and the `SxprError` composition rule re-read from `src/errors.js` ✓ (`new SxprError('builtin', msg)` → `err.message === 'builtin: ' + msg` — tests assert the composed string). The v0.58 brief was pre-grounded against the shipped code this session (the live 273-key extraction plus the exact source bodies at lines 202/360/1891 — `hashFn`, `appendFn`, `formatFn`); every check stack is quoted in the brief and re-verified by direct read this session.
+
+All three are **pure functions**: no new value classes (`list*`/`append*` return plain JS arrays — the dialect's list representation — or pass a single argument through as-is; `make-hash` returns the shipped `HashMap` class), no new error phase (every v0.58 error is `'builtin'` — the v0.12+ convention via the inline arity templates; `append*` has no error rows by design), and **no import change** — the new code uses only already-imported names (`SxprError` line 1; `HashMap` line 2) plus the new module-local helper `flattenOneLevel`. §1–§7 and §v0.2–§v0.57 remain in force verbatim; this section extends §3.10 (builtin table: 273 → 276 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.57 (single-file version — the v0.48–v0.57 precedent: `src/index.js` needs no change because the new test imports only `installGlobals`/`runSource`/`SxprError`, all already exported by the barrel).
+
+**Files touched by v0.58** (every other path in the tree stays byte-identical to v0.57):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — one new module-local helper `flattenOneLevel` and three new consts `listStarFn` / `appendStarFn` / `makeHashFn`, appended after `regexpQuoteFn` (the v0.57 const, line 2602) and before the `// BUILTIN_TABLE entries:` comment (line 2608), per the §v0.19–§v0.57 named-const precedent and the §v0.58.1–§v0.58.3 code blocks; three entries appended to `BUILTIN_TABLE` (273 → 276, §v0.58.4); the 273 existing entries and every existing module helper byte-identical (the §v0.13–§v0.57 precedent); **no import change** — the new code uses only `SxprError` (line 1) and `HashMap` (line 2) |
+| `test/liststar.test.js` | create — the §v0.58.1–§v0.58.3 battery: `list*` value rows (`(list* 1 2)` → `[1,2]`; `(list* 1 (quote (2 3)))` → `[1,2,3]`; `(list* 1 2 3)` → `[1,2,3]`; `(list* (quote (1 2)))` → `[1,2]`; `(list* 1)` → `1`) + the `(list*)` arity row (`'list* expects at least 1 argument, got 0'`); `append*` value rows (`(append* (quote (1)) (quote (2 3)))` → `[1,2,3]`; `(append* (quote (1)) 2)` → `[1,2]`; `(append*)` → `[]`; `(append* 1)` → `1`; `(append* (quote (1 2)))` → `[1,2]`) incl. `run('(display (append*))')` → `'()\n'`; `make-hash` rows (`make-hash` returns a `HashMap` instance; `(make-hash 1)` → `'make-hash expects 0 arguments, got 1'`; `hash-size` of a fresh `make-hash` → `0`; a `hash-set!`/`hash-ref` roundtrip through `make-hash`). The v0.57 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — the v0.40 lesson) |
+| `examples/v58.sxpr` | create — the §v0.58.6 program (FIXED by the brief); header comment pins the 5-line expected stdout (the `;`-comment style of `examples/v57.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.57 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no `bin` change (the §v0.13–§v0.57 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 273-key table).** All three names — `list*`, `append*`, `make-hash` — are **NOT** existing `BUILTIN_TABLE` keys, and the three const names (`listStarFn`/`appendStarFn`/`makeHashFn`) plus the helper name `flattenOneLevel` are **NOT** module consts (0 occurrences in `src/builtins.js`). Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.57 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **273** and membership checks return `list` → **true**, `append` → **true**, `hash` → **true** (the three existing relatives — different names, different semantics; `make-hash` is the name-swap alias of `hash` per §v0.58.3, while `list*`/`append*` are new logic sharing the new helper), and `list*` → **false**, `append*` → **false**, `make-hash` → **false** — confirming the orchestrator's check. Table count: 273 → 276 (verified by execution this session — the three consts and three entries were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 276).
+
+### v0.58.1 `list*` — Racket's list*: the shared `flattenOneLevel` helper + the at-least-1 arity (src/builtins.js)
+
+The new shared helper and the new const, appended after `regexpQuoteFn` (the v0.57 const, line 2602) and before the `// BUILTIN_TABLE entries:` comment (line 2608). `flattenOneLevel` is introduced here and shared with §v0.58.2 — the v0.20 shared-helper precedent (`gcdValues` line 831 and `rationalParts` line 2327 are plain module functions shared by two table entries each):
+
+```js
+// v0.58 — flattenOneLevel (the v0.20 shared-helper precedent — gcdValues (line 831)
+// and rationalParts (line 2327) are plain module functions shared by two table
+// entries each; this one is shared by listStarFn and appendStarFn). Spreads each
+// list argument one level and wraps each non-list argument as a single element —
+// the appendFn body's spread idiom (line 365) generalized to accept non-lists.
+// Total function: no type errors possible (the appendFn 'append expects lists'
+// error at line 362 does NOT apply to the star variants — matching Racket, where
+// (list* 1 2) and (append* 1 2) are legal):
+function flattenOneLevel(args) {
+  const out = [];
+  for (const v of args) {
+    if (Array.isArray(v)) out.push(...v); // list → spread its elements
+    else out.push(v);                     // non-list → the element itself
+  }
+  return out;
+}
+
+// v0.58 — list* (Racket's list* — the at-least-1 arity in the formatFn shape
+// (const line 1891, arity line 1892 — a literal 'got 0', name-applied) + the
+// single-arg identity return (Racket's (list* 1) → 1 — the argument returned
+// as-is, list or not) + flattenOneLevel. Racket's improper result (list* 1 2) →
+// (1 . 2) is represented as the proper list (1 2) — the v0.42 cons precedent
+// (no Pair class; lists are JS arrays):
+const listStarFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'list* expects at least 1 argument, got 0'); // the formatFn at-least-N shape (line 1892), name-applied
+  if (args.length === 1) return args[0]; // Racket's (list* 1) → 1 — returned as-is, list or not
+  return flattenOneLevel(args);
+};
+```
+
+Semantics and check stack: at-least-1 arity in the `formatFn` shape (const line 1891, arity line 1892 — `if (args.length === 0) throw new SxprError('builtin', 'format expects at least 1 argument, got 0')` — a **literal** string `'got 0'`, not a template, because `formatFn` is the shipped at-least-N builtin (the v0.45 at-least-N shape); name-applied → `'list* expects at least 1 argument, got 0'`) + `if (args.length === 1) return args[0]` (Racket's `(list* 1)` → `1` — the argument returned as-is, list or not; the single-arg identity is Racket's own behavior, not a dialect divergence) + `return flattenOneLevel(args)` (the shared helper — spreads each list argument one level and wraps each non-list argument as a single element; total function — no type errors possible, the `appendFn` `'append expects lists'` error at line 362 does NOT apply to the star variants, matching Racket where `(list* 1 2)` is legal). Racket rows reproduced: `(list* 1 2)` → `(1 . 2)` → dialect `(1 2)` (the v0.42 cons precedent), `(list* 1 (quote (2 3)))` → `(1 2 3)`, `(list* 1 2 3)` → `(1 2 3)`, `(list* (quote (1 2)))` → `(1 2)` (the single-arg list row — the identity return passes `[1,2]` through as-is), `(list* 1)` → `1`.
+
+| call | result | note |
+|---|---|---|
+| `(list* 1 2)` | `(1 2)` | Racket's `(1 . 2)` → dialect `(1 2)` — the v0.42 cons precedent |
+| `(list* 1 (quote (2 3)))` | `(1 2 3)` | example line 3 — `flattenOneLevel([1,[2,3]])` → `[1,2,3]` |
+| `(list* 1 2 3)` | `(1 2 3)` | three non-list args → `[1,2,3]` |
+| `(list* (quote (1 2)))` | `(1 2)` | single-arg list row — `args.length === 1` → `args[0]` → `[1,2]` |
+| `(list* 1)` | `1` | example line 6 — Racket's `(list* 1)` → `1` |
+
+Table entry: `'list*': listStarFn,` (quoted key — the v0.34–v0.57 quoted-key table style).
+
+### v0.58.2 `append*` — Racket's append*: variadic with no arity error (src/builtins.js)
+
+The new const, appended after `listStarFn`:
+
+```js
+// v0.58 — append* (Racket's append* — variadic with NO arity error: the appendFn
+// precedent at line 360 (append validates element types, not count; append*
+// validates nothing) + the empty/single-arg identities + flattenOneLevel.
+// Racket's (append*) → () and (append* 1) → 1; the improper (append* '(1) 2) →
+// (1 . 2) is represented as the proper list (1 2) — the v0.42 cons precedent):
+const appendStarFn = (args) => {
+  if (args.length === 0) return []; // Racket's (append*) → ()
+  if (args.length === 1) return args[0]; // Racket's (append* 1) → 1 — returned as-is
+  return flattenOneLevel(args);
+};
+```
+
+Semantics and check stack: variadic with **no** arity error — the `appendFn` precedent (line 360: `append` validates element types, not count — its only check is the per-element `'append expects lists'` at line 362; `append*` validates nothing, because `flattenOneLevel` is a total function) + `if (args.length === 0) return []` (Racket's `(append*)` → `()` — the dialect renders `[]` as `()`) + `if (args.length === 1) return args[0]` (Racket's `(append* 1)` → `1` — the argument returned as-is, list or not) + `return flattenOneLevel(args)` (the §v0.58.1 shared helper). Racket rows reproduced: `(append* (quote (1)) (quote (2 3)))` → `(1 2 3)`, `(append* (quote (1)) 2)` → `(1 . 2)` → dialect `(1 2)` (the v0.42 cons precedent), `(append*)` → `()`, `(append* 1)` → `1`, `(append* (quote (1 2)))` → `(1 2)`.
+
+| call | result | note |
+|---|---|---|
+| `(append* (quote (1)) (quote (2 3)))` | `(1 2 3)` | example line 4 — `flattenOneLevel([[1],[2,3]])` → `[1,2,3]` |
+| `(append* (quote (1)) 2)` | `(1 2)` | Racket's `(1 . 2)` → dialect `(1 2)` — the v0.42 cons precedent |
+| `(append*)` | `()` | Racket's `(append*)` → `()` — `[]` renders as `()` |
+| `(append* 1)` | `1` | Racket's `(append* 1)` → `1` — the argument returned as-is |
+| `(append* (quote (1 2)))` | `(1 2)` | single-arg list row — `args.length === 1` → `args[0]` → `[1,2]` |
+
+Table entry: `'append*': appendStarFn,` (quoted key).
+
+### v0.58.3 `make-hash` — Racket's make-hash: pure alias of hashFn (src/builtins.js)
+
+The new const, appended after `appendStarFn`:
+
+```js
+// v0.58 — make-hash (Racket's make-hash — the v0.54 makeListFn pure-alias
+// precedent (line 2379): the hashFn 0-arg arity (line 202) name-swapped +
+// return new HashMap(). Documented divergence: Racket's (make-hash init)
+// init-list form is NOT supported — the shipped hashFn is 0-arg only (the
+// codebase-wins rule):
+const makeHashFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `make-hash expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 202), name-swapped
+  return new HashMap(); // the hashFn body verbatim
+};
+```
+
+Semantics and check stack: the `hashFn` 0-arg arity (line 202 — `if (args.length !== 0) throw new SxprError('builtin', \`hash expects 0 arguments, got ${args.length}\`)`) name-swapped → `` `make-hash expects 0 arguments, got ${args.length}` `` + `return new HashMap()` (the `hashFn` body verbatim — `new HashMap()` defaults to `new Map()`, so a fresh map is empty and `hash-size` → `0`). This is the v0.54 `makeListFn` pure-alias pattern (line 2379 — the source stack copied with the name swapped, NOT a shared reference: `makeListFn` copies `replicateFn`'s stack; `makeHashFn` copies `hashFn`'s stack). **Documented divergence (fixed by the brief):** Racket's `(make-hash init)` init-list form is NOT supported — the shipped `hashFn` is 0-arg only, so `make-hash` is 0-arg only (the codebase-wins rule — the spec documents the truth; `(make-hash 1)` errors rather than building a hash from an association list). Racket rows reproduced: `(make-hash)` → an empty hash; `(make-hash 1)` → error.
+
+| call | result | note |
+|---|---|---|
+| `(make-hash)` | a fresh `HashMap` | example line 1 via `(define h (make-hash))` — `define` is silent |
+| `(hash-size h)` | `0` | example line 2 — `new HashMap()` defaults to `new Map()` → size `0` |
+| `(hash-set! h 'k 42)` + `(hash-ref h 'k)` | `42` | the roundtrip row — `make-hash`'s result works with the shipped `hash-set!`/`hash-ref` |
+
+Table entry: `'make-hash': makeHashFn,` (quoted key).
+
+### v0.58.4 Table entries (273 → 276)
+
+`'list*': listStarFn,` · `'append*': appendStarFn,` · `'make-hash': makeHashFn,` — quoted keys, appended after `'regexp-quote': regexpQuoteFn,` (line 3026 — the table's last entry; the v0.34–v0.57 quoted-key table style). Table count: 273 → 276, verified by execution this session (the three consts and three entries were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 276).
+
+### v0.58.5 Exact-errors table (every v0.58 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `list*` | `(list*)` | `builtin: list* expects at least 1 argument, got 0` |
+| `make-hash` | `(make-hash 1)` | `builtin: make-hash expects 0 arguments, got 1` |
+
+Both rows verified by execution this session (the consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson). Both rows are phase `'builtin'` (the v0.12+ convention — the inline arity templates: the `formatFn` at-least-N literal shape name-applied for `list*`, the `hashFn` 0-arg template shape name-swapped for `make-hash`). **`append*` has no error rows by design** — it is variadic with no arity check and a total-function body (`flattenOneLevel` cannot throw), following the `appendFn` precedent where count is not validated (§v0.58.2).
+
+### v0.58.6 `examples/v58.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these six lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `define` line prints nothing and every other line is a `display` form, so no echo lines are emitted and no merge complications arise; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define h (make-hash))
+(display (hash-size h))
+(display (list* 1 (quote (2 3))))
+(display (append* (quote (1)) (quote (2 3))))
+(display (list* 1 2))
+(display (list* 1))
+```
+
+Pinned expected stdout — exactly 5 lines (the `define` line prints nothing):
+
+```
+0
+(1 2 3)
+(1 2 3)
+(1 2)
+1
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line: line 1 `(define h (makeHashFn([])))` → a fresh `HashMap`, `define` silent; line 2 `hashSizeFn([h])` → `h.map.size` → `0` → `display` → `0`; line 3 `listStarFn([1,[2,3]])` → `flattenOneLevel` → `[1,2,3]` → `(1 2 3)`; line 4 `appendStarFn([[1],[2,3]])` → `[1,2,3]` → `(1 2 3)`; line 5 `listStarFn([1,2])` → `[1,2]` → `(1 2)`; line 6 `listStarFn([1])` → `args[0]` → `1` → `1`. The v0.55 merge lesson (§v0.55.10) does not apply here: every non-`define` line is a `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each line contributes exactly its own `format(v) + '\n'` and nothing merges. Confirmed by execution this session: the program was run through `bin/sxpr.js` on a copy of the shipped module with the three consts and three table entries added — the captured stdout is `0\n(1 2 3)\n(1 2 3)\n(1 2)\n1\n`, exactly the five pinned lines. The v0.58 brief was pre-grounded against the shipped code this session (the live 273-key extraction plus the exact source bodies at lines 202/360/1891 — `hashFn`, `appendFn`, `formatFn`); every check stack is quoted in the brief and re-verified by direct read this session; the `Array.isArray`/spread/`push`/`HashMap` claims (ES1-standard or shipped-class facts) were checked this session and hold (the v0.53 lesson).
+
+### v0.58.7 v0.1–v0.57 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending three keys cannot break it (the §v0.13–§v0.57 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/liststar.test.js`: created in v0.58 — the §v0.58.1–§v0.58.3 battery (full description in the files table above); the v0.57 harness shape (`installGlobals({ write: () => {} })` + direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw, the v0.40 lesson).
+- `test/regexp.test.js` (the v0.57 battery), `test/bitwise.test.js` (v0.56), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.58 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `list*`, `append*`, `make-hash` in sorted position, all typed `builtin` (the §v0.12–§v0.57 precedent).
+- Full-suite verification this session: the v0.58 changes (the `flattenOneLevel` helper + three consts + three table entries) were applied to a copy of the shipped tree and `node --test` ran **1263 tests — 1263 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1263, the v0.57 `test/regexp.test.js` included; the new v0.58 test file adds its blocks on top when the coder lands them) — every v0.1–v0.57 test passes unchanged, so the three additions break nothing.
