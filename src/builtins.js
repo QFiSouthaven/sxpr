@@ -2206,6 +2206,61 @@ const inexactToExactFn = (args) => {
   return args[0]; // identity — the JS-number rationale
 };
 
+// v0.52 — exact-round (Racket's deprecated name for round — roundFn's exact stack
+// (line 317 — template-literal arity + checkNumberB + Math.round) with the name
+// swapped. Documented divergence: Racket rounds half-to-even (2.5 → 2); JS Math.round
+// rounds half-up (2.5 → 3, -2.5 → -2) — the alias inherits the dialect's Math.round
+// and the example pins follow the dialect.
+const exactRoundFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact-round expects 1 argument, got ${args.length}`);
+  checkNumberB('exact-round', args[0]);
+  return Math.round(args[0]);
+};
+
+// v0.52 — exact-truncate (Racket's deprecated name for truncate — truncateFn's exact
+// stack (line 1122) with the name swapped — the source's STRING-CONCAT arity form is
+// copied verbatim ('exact-truncate expects 1 argument, got ' + args.length), NOT a
+// template literal — the source's own shape wins). Math.trunc(-0.5) is -0 and format
+// renders it as 0 (JS String(-0) === '0').
+const exactTruncateFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', 'exact-truncate expects 1 argument, got ' + args.length);
+  checkNumberB('exact-truncate', args[0]);
+  return Math.trunc(args[0]);
+};
+
+// v0.52 — exact-floor (Racket's deprecated name for floor — floorFn's exact stack
+// (line 307, template-literal arity) with the name swapped + Math.floor).
+const exactFloorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact-floor expects 1 argument, got ${args.length}`);
+  checkNumberB('exact-floor', args[0]);
+  return Math.floor(args[0]);
+};
+
+// v0.52 — exact-ceiling (Racket's deprecated name for the dialect's ceil — ceilFn's
+// exact stack (line 312, template-literal arity) with the name swapped + Math.ceil).
+const exactCeilingFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact-ceiling expects 1 argument, got ${args.length}`);
+  checkNumberB('exact-ceiling', args[0]);
+  return Math.ceil(args[0]);
+};
+
+// v0.52 — negate (Racket's negate — the dialect's minus sign applied as a named
+// builtin). Inline template-literal arity + checkNumberB('negate', args[0]) +
+// return -args[0]; (negate 0) → -0 which format renders as 0 (String(-0) === '0').
+const negateFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `negate expects 1 argument, got ${args.length}`);
+  checkNumberB('negate', args[0]);
+  return -args[0];
+};
+
+// v0.52 — square (Racket's square). Inline template-literal arity +
+// checkNumberB('square', args[0]) + return args[0] * args[0].
+const squareFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `square expects 1 argument, got ${args.length}`);
+  checkNumberB('square', args[0]);
+  return args[0] * args[0];
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2592,6 +2647,12 @@ export const BUILTIN_TABLE = {
   'compose1': compose1Fn,
   'exact->inexact': exactToInexactFn,
   'inexact->exact': inexactToExactFn,
+  'exact-round': exactRoundFn,
+  'exact-truncate': exactTruncateFn,
+  'exact-floor': exactFloorFn,
+  'exact-ceiling': exactCeilingFn,
+  'negate': negateFn,
+  'square': squareFn,
 };
 
 export function installGlobals(opts = {}) {

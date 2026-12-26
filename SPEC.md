@@ -11692,3 +11692,270 @@ Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
 - `test/box.test.js` (the v0.50 battery), `test/port.test.js` (v0.49), `test/void.test.js` (v0.47), `test/finalnames.test.js` (v0.48): their consts (`boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`) stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.51 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `andmap`, `ormap`, `foldl`, `compose1`, `exact->inexact`, `inexact->exact` in sorted position, all typed `builtin` (the §v0.12–§v0.50 precedent).
 - Full-suite verification this session: the v0.51 changes (the six consts + six table entries) were applied to a copy of the shipped tree and `node --test` ran **1188 tests — 1188 pass, 0 fail** — every v0.1–v0.50 test passes unchanged, so the six additions break nothing; `test/aliases.test.js`'s own rows land on top when the coder creates it.
+
+## v0.52 — exact-round, exact-truncate, exact-floor, exact-ceiling, negate, square (Racket alias batch #2)
+
+**Scope.** v0.52 adds exactly six builtins — **`exact-round`** (`exactRoundFn` — Racket's deprecated name for `round`: `roundFn`'s exact stack (line 317 — template-literal arity + `checkNumberB` + `Math.round`) with the name swapped: inline arity `exact-round expects 1 argument, got <n>` + `checkNumberB('exact-round', args[0])` + `return Math.round(args[0])`; documented divergence: Racket rounds half-to-even (`2.5` → `2`), JS `Math.round` rounds half-up (`2.5` → `3`, and `-2.5` → `-2`) — the alias inherits the dialect's `Math.round`, and the example pins are derived from the dialect's own algorithm (`3` and `-2`), not from Racket's), **`exact-truncate`** (`exactTruncateFn` — Racket's deprecated name for `truncate`: `truncateFn`'s exact stack (line 1122) with the name swapped — the source's STRING-CONCAT arity form is copied verbatim (`'exact-truncate expects 1 argument, got ' + args.length`, NOT a template literal — the source's own shape wins) + `checkNumberB('exact-truncate', args[0])` + `return Math.trunc(args[0])`), **`exact-floor`** (`exactFloorFn` — Racket's deprecated name for `floor`: `floorFn`'s exact stack (line 307, template-literal arity) name-swapped + `checkNumberB('exact-floor', args[0])` + `return Math.floor(args[0])`), **`exact-ceiling`** (`exactCeilingFn` — Racket's deprecated name for the dialect's `ceil`: `ceilFn`'s exact stack (line 312, template-literal arity) name-swapped — `exact-ceiling expects 1 argument, got <n>` + `checkNumberB('exact-ceiling', args[0])` + `return Math.ceil(args[0])`), **`negate`** (`negateFn` — Racket's `negate`: the dialect's minus sign applied as a named builtin — a trivial new body: inline template-literal arity `negate expects 1 argument, got <n>` + `checkNumberB('negate', args[0])` + `return -args[0]`; `(negate 0)` → `-0` which `format` renders as `0` via `String()`) and **`square`** (`squareFn` — Racket's `square`: a trivial new body — inline template-literal arity `square expects 1 argument, got <n>` + `checkNumberB('square', args[0])` + `return args[0] * args[0]`). Four are pure aliases (the v0.51 alias-batch precedent: the source stack copied with the name swapped into the arity message) and two are trivial new bodies. All six are **pure functions**: no port access, no new value classes, no new module helpers (every check reuses existing helpers — `checkNumberB` line 300, `SxprError`, `format`), and no new error phase (every error uses the existing `'builtin'` phase — the v0.12+ convention). The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `exactRoundFn`, `exactTruncateFn`, `exactFloorFn`, `exactCeilingFn`, `negateFn`, `squareFn`. Table count: 240 → 246 (quoted keys — `'exact-round': exactRoundFn,` · `'exact-truncate': exactTruncateFn,` · `'exact-floor': exactFloorFn,` · `'exact-ceiling': exactCeilingFn,` · `'negate': negateFn,` · `'square': squareFn,` — appended after `'inexact->exact': inexactToExactFn,` at line 2594 — the v0.34–v0.51 quoted-key table style). §1–§7 and §v0.2–§v0.51 remain in force verbatim; this section extends §3.10 (builtin table: 240 → 246 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.51 (single-file version — the v0.48/v0.51 precedent: `src/index.js` needs no change because `test/mathaliases.test.js` imports only `installGlobals`/`runSource`/`SxprError`/`format`, all already exported by the barrel).
+
+**Files touched by v0.52** (every other path in the tree stays byte-identical to v0.51):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — six new consts `exactRoundFn` / `exactTruncateFn` / `exactFloorFn` / `exactCeilingFn` / `negateFn` / `squareFn` appended after `inexactToExactFn` (the v0.51 const, lines 2203–2207) and before the `// BUILTIN_TABLE entries:` comment (line 2209), per the §v0.19–§v0.51 named-const precedent; six entries appended to `BUILTIN_TABLE` (240 → 246, §v0.52.7); the 240 existing entries and every existing module helper byte-identical (the §v0.13–§v0.51 precedent); **no import change** — the six consts use only the existing line-1–line-4 imports (`SxprError` from `./errors.js`; `format` from `./ast.js`; `apply` from `./eval.js`) and the module-local `checkNumberB` (line 300) |
+| `test/mathaliases.test.js` | create — the §v0.52.1–§v0.52.6 batteries in one file (per the brief's fixed work-item list): value rows for all six (incl. the `(exact-round -2.5)` → `-2` JS-divergence row and `(negate 0)` → `0`) + four cross-check blocks (`exact-round`≡`round` over `[2.5, -2.5, 3, -3, 0]`, `exact-truncate`≡`truncate` over `[3.7, -3.7, 3]`, `exact-floor`≡`floor` over `[3.7, -3.7, 3]`, `exact-ceiling`≡`ceil` over `[3.2, -3.2, 3]` — the v0.51 `aliases.test.js` / v0.46 `positional.test.js` alias-test precedent: direct `env.get` calls on BOTH names over the same argument vectors asserting equal results, `Object.is` so the `-0` rows are exact) + error rows with exact messages for all six (the §v0.52.8 table — arity + type rows, raw rendering) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v52.sxpr` | create — the §v0.52.9 program (FIXED by the brief); header comment pins the 8-line expected stdout (the `;`-comment style of `examples/v51.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.51 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the six new names are auto-defined with no `bin` change (the §v0.13–§v0.51 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 240-key table).** `exact-round`, `exact-truncate`, `exact-floor`, `exact-ceiling`, `negate` and `square` are **NOT** existing `BUILTIN_TABLE` keys, and `exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.51 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct grep): `Object.keys(BUILTIN_TABLE).length` is **240** and membership checks for all six names return **false**. The table has `round`/`truncate`/`floor`/`ceil`/`sqrt` but no `exact-*` rounding forms (the only `exact-*` keys are the v0.51 arrow pair `exact->inexact`/`inexact->exact`), no `negate`, no `square` — confirming the orchestrator's check. Table count: 240 → 246 (verified by execution this session — the six consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 246).
+
+### v0.52.1 `exact-round` — Racket's deprecated name for round (src/builtins.js)
+
+The new const, appended after `inexactToExactFn` (the v0.51 const, lines 2203–2207) and before the `// BUILTIN_TABLE entries:` comment (line 2209):
+
+```js
+// v0.52 — exact-round (Racket's deprecated name for round — roundFn's exact stack
+// (line 317 — template-literal arity + checkNumberB + Math.round) with the name
+// swapped. Documented divergence: Racket rounds half-to-even (2.5 → 2); JS Math.round
+// rounds half-up (2.5 → 3, -2.5 → -2) — the alias inherits the dialect's Math.round
+// and the example pins follow the dialect.
+const exactRoundFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact-round expects 1 argument, got ${args.length}`);
+  checkNumberB('exact-round', args[0]);
+  return Math.round(args[0]);
+};
+```
+
+Semantics and check stack: `roundFn`'s exact stack (line 317 — template-literal arity + `checkNumberB` + `Math.round`) with the name swapped into the arity message: inline arity `exact-round expects 1 argument, got <n>` → `checkNumberB('exact-round', args[0])` (the v0.12 builtin-phase number check, line 300 — message `exact-round expects a number, got <format(v)>`) → `return Math.round(args[0])`. Racket's `exact-round` is the deprecated name for `round`; the alias documents it. **Documented dialect divergence:** Racket rounds half-to-even (`round(2.5)` → `2`), JS `Math.round` rounds half-up (`2.5` → `3`; `-2.5` → `-2` — JS rounds the half toward +∞). The alias inherits the dialect's `Math.round`, and the example pins are derived from the dialect's own algorithm (`3` and `-2`), not from Racket's. On `-2.5` the two dialects agree (Racket's half-to-even also yields `-2`); on `2.5` they diverge (`3` here vs Racket's `2`) — the divergence is documented, not corrected.
+
+| call | result | note |
+|---|---|---|
+| `(exact-round 2.5)` | `3` | example program line 1 — JS half-up; Racket's half-to-even would give `2` (documented divergence) |
+| `(exact-round -2.5)` | `-2` | example program line 2 — JS `Math.round(-2.5)` → `-2`; Racket's half-to-even also gives `-2` — the dialects agree on this row |
+| `(round 2.5)` | `3` | the source builtin — identical result (cross-check) |
+| `(round -2.5)` | `-2` | the source builtin — identical result (cross-check) |
+
+Table entry: `'exact-round': exactRoundFn,` (quoted key — the v0.34–v0.51 quoted-key table style).
+
+### v0.52.2 `exact-truncate` — Racket's deprecated name for truncate (src/builtins.js)
+
+The new const, appended after `exactRoundFn`:
+
+```js
+// v0.52 — exact-truncate (Racket's deprecated name for truncate — truncateFn's exact
+// stack (line 1122) with the name swapped — the source's STRING-CONCAT arity form is
+// copied verbatim ('exact-truncate expects 1 argument, got ' + args.length), NOT a
+// template literal — the source's own shape wins). Math.trunc(-0.5) is -0 and format
+// renders it as 0 (JS String(-0) === '0').
+const exactTruncateFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', 'exact-truncate expects 1 argument, got ' + args.length);
+  checkNumberB('exact-truncate', args[0]);
+  return Math.trunc(args[0]);
+};
+```
+
+Semantics and check stack: `truncateFn`'s exact stack (line 1122) with the name swapped. The arity message is built by **STRING CONCATENATION** — `'exact-truncate expects 1 argument, got ' + args.length` — the exact form the source uses (the v0.27 `truncateFn` is the rounding family's one string-concat member; `floorFn`/`ceilFn`/`roundFn` use template literals). The alias copies the source's own shape verbatim rather than normalizing to a template literal — the source's shape wins (the v0.51 `foldlFn` lift-from-`fold` precedent: the lifted const keeps the source's helper choices). Then `checkNumberB('exact-truncate', args[0])` → `exact-truncate expects a number, got <format(v)>` → `return Math.trunc(args[0])`. Racket's `exact-truncate` is the deprecated name for `truncate`; the alias documents it. `Math.trunc(-0.5)` is `-0` and `format` renders it as `0` (JS `String(-0) === '0'` — the v0.27 `-0` rendering note, inherited by the alias).
+
+| call | result | note |
+|---|---|---|
+| `(exact-truncate -3.7)` | `-3` | example program line 3 — toward-zero rounding |
+| `(exact-truncate 3.7)` | `3` | toward-zero on the positive side |
+| `(exact-truncate -0.5)` | `0` | value is `-0`; `format` renders `String(-0)` → `0` (the v0.27 `-0` note) |
+| `(truncate -3.7)` | `-3` | the source builtin — identical result (cross-check) |
+
+Table entry: `'exact-truncate': exactTruncateFn,` (quoted key).
+
+### v0.52.3 `exact-floor` — Racket's deprecated name for floor (src/builtins.js)
+
+The new const, appended after `exactTruncateFn`:
+
+```js
+// v0.52 — exact-floor (Racket's deprecated name for floor — floorFn's exact stack
+// (line 307, template-literal arity) with the name swapped + Math.floor).
+const exactFloorFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact-floor expects 1 argument, got ${args.length}`);
+  checkNumberB('exact-floor', args[0]);
+  return Math.floor(args[0]);
+};
+```
+
+Semantics and check stack: `floorFn`'s exact stack (line 307, template-literal arity) with the name swapped: inline arity `exact-floor expects 1 argument, got <n>` → `checkNumberB('exact-floor', args[0])` → `exact-floor expects a number, got <format(v)>` → `return Math.floor(args[0])`. Racket's `exact-floor` is the deprecated name for `floor`; the alias documents it.
+
+| call | result | note |
+|---|---|---|
+| `(exact-floor -3.7)` | `-4` | example program line 4 — floor rounds toward −∞ |
+| `(exact-floor 3.7)` | `3` | floor on the positive side |
+| `(floor -3.7)` | `-4` | the source builtin — identical result (cross-check) |
+
+Table entry: `'exact-floor': exactFloorFn,` (quoted key).
+
+### v0.52.4 `exact-ceiling` — Racket's deprecated name for the dialect's ceil (src/builtins.js)
+
+The new const, appended after `exactFloorFn`:
+
+```js
+// v0.52 — exact-ceiling (Racket's deprecated name for the dialect's ceil — ceilFn's
+// exact stack (line 312, template-literal arity) with the name swapped + Math.ceil).
+const exactCeilingFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact-ceiling expects 1 argument, got ${args.length}`);
+  checkNumberB('exact-ceiling', args[0]);
+  return Math.ceil(args[0]);
+};
+```
+
+Semantics and check stack: `ceilFn`'s exact stack (line 312, template-literal arity) with the name swapped — `exact-ceiling expects 1 argument, got <n>` → `checkNumberB('exact-ceiling', args[0])` → `exact-ceiling expects a number, got <format(v)>` → `return Math.ceil(args[0])`. Racket's `exact-ceiling` is the deprecated name for `ceiling`; the dialect's name is `ceil` (v0.12), so `exact-ceiling` is the dialect's `ceil` under Racket's name — the alias documents it.
+
+| call | result | note |
+|---|---|---|
+| `(exact-ceiling 3.2)` | `4` | example program line 5 — ceiling rounds toward +∞ |
+| `(exact-ceiling -3.2)` | `-3` | ceiling on the negative side |
+| `(ceil 3.2)` | `4` | the source builtin — identical result (cross-check) |
+
+Table entry: `'exact-ceiling': exactCeilingFn,` (quoted key).
+
+### v0.52.5 `negate` — Racket's negate: the dialect's minus sign as a named builtin (src/builtins.js)
+
+The new const, appended after `exactCeilingFn` — a trivial new body (not an alias of an existing const; the dialect's `-` is the variadic `fold('-', args)` entry, not a unary const to copy):
+
+```js
+// v0.52 — negate (Racket's negate — the dialect's minus sign applied as a named
+// builtin). Inline template-literal arity + checkNumberB('negate', args[0]) +
+// return -args[0]; (negate 0) → -0 which format renders as 0 (String(-0) === '0').
+const negateFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `negate expects 1 argument, got ${args.length}`);
+  checkNumberB('negate', args[0]);
+  return -args[0];
+};
+```
+
+Semantics and check stack: inline template-literal arity `negate expects 1 argument, got <n>` (the rounding-family inline-arity style — `floorFn`/`ceilFn`/`roundFn`'s shape, not `strArity`) → `checkNumberB('negate', args[0])` → `negate expects a number, got <format(v)>` → `return -args[0]`. Racket's `negate` is the named unary minus; the dialect's minus sign applied to a single operand. `(negate 0)` → `-0`, which `format` renders as `0` (JS `String(-0) === '0'` — the v0.27 `-0` rendering note, same as `truncate`'s).
+
+| call | result | note |
+|---|---|---|
+| `(negate 5)` | `-5` | example program line 6 |
+| `(negate -3.5)` | `3.5` | example program line 7 |
+| `(negate 0)` | `0` | value is `-0`; `format` renders `String(-0)` → `0` |
+| `(- 5)` | `-5` | the dialect's unary minus — same value (the `-` entry is the variadic `fold`, not a const; no cross-check const exists) |
+
+Table entry: `'negate': negateFn,` (quoted key).
+
+### v0.52.6 `square` — Racket's square (src/builtins.js)
+
+The new const, appended after `negateFn` — a trivial new body:
+
+```js
+// v0.52 — square (Racket's square). Inline template-literal arity +
+// checkNumberB('square', args[0]) + return args[0] * args[0].
+const squareFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `square expects 1 argument, got ${args.length}`);
+  checkNumberB('square', args[0]);
+  return args[0] * args[0];
+};
+```
+
+Semantics and check stack: inline template-literal arity `square expects 1 argument, got <n>` → `checkNumberB('square', args[0])` → `square expects a number, got <format(v)>` → `return args[0] * args[0]`. Racket's `square` multiplies its argument by itself; the dialect has no existing `square` const (the v0.40 lesson re-verified: the table has `sqrt` but no `square`), so this is a new trivial body, not an alias.
+
+| call | result | note |
+|---|---|---|
+| `(square 7)` | `49` | example program line 8 (`define v52`) / line 9 (`display v52`) |
+| `(square -3)` | `9` | negative input — `(-3) * (-3)` → `9` |
+| `(square 0)` | `0` | `0 * 0` → `0` (no `-0` here — `0 * 0` is `+0`) |
+
+Table entry: `'square': squareFn,` (quoted key).
+
+### v0.52.7 Table entries (240 → 246)
+
+`'exact-round': exactRoundFn,` · `'exact-truncate': exactTruncateFn,` · `'exact-floor': exactFloorFn,` · `'exact-ceiling': exactCeilingFn,` · `'negate': negateFn,` · `'square': squareFn,` — quoted keys, appended after `'inexact->exact': inexactToExactFn,` (line 2594 — the table's last entry; the v0.34–v0.51 quoted-key table style). Table count: 240 → 246, verified by execution this session (the six consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 246).
+
+### v0.52.8 Exact-errors table (every v0.52 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `exact-round` | `(exact-round)` | `builtin: exact-round expects 1 argument, got 0` |
+| `exact-round` | `(exact-round 1 2)` | `builtin: exact-round expects 1 argument, got 2` |
+| `exact-round` | `(exact-round 1 2 3)` | `builtin: exact-round expects 1 argument, got 3` |
+| `exact-round` | `(exact-round "x")` | `builtin: exact-round expects a number, got x` |
+| `exact-round` | `(exact-round (quote a))` | `builtin: exact-round expects a number, got a` |
+| `exact-round` | `(exact-round (quote ()))` | `builtin: exact-round expects a number, got ()` |
+| `exact-round` | `(exact-round #t)` | `builtin: exact-round expects a number, got #t` |
+| `exact-round` | `(exact-round (void))` | `builtin: exact-round expects a number, got #<void>` |
+| `exact-truncate` | `(exact-truncate)` | `builtin: exact-truncate expects 1 argument, got 0` |
+| `exact-truncate` | `(exact-truncate 1 2)` | `builtin: exact-truncate expects 1 argument, got 2` |
+| `exact-truncate` | `(exact-truncate 1 2 3)` | `builtin: exact-truncate expects 1 argument, got 3` |
+| `exact-truncate` | `(exact-truncate "x")` | `builtin: exact-truncate expects a number, got x` |
+| `exact-truncate` | `(exact-truncate (quote a))` | `builtin: exact-truncate expects a number, got a` |
+| `exact-truncate` | `(exact-truncate (quote ()))` | `builtin: exact-truncate expects a number, got ()` |
+| `exact-truncate` | `(exact-truncate #t)` | `builtin: exact-truncate expects a number, got #t` |
+| `exact-truncate` | `(exact-truncate (void))` | `builtin: exact-truncate expects a number, got #<void>` |
+| `exact-floor` | `(exact-floor)` | `builtin: exact-floor expects 1 argument, got 0` |
+| `exact-floor` | `(exact-floor 1 2)` | `builtin: exact-floor expects 1 argument, got 2` |
+| `exact-floor` | `(exact-floor 1 2 3)` | `builtin: exact-floor expects 1 argument, got 3` |
+| `exact-floor` | `(exact-floor "x")` | `builtin: exact-floor expects a number, got x` |
+| `exact-floor` | `(exact-floor (quote a))` | `builtin: exact-floor expects a number, got a` |
+| `exact-floor` | `(exact-floor (quote ()))` | `builtin: exact-floor expects a number, got ()` |
+| `exact-floor` | `(exact-floor #t)` | `builtin: exact-floor expects a number, got #t` |
+| `exact-floor` | `(exact-floor (void))` | `builtin: exact-floor expects a number, got #<void>` |
+| `exact-ceiling` | `(exact-ceiling)` | `builtin: exact-ceiling expects 1 argument, got 0` |
+| `exact-ceiling` | `(exact-ceiling 1 2)` | `builtin: exact-ceiling expects 1 argument, got 2` |
+| `exact-ceiling` | `(exact-ceiling 1 2 3)` | `builtin: exact-ceiling expects 1 argument, got 3` |
+| `exact-ceiling` | `(exact-ceiling "x")` | `builtin: exact-ceiling expects a number, got x` |
+| `exact-ceiling` | `(exact-ceiling (quote a))` | `builtin: exact-ceiling expects a number, got a` |
+| `exact-ceiling` | `(exact-ceiling (quote ()))` | `builtin: exact-ceiling expects a number, got ()` |
+| `exact-ceiling` | `(exact-ceiling #t)` | `builtin: exact-ceiling expects a number, got #t` |
+| `exact-ceiling` | `(exact-ceiling (void))` | `builtin: exact-ceiling expects a number, got #<void>` |
+| `negate` | `(negate)` | `builtin: negate expects 1 argument, got 0` |
+| `negate` | `(negate 1 2)` | `builtin: negate expects 1 argument, got 2` |
+| `negate` | `(negate 1 2 3)` | `builtin: negate expects 1 argument, got 3` |
+| `negate` | `(negate "x")` | `builtin: negate expects a number, got x` |
+| `negate` | `(negate (quote a))` | `builtin: negate expects a number, got a` |
+| `negate` | `(negate (quote ()))` | `builtin: negate expects a number, got ()` |
+| `negate` | `(negate #t)` | `builtin: negate expects a number, got #t` |
+| `negate` | `(negate (void))` | `builtin: negate expects a number, got #<void>` |
+| `square` | `(square)` | `builtin: square expects 1 argument, got 0` |
+| `square` | `(square 1 2)` | `builtin: square expects 1 argument, got 2` |
+| `square` | `(square 1 2 3)` | `builtin: square expects 1 argument, got 3` |
+| `square` | `(square "x")` | `builtin: square expects a number, got x` |
+| `square` | `(square (quote a))` | `builtin: square expects a number, got a` |
+| `square` | `(square (quote ()))` | `builtin: square expects a number, got ()` |
+| `square` | `(square #t)` | `builtin: square expects a number, got #t` |
+| `square` | `(square (void))` | `builtin: square expects a number, got #<void>` |
+
+All 48 rows are `'builtin'` phase (the v0.12+ inline-arity + `checkNumberB` convention — the `floorFn`/`ceilFn`/`roundFn` template-literal shape for `exact-round`/`exact-floor`/`exact-ceiling`/`negate`/`square`, and `truncateFn`'s string-concat shape for `exact-truncate` — each with the name swapped). **No value-side error rows exist beyond the type rows**: each builtin rejects exactly the non-number argument; `exact-round`/`exact-truncate`/`exact-floor`/`exact-ceiling`/`negate`/`square` accept every JS number (incl. `-0`, `NaN`, `±Infinity` — `format` renders them per the v0.12 number contract). All 48 rows verified by execution this session (the six consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson — and `runSource`). Note: `exact-truncate`'s arity message is built by **string concatenation** in the source (`'exact-truncate expects 1 argument, got ' + args.length` — the shape copied verbatim from `truncateFn` line 1122), not a template literal; the rendered message is identical in shape to the template-literal form.
+
+### v0.52.9 `examples/v52.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `(define v52 (square 7))` line prints nothing; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (exact-round 2.5))
+(display (exact-round -2.5))
+(display (exact-truncate -3.7))
+(display (exact-floor -3.7))
+(display (exact-ceiling 3.2))
+(display (negate 5))
+(display (negate -3.5))
+(define v52 (square 7))
+(display v52)
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+3
+-2
+-3
+-4
+4
+-5
+3.5
+49
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the six consts and six table entries were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `3\n-2\n-3\n-4\n4\n-5\n3.5\n49\n`, matching the brief's eight pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `exactRoundFn([2.5])` → `Math.round(2.5)` → `3` → `format` → `3` (JS half-up — Racket's half-to-even would give `2`; the documented divergence, pins follow the dialect); line 2 `exactRoundFn([-2.5])` → `Math.round(-2.5)` → `-2` → `-2` (JS rounds the half toward +∞; Racket's half-to-even also yields `-2` — the dialects agree on this row); line 3 `exactTruncateFn([-3.7])` → `Math.trunc(-3.7)` → `-3` → `-3`; line 4 `exactFloorFn([-3.7])` → `Math.floor(-3.7)` → `-4` → `-4`; line 5 `exactCeilingFn([3.2])` → `Math.ceil(3.2)` → `4` → `4`; line 6 `negateFn([5])` → `-5` → `-5`; line 7 `negateFn([-3.5])` → `3.5` → `3.5` (`String(3.5)`); line 8 `(define v52 (squareFn([7])))` → `7 * 7` → `49`, `define` prints nothing (the §5 echo rule); line 9 `(display v52)` → `format(49)` → `49`. The v0.52 brief was pre-grounded against the shipped code this session: `roundFn` (line 317), `truncateFn` (line 1122 — its string-concat arity form), `floorFn` (line 307) and `ceilFn` (line 312) were read this session; all six alias names confirmed absent via the full 240-key extraction plus a grep over `src/builtins.js`.
+
+### v0.52.10 v0.1–v0.51 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending six keys cannot break it (the §v0.13–§v0.51 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/mathaliases.test.js`: created in v0.52 — the §v0.52.1–§v0.52.6 batteries in one file (per the brief's fixed work-item list), the direct + `runSource` shape (the §v0.51 `test/aliases.test.js` precedent — `import { installGlobals, runSource, SxprError, format } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; `const run = (src) => { const out = []; runSource(src, { write: (s) => out.push(s) }); return out.join(''); }`; `throws` defaults `phase = 'builtin'`). The alias-test pattern: direct `env.get` calls on BOTH names over the same argument vectors asserting equal results (the v0.51 `aliases.test.js` / v0.46 `positional.test.js` cross-check precedent — `Object.is` so the `-0` rows are exact) plus `runSource` rows. Value rows: `exact-round` over `2.5`/`-2.5`/`3`/`-3`/`0` (incl. the `(exact-round -2.5)` → `-2` JS-divergence row); `exact-truncate` over `-3.7`/`3.7`/`-0.5` (the `-0` → `0` rendering row); `exact-floor` over `-3.7`/`3.7`; `exact-ceiling` over `3.2`/`-3.2`; `negate` over `5`/`-3.5`/`0` (the `(negate 0)` → `0` row); `square` over `7`/`-3`/`0`. The four cross-check blocks: `exact-round`≡`round` over `[2.5, -2.5, 3, -3, 0]`, `exact-truncate`≡`truncate` over `[3.7, -3.7, 3]`, `exact-floor`≡`floor` over `[3.7, -3.7, 3]`, `exact-ceiling`≡`ceil` over `[3.2, -3.2, 3]` — each pair called with the same array argument vector, results asserted equal (and the error messages asserted name-swapped-equal). Error rows: the §v0.52.8 table — arity rows for all six names (correct array-call shape — `env.get('negate')([])` → `got 0`, never `got undefined`, the §v0.21 call-shape lesson), type rows with raw renderings (strings raw — `got x`, never `"x"`, the v0.40 lesson), all via direct `env.get` calls AND `runSource`; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message.
+- `test/aliases.test.js` (the v0.51 battery), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/void.test.js` (v0.47), `test/finalnames.test.js` (v0.48): their consts (`andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`) stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.52 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `exact-round`, `exact-truncate`, `exact-floor`, `exact-ceiling`, `negate`, `square` in sorted position, all typed `builtin` (the §v0.12–§v0.51 precedent).
+- Full-suite verification this session: the v0.52 changes (the six consts + six table entries) were applied to a copy of the shipped tree and `node --test` ran **1200 tests — 1200 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count includes `test/aliases.test.js`'s 12 rows on top of the v0.51 spec's 1188) — every v0.1–v0.51 test passes unchanged, so the six additions break nothing; `test/mathaliases.test.js`'s own rows land on top when the coder creates it.

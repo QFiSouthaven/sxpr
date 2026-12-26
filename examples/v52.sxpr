@@ -1,0 +1,22 @@
+; v52.sxpr — v0.52 feature tour (SPEC.md §v0.52)
+; Run: node bin/sxpr.js examples/v52.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (the (define v52 (square 7)) line prints nothing):
+; 3
+; -2
+; -3
+; -4
+; 4
+; -5
+; 3.5
+; 49
+
+(display (exact-round 2.5))
+(display (exact-round -2.5))
+(display (exact-truncate -3.7))
+(display (exact-floor -3.7))
+(display (exact-ceiling 3.2))
+(display (negate 5))
+(display (negate -3.5))
+(define v52 (square 7))
+(display v52)
