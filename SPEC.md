@@ -14537,3 +14537,252 @@ Pinned expected stdout — exactly 12 lines (the `define` line prints nothing):
 - `test/longtail.test.js`: created in v0.62 — the §v0.62.1–§v0.62.9 battery (full row list in the workItems brief and the §v0.62.11 table); the v0.61 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw).
 - Every other v0.1–v0.61 test (`test/bytes.test.js` v0.61, `test/hashext.test.js`/`test/hash-set-star` rows v0.60, `test/system.test.js` v0.59, `test/liststar.test.js` v0.58, `test/regexp.test.js` v0.57, `test/bitwise.test.js` v0.56, `test/output.test.js` + `test/numberpredicates2.test.js` v0.55, `test/numden.test.js` + `test/constructors.test.js` v0.54, `test/numberpredicates.test.js` + `test/removal.test.js` v0.53, `test/mathaliases.test.js` v0.52, `test/aliases.test.js` v0.51, `test/box.test.js` v0.50 and the rest): their consts stay byte-identical → pass. v0.62 touches no shared helper (`deepEqual`, `format`, `eqValues`, `listArity`, `checkListArg`, `checkNumberB` all unchanged) — the nine consts are pure additions, so `test/box.test.js`, `test/memq.test.js`, `test/remove.test.js`/`test/removal.test.js` and `test/bytes.test.js` rows are unaffected.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.62 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the nine new names in sorted position, typed `builtin` (the §v0.12–§v0.61 precedent).
+
+## v0.63 — math functions (sin, cos, tan, asin, acos, atan, log, exp, log2, log10, sinh, cosh, tanh, cbrt, hypot)
+
+**Scope.** v0.63's feature set is FIXED by the brief at fifteen Racket math-function names — `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, `log2`, `log10`, `sinh`, `cosh`, `tanh`, `cbrt`, `hypot` — "all new logic (no aliases), single-file (src/builtins.js only)". The table's math surface today is `sqrt`, `expt`, `square` (v0.52), `cube` (v0.62), `gcd`, `lcm`, `quotient`, `remainder`, `modulo`, `floor`, `ceiling`, `round`, `truncate`, the `exact-*` family and `number->string`/`string->number` — with NO trigonometric, exponential or logarithmic function. Racket has `sin`/`cos`/`tan`/`asin`/`acos`/`atan`/`log`/`exp`/`log2`/`log10`/`sinh`/`cosh`/`tanh`/`cbrt`/`hypot` — this version ships all fifteen. `src/builtins.js` gains fifteen new consts and fifteen new quoted `BUILTIN_TABLE` entries, taking the table from **300 → 315**; every existing builtin and its exact error messages is preserved verbatim. `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.62 — v0.63 adds no value class, no `format()` branch and no barrel export (the §v0.13–§v0.62 precedent: `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the fifteen new names with no `bin` change). The fifteen const names are FIXED by the orchestrator: `sinFn`, `cosFn`, `tanFn`, `asinFn`, `acosFn`, `atanFn`, `logFn`, `expFn`, `log2Fn`, `log10Fn`, `sinhFn`, `coshFn`, `tanhFn`, `cbrtFn`, `hypotFn`.
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61/v0.62 correction-history precedent).** **Zero corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count and v0.60's four-name collision remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61 and v0.62 shipped zero). Every claim in the brief was verified against the shipped runtime by execution this session (the v0.53/v0.60/v0.61/v0.62 verification practice): the JS API claims — all fifteen `Math` functions used here (`sin`/`cos`/`tan`/`asin`/`acos`/`atan`/`atan2`/`log`/`log2`/`log10`/`exp`/`sinh`/`cosh`/`tanh`/`cbrt`/`hypot`) are standard ES6/ES2015+ (the v0.53 lesson — every JS API claim in a launch brief is checked against the shipped runtime), and all fifteen pinned example values were **executed** this session: `Math.sin(0)` → `0`, `Math.cos(0)` → `1`, `Math.tan(0)` → `0`, `Math.asin(0)` → `0`, `Math.acos(1)` → `0`, `Math.atan(0)` → `0`, `Math.log(1)` → `0`, `Math.exp(0)` → `1`, `Math.log2(8)` → `3`, `Math.log10(1000)` → `3`, `Math.sinh(0)` → `0`, `Math.cosh(0)` → `1`, `Math.tanh(0)` → `0`, `Math.cbrt(8)` → `2`, `Math.hypot(3, 4)` → `5` — all fifteen exact integers in V8, matching the brief's pinned list line for line; the extra test values also executed — `Math.atan2(1, 1)` → `0.7853981633974483`, `Math.log(8) / Math.log(2)` → `3` (exact), `Math.hypot(3, 4, 12)` → `13` (exact), `Math.sin(1)` → `0.8414709848078965`; the domain values also executed — `Math.asin(2)` → `NaN`, `Math.acos(2)` → `NaN`, `Math.log(-1)` → `NaN`, `Math.log(0)` → `-Infinity` (recognized by the v0.53 `nan?`/`infinite?` predicates — §v0.63.5); the table count (the v0.51 count lesson — `Object.keys(BUILTIN_TABLE).length` via node import → **300**, matching the brief's live extraction: the v0.60 281-key list plus the v0.61 bytes ten plus the v0.62 long-tail nine); the line citations — `checkNumberB` line 303 ✓ (the v0.12 helper, name-applied in all fifteen consts); `cubeFn` — the brief cites "line 2834", which is the const's comment line; the const itself is line 2837 (the v0.57–v0.62 comment-line citation precedent covers it ✓) — its inline template-literal arity line (line 2838) and `checkNumberB` call (line 2839) are the 1-arg shape replicated twelve times in §v0.63.1; `makeBytesFn` line 2730 ✓ — its at-least-1 literal (line 2731) and at-most-2 template (line 2732) are the `atan`/`log` arity shape (§v0.63.2/§v0.63.3); `bytesAppendFn` line 2822 ✓ — its per-arg `for (const v of args)` loop (line 2823) is the `hypot` check-loop shape (§v0.63.4); `nanQFn` line 2283 / `infiniteQFn` line 2291 ✓ — the v0.53 predicates that recognize the domain-divergence results. The v0.61 raw-string rule carries: every v0.63 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 82).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 300 keys (the v0.60 281-key list plus the v0.61 bytes ten plus the v0.62 long-tail nine) and claims none of the fifteen v0.63 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 300** — matching the brief's live extraction — and membership for all fifteen names is **free**: `sin` → false, `cos` → false, `tan` → false, `asin` → false, `acos` → false, `atan` → false, `log` → false, `exp` → false, `log2` → false, `log10` → false, `sinh` → false, `cosh` → false, `tanh` → false, `cbrt` → false, `hypot` → false. The fifteen FIXED const names are likewise free — `sinFn`, `cosFn`, `tanFn`, `asinFn`, `acosFn`, `atanFn`, `logFn`, `expFn`, `log2Fn`, `log10Fn`, `sinhFn`, `coshFn`, `tanhFn`, `cbrtFn`, `hypotFn` — 0 occurrences each in `src/builtins.js` (grep this session). Fifteen new consts → fifteen new entries, 300 → 315.
+
+**Files touched by v0.63** (every other path in the tree stays byte-identical to v0.62):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — fifteen new consts appended after `bytesLessFn` (line 2949) and before the `// BUILTIN_TABLE entries:` comment (line 2951), per the §v0.19–§v0.62 named-const precedent; fifteen quoted entries appended to `BUILTIN_TABLE` after `'bytes<?': bytesLessFn,` (line 3396 — the table's last entry; 300 → 315, §v0.63.6); every other existing builtin, const and module helper byte-for-byte |
+| `test/mathfns.test.js` | create — the §v0.63 battery (full row list in the workItems brief and the §v0.63.7 table); the v0.62 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw) |
+| `examples/v63.sxpr` | create — the §v0.63.8 program (FIXED by the brief); header comment pins the 15-line expected stdout (the `;`-comment style of `examples/v62.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.62 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the fifteen new names are auto-defined with no `bin` change (the §v0.13–§v0.62 precedent); v0.63 adds no value class, no `format()` branch and no barrel export |
+
+### v0.63.1 The 1-arg group — twelve consts (`sinFn`, `cosFn`, `tanFn`, `asinFn`, `acosFn`, `expFn`, `log2Fn`, `log10Fn`, `sinhFn`, `coshFn`, `tanhFn`, `cbrtFn`) — the v0.62 `cubeFn` const (line 2837) replicated twelve times
+
+Each of the twelve consts is `cubeFn`'s const copied exactly — its inline template-literal arity (`X expects 1 argument, got ${args.length}`, the cubeFn line 2838 form) and its `checkNumberB('X', args[0])` call (the v0.12 helper at line 303, name-applied — `X expects a number, got <format(v)>`, strings raw) — with the body's `args[0] ** 3` replaced by the name's `Math` call. The representative const (`sinFn`) is below; the other eleven consts are byte-identical modulo their name and their `Math` call:
+
+```js
+// v0.63 — sin (Racket's sin — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.sin(args[0])). Inline template-literal
+// arity + checkNumberB('sin', args[0]) (the v0.12 helper at line 303, name-applied —
+// `sin expects a number, got <format(v)>`, strings raw).
+const sinFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sin expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('sin', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.sin(args[0]); // Math.sin(0) → 0, Math.sin(1) → 0.8414709848078965 (executed this session)
+};
+```
+
+The twelve names, their consts, their return expressions and their pinned rows (every value executed this session; the pin column is the `examples/v63.sxpr` line, the JS-equality column is the test's second row `env.get('X')([1]) === Math.X(1)`):
+
+| builtin | const | return expression | pinned row | JS-equality row |
+|---|---|---|---|---|
+| `sin` | `sinFn` | `Math.sin(args[0])` | `(sin 0)` → `0` | `env.get('sin')([1]) === Math.sin(1)` → `0.8414709848078965` |
+| `cos` | `cosFn` | `Math.cos(args[0])` | `(cos 0)` → `1` | `env.get('cos')([1]) === Math.cos(1)` |
+| `tan` | `tanFn` | `Math.tan(args[0])` | `(tan 0)` → `0` | `env.get('tan')([1]) === Math.tan(1)` |
+| `asin` | `asinFn` | `Math.asin(args[0])` | `(asin 0)` → `0` | `env.get('asin')([1]) === Math.asin(1)` |
+| `acos` | `acosFn` | `Math.acos(args[0])` | `(acos 1)` → `0` | `env.get('acos')([1]) === Math.acos(1)` (same arg — the pin and the equality row merge into one row) |
+| `exp` | `expFn` | `Math.exp(args[0])` | `(exp 0)` → `1` | `env.get('exp')([1]) === Math.exp(1)` |
+| `log2` | `log2Fn` | `Math.log2(args[0])` | `(log2 8)` → `3` (exact) | `env.get('log2')([1]) === Math.log2(1)` → `0` |
+| `log10` | `log10Fn` | `Math.log10(args[0])` | `(log10 1000)` → `3` (exact) | `env.get('log10')([1]) === Math.log10(1)` → `0` |
+| `sinh` | `sinhFn` | `Math.sinh(args[0])` | `(sinh 0)` → `0` | `env.get('sinh')([1]) === Math.sinh(1)` |
+| `cosh` | `coshFn` | `Math.cosh(args[0])` | `(cosh 0)` → `1` | `env.get('cosh')([1]) === Math.cosh(1)` |
+| `tanh` | `tanhFn` | `Math.tanh(args[0])` | `(tanh 0)` → `0` | `env.get('tanh')([1]) === Math.tanh(1)` |
+| `cbrt` | `cbrtFn` | `Math.cbrt(args[0])` | `(cbrt 8)` → `2` (exact) | `env.get('cbrt')([1]) === Math.cbrt(1)` → `1` |
+
+### v0.63.2 `atan` — const `atanFn` (the v0.61 `makeBytesFn` at line 2730 — the at-least-1 + at-most-2 arity shape, name-applied)
+
+`makeBytesFn`'s arity pair copied with the name applied — the at-least-1 literal (the line 2731 form, `'atan expects at least 1 argument, got 0'`) + the at-most-2 template (the line 2732 form, `` `atan expects at most 2 arguments, got ${args.length}` ``) — then both args number-checked a-before-b (the `exptFn` line 333 order), then the 1-arg/2-arg split (Racket's `(atan y x)` argument roles: the dialect's `(atan x y)` puts the first arg in atan2's x slot and the second in its y slot):
+
+```js
+// v0.63 — atan (Racket's atan — the 1-arg arc-tangent plus the 2-arg quadrant form).
+// The v0.61 makeBytesFn (line 2730) arity shape, name-applied: the at-least-1 literal
+// (line 2731 form) + the at-most-2 template (line 2732 form). Both args number-checked
+// a-before-b (the exptFn line 333 convention); 1 arg → Math.atan(x);
+// 2 args → Math.atan2(y, x) (Racket's two-arg (atan y x)).
+const atanFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'atan expects at least 1 argument, got 0'); // the at-least-N literal shape (makeBytesFn line 2731), name-applied
+  if (args.length > 2) throw new SxprError('builtin', `atan expects at most 2 arguments, got ${args.length}`); // the at-most shape (makeBytesFn line 2732), name-applied
+  checkNumberB('atan', args[0]); // a BEFORE b — pinned (the exptFn line 333 convention); `atan expects a number, got <format(v)>`, strings raw
+  if (args.length === 2) checkNumberB('atan', args[1]); // b checked only when supplied
+  return args.length === 1 ? Math.atan(args[0]) : Math.atan2(args[1], args[0]); // Math.atan(0) → 0; Math.atan2(1, 1) → 0.7853981633974483 (executed this session)
+};
+```
+
+Racket rows: `(atan 0)` → `0`; `(atan 1 1)` → `Math.atan2(1, 1)` → `0.7853981633974483` (π/4 — executed this session; the symmetric pair pins the call without pinning the argument order).
+
+### v0.63.3 `log` — const `logFn` (the same makeBytesFn arity shape, name-applied; Racket's `(log x base)`)
+
+```js
+// v0.63 — log (Racket's log — natural log, plus the two-arg (log x base) form).
+// The v0.61 makeBytesFn (line 2730) arity shape, name-applied: the at-least-1 literal
+// (line 2731 form) + the at-most-2 template (line 2732 form). Both args number-checked
+// a-before-b (the exptFn line 333 convention); 1 arg → Math.log(x);
+// 2 args → Math.log(x) / Math.log(base) (Racket's (log x base)).
+const logFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'log expects at least 1 argument, got 0'); // the at-least-N literal shape (makeBytesFn line 2731), name-applied
+  if (args.length > 2) throw new SxprError('builtin', `log expects at most 2 arguments, got ${args.length}`); // the at-most shape (makeBytesFn line 2732), name-applied
+  checkNumberB('log', args[0]); // a BEFORE b — pinned; `log expects a number, got <format(v)>`, strings raw
+  if (args.length === 2) checkNumberB('log', args[1]); // base checked only when supplied
+  return args.length === 1 ? Math.log(args[0]) : Math.log(args[0]) / Math.log(args[1]); // Math.log(1) → 0; Math.log(8) / Math.log(2) → 3 exact (executed this session)
+};
+```
+
+Racket rows: `(log 1)` → `0`; `(log 8 2)` → `Math.log(8) / Math.log(2)` → `3` exact (executed this session). Domain: `(log -1)` → `NaN`, `(log 0)` → `-Infinity` (§v0.63.5).
+
+### v0.63.4 `hypot` — const `hypotFn` (the at-least-N shape at count 2 + the v0.61 `bytesAppendFn` per-arg loop at line 2823)
+
+The at-least-N arity in the `formatFn` template form (line 1892) with the count replaced 1 → 2 — the template-literal form renders both possible failing counts (`got 0` and `got 1`); the per-arg check loop is `bytesAppendFn`'s shape (line 2823) with the shared `checkNumberB` (line 303) as the loop body — first offending arg wins:
+
+```js
+// v0.63 — hypot (Racket's hypot — the n-ary square root of the sum of squares).
+// The at-least-N arity in the formatFn template form (line 1892), count 1 → 2 —
+// `hypot expects at least 2 arguments, got <n>` renders both `got 0` and `got 1`;
+// every arg number-checked in order (the v0.61 bytesAppendFn per-arg loop shape,
+// line 2823, with checkNumberB — line 303 — as the body); return Math.hypot(...args)
+// (JS variadic — Racket's (hypot a b ...) ✓).
+const hypotFn = (args) => {
+  if (args.length < 2) throw new SxprError('builtin', `hypot expects at least 2 arguments, got ${args.length}`); // the at-least-N template form (formatFn line 1892), count 1 → 2
+  for (const v of args) checkNumberB('hypot', v); // the bytesAppendFn per-arg loop shape (line 2823) — `hypot expects a number, got <format(v)>`, strings raw, first offending arg wins
+  return Math.hypot(...args); // Math.hypot(3, 4) → 5; Math.hypot(3, 4, 12) → 13 (both exact — executed this session)
+};
+```
+
+Racket rows: `(hypot 3 4)` → `5` (exact — executed); `(hypot 3 4 12)` → `Math.hypot(3, 4, 12)` → `13` (exact — executed).
+
+### v0.63.5 Domain divergence (documented — the v0.53 predicate precedent)
+
+The dialect has no complex numbers (the v0.55 `complex?` fact — every dialect number is a JS float). Where Racket returns a complex or an exact result, the JS `Math` functions return `NaN`/`-Infinity`, and the v0.53 predicate tower (`nanQFn` line 2283, `infiniteQFn` line 2291) recognizes the results. Unlike `sqrtFn` (line 325), which throws `sqrt: domain error: <v>` for a negative input, the v0.63 functions have no domain gate — the shared shape is "return the Math call" (FIXED by the brief):
+
+| expression | dialect result (executed this session) | Racket result | recognized by |
+|---|---|---|---|
+| `(asin 2)` | `NaN` (`Math.asin(2)` → `NaN`) | a complex number (the dialect has none) | `(nan? (asin 2))` → `#t` |
+| `(acos 2)` | `NaN` (`Math.acos(2)` → `NaN`) | a complex number (the dialect has none) | `(nan? (acos 2))` → `#t` |
+| `(log -1)` | `NaN` (`Math.log(-1)` → `NaN`) | a complex number (the dialect has none) | `(nan? (log -1))` → `#t` |
+| `(log 0)` | `-Infinity` (`Math.log(0)` → `-Infinity`) | `-inf.0` | `(infinite? (log 0))` → `#t` |
+
+### v0.63.6 Table entries (300 → 315)
+
+Fifteen quoted entries appended after `'bytes<?': bytesLessFn,` (line 3396 — the table's last entry), in headline order:
+
+```js
+  'sin': sinFn,
+  'cos': cosFn,
+  'tan': tanFn,
+  'asin': asinFn,
+  'acos': acosFn,
+  'atan': atanFn,
+  'log': logFn,
+  'exp': expFn,
+  'log2': log2Fn,
+  'log10': log10Fn,
+  'sinh': sinhFn,
+  'cosh': coshFn,
+  'tanh': tanhFn,
+  'cbrt': cbrtFn,
+  'hypot': hypotFn,
+```
+
+### v0.63.7 Exact-errors table (every v0.63 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `sin` | `(sin)` | `builtin: sin expects 1 argument, got 0` |
+| `sin` | `(sin 1 2)` | `builtin: sin expects 1 argument, got 2` |
+| `sin` | `(sin "x")` | `builtin: sin expects a number, got x` — raw (the v0.61 raw-string rule) |
+| `cos` | `(cos)` | `builtin: cos expects 1 argument, got 0` |
+| `cos` | `(cos 1 2)` | `builtin: cos expects 1 argument, got 2` |
+| `cos` | `(cos "x")` | `builtin: cos expects a number, got x` — raw |
+| `tan` | `(tan)` | `builtin: tan expects 1 argument, got 0` |
+| `tan` | `(tan 1 2)` | `builtin: tan expects 1 argument, got 2` |
+| `tan` | `(tan "x")` | `builtin: tan expects a number, got x` — raw |
+| `asin` | `(asin)` | `builtin: asin expects 1 argument, got 0` |
+| `asin` | `(asin 1 2)` | `builtin: asin expects 1 argument, got 2` |
+| `asin` | `(asin "x")` | `builtin: asin expects a number, got x` — raw |
+| `acos` | `(acos)` | `builtin: acos expects 1 argument, got 0` |
+| `acos` | `(acos 1 2)` | `builtin: acos expects 1 argument, got 2` |
+| `acos` | `(acos "x")` | `builtin: acos expects a number, got x` — raw |
+| `exp` | `(exp)` | `builtin: exp expects 1 argument, got 0` |
+| `exp` | `(exp 1 2)` | `builtin: exp expects 1 argument, got 2` |
+| `exp` | `(exp "x")` | `builtin: exp expects a number, got x` — raw |
+| `log2` | `(log2)` | `builtin: log2 expects 1 argument, got 0` |
+| `log2` | `(log2 1 2)` | `builtin: log2 expects 1 argument, got 2` |
+| `log2` | `(log2 "x")` | `builtin: log2 expects a number, got x` — raw |
+| `log10` | `(log10)` | `builtin: log10 expects 1 argument, got 0` |
+| `log10` | `(log10 1 2)` | `builtin: log10 expects 1 argument, got 2` |
+| `log10` | `(log10 "x")` | `builtin: log10 expects a number, got x` — raw |
+| `sinh` | `(sinh)` | `builtin: sinh expects 1 argument, got 0` |
+| `sinh` | `(sinh 1 2)` | `builtin: sinh expects 1 argument, got 2` |
+| `sinh` | `(sinh "x")` | `builtin: sinh expects a number, got x` — raw |
+| `cosh` | `(cosh)` | `builtin: cosh expects 1 argument, got 0` |
+| `cosh` | `(cosh 1 2)` | `builtin: cosh expects 1 argument, got 2` |
+| `cosh` | `(cosh "x")` | `builtin: cosh expects a number, got x` — raw |
+| `tanh` | `(tanh)` | `builtin: tanh expects 1 argument, got 0` |
+| `tanh` | `(tanh 1 2)` | `builtin: tanh expects 1 argument, got 2` |
+| `tanh` | `(tanh "x")` | `builtin: tanh expects a number, got x` — raw |
+| `cbrt` | `(cbrt)` | `builtin: cbrt expects 1 argument, got 0` |
+| `cbrt` | `(cbrt 1 2)` | `builtin: cbrt expects 1 argument, got 2` |
+| `cbrt` | `(cbrt "x")` | `builtin: cbrt expects a number, got x` — raw |
+| `atan` | `(atan)` | `builtin: atan expects at least 1 argument, got 0` |
+| `atan` | `(atan 1 1 1)` | `builtin: atan expects at most 2 arguments, got 3` |
+| `atan` | `(atan "x" 1)` | `builtin: atan expects a number, got x` — a's check precedes b's |
+| `atan` | `(atan 1 "x")` | `builtin: atan expects a number, got x` |
+| `log` | `(log)` | `builtin: log expects at least 1 argument, got 0` |
+| `log` | `(log 1 2 3)` | `builtin: log expects at most 2 arguments, got 3` |
+| `log` | `(log "x" 2)` | `builtin: log expects a number, got x` — a's check precedes b's |
+| `log` | `(log 1 "x")` | `builtin: log expects a number, got x` |
+| `hypot` | `(hypot)` | `builtin: hypot expects at least 2 arguments, got 0` |
+| `hypot` | `(hypot 3)` | `builtin: hypot expects at least 2 arguments, got 1` |
+| `hypot` | `(hypot "x" 3)` | `builtin: hypot expects a number, got x` — first offending arg |
+| `hypot` | `(hypot 3 "x")` | `builtin: hypot expects a number, got x` |
+
+All rows are phase `'builtin'` (every v0.63 check is an inline `SxprError('builtin', …)` template or the `checkNumberB` helper, which is builtin-phase). String values render raw in every message (ast.js line 82 — the v0.61 correction carries). The twelve 1-arg names use the cubeFn/squareFn inline template arity form; `atan`/`log` use the makeBytesFn at-least-1 literal + at-most-2 template pair; `hypot` uses the at-least-N template at count 2.
+
+### v0.63.8 `examples/v63.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these fifteen lines (the §5 echo rule echoes every top-level form except `define` and `display`; the program has NO `define` lines — every line is a `display` form, so each line contributes exactly its own `format(v) + '\n'` and nothing merges; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (sin 0))
+(display (cos 0))
+(display (tan 0))
+(display (asin 0))
+(display (acos 1))
+(display (atan 0))
+(display (log 1))
+(display (exp 0))
+(display (log2 8))
+(display (log10 1000))
+(display (sinh 0))
+(display (cosh 0))
+(display (tanh 0))
+(display (cbrt 8))
+(display (hypot 3 4))
+```
+
+Pinned expected stdout — exactly 15 lines:
+
+```
+0
+1
+0
+0
+0
+0
+0
+1
+3
+3
+0
+1
+0
+2
+5
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session: line 1 `sinFn([0])` → `Math.sin(0)` → `0`; line 2 `cosFn([0])` → `Math.cos(0)` → `1`; line 3 `tanFn([0])` → `Math.tan(0)` → `0`; line 4 `asinFn([0])` → `Math.asin(0)` → `0`; line 5 `acosFn([1])` → `Math.acos(1)` → `0`; line 6 `atanFn([0])` → `Math.atan(0)` → `0`; line 7 `logFn([1])` → `Math.log(1)` → `0`; line 8 `expFn([0])` → `Math.exp(0)` → `1`; line 9 `log2Fn([8])` → `Math.log2(8)` → `3` (exact); line 10 `log10Fn([1000])` → `Math.log10(1000)` → `3` (exact); line 11 `sinhFn([0])` → `Math.sinh(0)` → `0`; line 12 `coshFn([0])` → `Math.cosh(0)` → `1`; line 13 `tanhFn([0])` → `Math.tanh(0)` → `0`; line 14 `cbrtFn([8])` → `Math.cbrt(8)` → `2` (exact); line 15 `hypotFn([3, 4])` → `Math.hypot(3, 4)` → `5` (exact). All fifteen values are exact integers in V8 (executed this session), so `format` renders each as its bare integer form and nothing merges — every line is a `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips.
+
+### v0.63.9 v0.1–v0.62 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending fifteen keys cannot break it (the §v0.13–§v0.62 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/mathfns.test.js`: created in v0.63 — the §v0.63 battery (full row list in the workItems brief and the §v0.63.7 table); the v0.62 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw).
+- Every other v0.1–v0.62 test (`test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61, `test/hashext.test.js`/`test/hash-set-star` rows v0.60, `test/system.test.js` v0.59, `test/liststar.test.js` v0.58, `test/regexp.test.js` v0.57, `test/bitwise.test.js` v0.56, `test/output.test.js` + `test/numberpredicates2.test.js` v0.55, `test/numden.test.js` + `test/constructors.test.js` v0.54, `test/numberpredicates.test.js` + `test/removal.test.js` v0.53, `test/mathaliases.test.js` v0.52, `test/aliases.test.js` v0.51, `test/box.test.js` v0.50 and the rest): their consts stay byte-identical → pass. v0.63 touches no shared helper (`deepEqual`, `format`, `eqValues`, `listArity`, `checkListArg`, `checkNumberB` all unchanged) — the fifteen consts are pure additions, so `test/builtins.test.js`'s `sqrt`/`expt` rows and `test/numberpredicates.test.js`'s `nan?`/`infinite?` rows (which the §v0.63.5 domain rows reuse) are unaffected.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.63 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the fifteen new names in sorted position, typed `builtin` (the §v0.12–§v0.62 precedent).

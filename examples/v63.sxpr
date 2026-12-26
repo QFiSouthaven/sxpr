@@ -1,0 +1,35 @@
+; v63.sxpr — v0.63 feature tour (SPEC.md §v0.63)
+; Run: node bin/sxpr.js examples/v63.sxpr
+; Pinned expected stdout — exactly the 15 lines after this comment block
+; (the program has no define lines; every line is a display form, so no §5 echo lines are emitted and nothing merges):
+; 0
+; 1
+; 0
+; 0
+; 0
+; 0
+; 0
+; 1
+; 3
+; 3
+; 0
+; 1
+; 0
+; 2
+; 5
+
+(display (sin 0))
+(display (cos 0))
+(display (tan 0))
+(display (asin 0))
+(display (acos 1))
+(display (atan 0))
+(display (log 1))
+(display (exp 0))
+(display (log2 8))
+(display (log10 1000))
+(display (sinh 0))
+(display (cosh 0))
+(display (tanh 0))
+(display (cbrt 8))
+(display (hypot 3 4))

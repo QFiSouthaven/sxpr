@@ -2948,6 +2948,164 @@ const bytesLessFn = (args) => {
   return a.data.length < b.data.length; // no differing byte — a strict prefix is less; equal lengths → #f
 };
 
+// v0.63 — sin (Racket's sin — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.sin(args[0])). Inline template-literal
+// arity + checkNumberB('sin', args[0]) (the v0.12 helper at line 303, name-applied —
+// `sin expects a number, got <format(v)>`, strings raw).
+const sinFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sin expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('sin', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.sin(args[0]); // Math.sin(0) → 0, Math.sin(1) → 0.8414709848078965 (executed this session)
+};
+
+// v0.63 — cos (Racket's cos — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.cos(args[0])). Inline template-literal
+// arity + checkNumberB('cos', args[0]) (the v0.12 helper at line 303, name-applied —
+// `cos expects a number, got <format(v)>`, strings raw).
+const cosFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `cos expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('cos', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.cos(args[0]); // Math.cos(0) → 1 (executed this session)
+};
+
+// v0.63 — tan (Racket's tan — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.tan(args[0])). Inline template-literal
+// arity + checkNumberB('tan', args[0]) (the v0.12 helper at line 303, name-applied —
+// `tan expects a number, got <format(v)>`, strings raw).
+const tanFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `tan expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('tan', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.tan(args[0]); // Math.tan(0) → 0 (executed this session)
+};
+
+// v0.63 — asin (Racket's asin — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.asin(args[0])). Inline template-literal
+// arity + checkNumberB('asin', args[0]) (the v0.12 helper at line 303, name-applied —
+// `asin expects a number, got <format(v)>`, strings raw).
+const asinFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `asin expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('asin', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.asin(args[0]); // Math.asin(0) → 0 (executed this session)
+};
+
+// v0.63 — acos (Racket's acos — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.acos(args[0])). Inline template-literal
+// arity + checkNumberB('acos', args[0]) (the v0.12 helper at line 303, name-applied —
+// `acos expects a number, got <format(v)>`, strings raw).
+const acosFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `acos expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('acos', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.acos(args[0]); // Math.acos(1) → 0 (executed this session)
+};
+
+// v0.63 — atan (Racket's atan — the 1-arg arc-tangent plus the 2-arg quadrant form).
+// The v0.61 makeBytesFn (line 2730) arity shape, name-applied: the at-least-1 literal
+// (line 2731 form) + the at-most-2 template (line 2732 form). Both args number-checked
+// a-before-b (the exptFn line 333 convention); 1 arg → Math.atan(x);
+// 2 args → Math.atan2(y, x) (Racket's two-arg (atan y x)).
+const atanFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'atan expects at least 1 argument, got 0'); // the at-least-N literal shape (makeBytesFn line 2731), name-applied
+  if (args.length > 2) throw new SxprError('builtin', `atan expects at most 2 arguments, got ${args.length}`); // the at-most shape (makeBytesFn line 2732), name-applied
+  checkNumberB('atan', args[0]); // a BEFORE b — pinned (the exptFn line 333 convention); `atan expects a number, got <format(v)>`, strings raw
+  if (args.length === 2) checkNumberB('atan', args[1]); // b checked only when supplied
+  return args.length === 1 ? Math.atan(args[0]) : Math.atan2(args[1], args[0]); // Math.atan(0) → 0; Math.atan2(1, 1) → 0.7853981633974483 (executed this session)
+};
+
+// v0.63 — log (Racket's log — natural log, plus the two-arg (log x base) form).
+// The v0.61 makeBytesFn (line 2730) arity shape, name-applied: the at-least-1 literal
+// (line 2731 form) + the at-most-2 template (line 2732 form). Both args number-checked
+// a-before-b (the exptFn line 333 convention); 1 arg → Math.log(x);
+// 2 args → Math.log(x) / Math.log(base) (Racket's (log x base)).
+const logFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'log expects at least 1 argument, got 0'); // the at-least-N literal shape (makeBytesFn line 2731), name-applied
+  if (args.length > 2) throw new SxprError('builtin', `log expects at most 2 arguments, got ${args.length}`); // the at-most shape (makeBytesFn line 2732), name-applied
+  checkNumberB('log', args[0]); // a BEFORE b — pinned; `log expects a number, got <format(v)>`, strings raw
+  if (args.length === 2) checkNumberB('log', args[1]); // base checked only when supplied
+  return args.length === 1 ? Math.log(args[0]) : Math.log(args[0]) / Math.log(args[1]); // Math.log(1) → 0; Math.log(8) / Math.log(2) → 3 exact (executed this session)
+};
+
+// v0.63 — exp (Racket's exp — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.exp(args[0])). Inline template-literal
+// arity + checkNumberB('exp', args[0]) (the v0.12 helper at line 303, name-applied —
+// `exp expects a number, got <format(v)>`, strings raw).
+const expFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exp expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('exp', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.exp(args[0]); // Math.exp(0) → 1 (executed this session)
+};
+
+// v0.63 — log2 (Racket's log2 — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.log2(args[0])). Inline template-literal
+// arity + checkNumberB('log2', args[0]) (the v0.12 helper at line 303, name-applied —
+// `log2 expects a number, got <format(v)>`, strings raw).
+const log2Fn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `log2 expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('log2', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.log2(args[0]); // Math.log2(8) → 3 exact (executed this session)
+};
+
+// v0.63 — log10 (Racket's log10 — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.log10(args[0])). Inline template-literal
+// arity + checkNumberB('log10', args[0]) (the v0.12 helper at line 303, name-applied —
+// `log10 expects a number, got <format(v)>`, strings raw).
+const log10Fn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `log10 expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('log10', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.log10(args[0]); // Math.log10(1000) → 3 exact (executed this session)
+};
+
+// v0.63 — sinh (Racket's sinh — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.sinh(args[0])). Inline template-literal
+// arity + checkNumberB('sinh', args[0]) (the v0.12 helper at line 303, name-applied —
+// `sinh expects a number, got <format(v)>`, strings raw).
+const sinhFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `sinh expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('sinh', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.sinh(args[0]); // Math.sinh(0) → 0 (executed this session)
+};
+
+// v0.63 — cosh (Racket's cosh — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.cosh(args[0])). Inline template-literal
+// arity + checkNumberB('cosh', args[0]) (the v0.12 helper at line 303, name-applied —
+// `cosh expects a number, got <format(v)>`, strings raw).
+const coshFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `cosh expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('cosh', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.cosh(args[0]); // Math.cosh(0) → 1 (executed this session)
+};
+
+// v0.63 — tanh (Racket's tanh — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.tanh(args[0])). Inline template-literal
+// arity + checkNumberB('tanh', args[0]) (the v0.12 helper at line 303, name-applied —
+// `tanh expects a number, got <format(v)>`, strings raw).
+const tanhFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `tanh expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('tanh', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.tanh(args[0]); // Math.tanh(0) → 0 (executed this session)
+};
+
+// v0.63 — cbrt (Racket's cbrt — the v0.62 cubeFn (line 2837) const verbatim with the
+// name swapped and the cube replaced by Math.cbrt(args[0])). Inline template-literal
+// arity + checkNumberB('cbrt', args[0]) (the v0.12 helper at line 303, name-applied —
+// `cbrt expects a number, got <format(v)>`, strings raw).
+const cbrtFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `cbrt expects 1 argument, got ${args.length}`); // cubeFn's inline 1-arg arity (line 2838), name-swapped
+  checkNumberB('cbrt', args[0]); // cubeFn's number check (line 2839), name-applied
+  return Math.cbrt(args[0]); // Math.cbrt(8) → 2 exact (executed this session)
+};
+
+// v0.63 — hypot (Racket's hypot — the n-ary square root of the sum of squares).
+// The at-least-N arity in the formatFn template form (line 1892), count 1 → 2 —
+// `hypot expects at least 2 arguments, got <n>` renders both `got 0` and `got 1`;
+// every arg number-checked in order (the v0.61 bytesAppendFn per-arg loop shape,
+// line 2823, with checkNumberB — line 303 — as the body); return Math.hypot(...args)
+// (JS variadic — Racket's (hypot a b ...) ✓).
+const hypotFn = (args) => {
+  if (args.length < 2) throw new SxprError('builtin', `hypot expects at least 2 arguments, got ${args.length}`); // the at-least-N template form (formatFn line 1892), count 1 → 2
+  for (const v of args) checkNumberB('hypot', v); // the bytesAppendFn per-arg loop shape (line 2823) — `hypot expects a number, got <format(v)>`, strings raw, first offending arg wins
+  return Math.hypot(...args); // Math.hypot(3, 4) → 5; Math.hypot(3, 4, 12) → 13 (both exact — executed this session)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3394,6 +3552,21 @@ export const BUILTIN_TABLE = {
   'current-seconds': currentSecondsFn,
   'current-inexact-monotonic-milliseconds': currentInexactMonotonicMillisecondsFn,
   'bytes<?': bytesLessFn,
+  'sin': sinFn,
+  'cos': cosFn,
+  'tan': tanFn,
+  'asin': asinFn,
+  'acos': acosFn,
+  'atan': atanFn,
+  'log': logFn,
+  'exp': expFn,
+  'log2': log2Fn,
+  'log10': log10Fn,
+  'sinh': sinhFn,
+  'cosh': coshFn,
+  'tanh': tanhFn,
+  'cbrt': cbrtFn,
+  'hypot': hypotFn,
 };
 
 export function installGlobals(opts = {}) {
