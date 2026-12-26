@@ -2830,6 +2830,124 @@ const bytesAppendFn = (args) => {
   return new Bytes(out); // zero args → total 0 → #u() — the v0.58 append* zero-arg precedent
 };
 
+// v0.62 — cube (Racket's cube — the v0.52 squareFn (line 2261) const verbatim with the
+// square replaced by a cube: `args[0] * args[0]` becomes `args[0] ** 3`). Inline
+// template-literal arity + checkNumberB('cube', args[0]) (the v0.12 helper at line 303,
+// name-applied — `cube expects a number, got <format(v)>`, strings raw).
+const cubeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `cube expects 1 argument, got ${args.length}`); // squareFn's inline 1-arg arity (line 2262), name-swapped
+  checkNumberB('cube', args[0]); // squareFn's number check (line 2263), name-applied
+  return args[0] ** 3; // 3 ** 3 → 27, (-2) ** 3 → -8, 1.5 ** 3 → 3.375 (all three verified by execution this session)
+};
+
+// v0.62 — memv (Racket's memv — the v0.32 memqFn (line 1320) const verbatim with the
+// comparison swapped: `eqValues(x, lst[i])` → `deepEqual(x, lst[i])` — the shipped eqv?
+// implementation (eqvQFn line 2056 is itself deepEqual(args[0], args[1]) — the §v0.48
+// eqv? ≡ equal? fact). The return convention is memq's verbatim: the sublist from the
+// first match, or #f. x is NEVER type-checked — the memqFn/memberFn precedent.
+const memvFn = (args) => {
+  listArity('memv', args, 2); // `memv expects 2 arguments, got <n>` — the v0.2 helper, memq's wording with the name swapped
+  const [x, lst] = args; // x NEVER type-checked — the memq precedent
+  checkListArg('memv', '', lst); // `memv expects a list, got <format(lst)>` — the v0.2 helper, name swapped
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(x, lst[i])) return lst.slice(i); // eqv? rules (the eqvQFn line 2056 body) — the memq loop with eqValues swapped for deepEqual
+  }
+  return false; // absent (or empty list) → #f — memq's return convention verbatim
+};
+
+// v0.62 — remv* (Racket's remv* — the list-of-items variant of the shipped remv (line 2301)).
+// The inline 2-arg arity (the brief's pinned shape — byte-identical to listArity's
+// composition); the items check is inline with the appendFn line 362 wording shape,
+// name-applied ('a list of items' — the type word is slot-specific); the lst check calls
+// checkListArg (the shipped remove/remv wording convention); the comparison is the shipped
+// remv's — deepEqual (the v0.48 eqv? ≡ equal? fact).
+const remvStarFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remv* expects 2 arguments, got ${args.length}`); // the inline 2-arg arity shape, name-applied
+  const [items, lst] = args;
+  if (!Array.isArray(items)) throw new SxprError('builtin', `remv* expects a list of items, got ${format(items)}`); // the appendFn line 362 wording shape, name-applied — items checked BEFORE lst
+  checkListArg('remv*', '', lst); // `remv* expects a list, got <format(lst)>` — the v0.2 helper, the remove/remv convention
+  return lst.filter((el) => !items.some((item) => deepEqual(el, item))); // NEW array; every element eqv? to ANY item dropped (the remv comparison — el first, the remvFn `deepEqual(el, x)` argument order)
+};
+
+// v0.62 — remq* (Racket's remq* — the list-of-items variant of the shipped remq (line 2314)).
+// The §v0.62.3 stack (inline 2-arg arity + inline items check + checkListArg), name-applied,
+// with the comparison set to the shipped remq's eqValues (the §v0.17.1 eq? rules).
+const remqStarFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remq* expects 2 arguments, got ${args.length}`); // the inline 2-arg arity shape, name-applied
+  const [items, lst] = args;
+  if (!Array.isArray(items)) throw new SxprError('builtin', `remq* expects a list of items, got ${format(items)}`); // the appendFn line 362 wording shape, name-applied
+  checkListArg('remq*', '', lst); // `remq* expects a list, got <format(lst)>` — the v0.2 helper
+  return lst.filter((el) => !items.some((item) => eqValues(el, item))); // the remq comparison (eqValues — el first, the remqFn argument order)
+};
+
+// v0.62 — remove* (Racket's remove* — the list-of-items variant of the shipped remove
+// (line 861)). The §v0.62.3 stack (inline 2-arg arity + inline items check + checkListArg),
+// name-applied, with the comparison set to the shipped remove's deepEqual (the v0.11
+// equal? semantics — the v0.48 eqv? ≡ equal? fact makes this body identical to remvStarFn's
+// apart from the name — the v0.53 remv/remove duplication precedent).
+const removeStarFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remove* expects 2 arguments, got ${args.length}`); // the inline 2-arg arity shape, name-applied
+  const [items, lst] = args;
+  if (!Array.isArray(items)) throw new SxprError('builtin', `remove* expects a list of items, got ${format(items)}`); // the appendFn line 362 wording shape, name-applied
+  checkListArg('remove*', '', lst); // `remove* expects a list, got <format(lst)>` — the v0.2 helper
+  return lst.filter((el) => !items.some((item) => deepEqual(el, item))); // the remove comparison (deepEqual — el first, the removeFn `deepEqual(el, x)` argument order)
+};
+
+// v0.62 — box-cas! (Racket's box-cas! — compare-and-set). The v0.50 setBoxFn (line 2136)
+// stack with the arity count replaced (2 → 3) and the mutation gated on eq?: inline 3-arg
+// arity (the setBoxFn inline form, line 2137, count replaced) + the setBoxFn receiver-check
+// wording (line 2138), name-applied + the setBoxFn immutable-box wording (line 2139),
+// wording mirrored name-applied + the eqValues gate (the shipped eq? comparator at line 672
+// that eqFn wraps) + return #t/#f (Racket's box-cas! returns a boolean — NOT the VOID
+// set-box! returns; the brief's pinned return contract).
+const boxCasFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `box-cas! expects 3 arguments, got ${args.length}`); // the setBoxFn inline arity form (line 2137), count 2 → 3, name-applied
+  if (!(args[0] instanceof Box)) throw new SxprError('builtin', `box-cas! expects a box, got ${format(args[0])}`); // setBoxFn's receiver-check wording (line 2138), name-applied
+  if (!args[0].mutable) throw new SxprError('builtin', 'box-cas!: box is immutable'); // setBoxFn's immutable-box handling (line 2139), wording mirrored name-applied
+  if (!eqValues(args[0].value, args[1])) return false; // (unbox b) eq? old — the shipped eq? comparator; no mutation, #f
+  args[0].value = args[2]; // set b.value = new — the setBoxFn mutation line (line 2140)
+  return true; // Racket's (box-cas! b old new) → #t on success
+};
+
+// v0.62 — current-seconds (Racket's current-seconds — integer seconds since epoch). The
+// hashFn 0-arg arity form (line 205) / the v0.59 currentInexactMillisecondsFn shape
+// (line 2692), name-applied + return Math.floor(Date.now() / 1000). The value is the wall
+// clock — not pinnable; pinned via `(number? (current-seconds))` → `#t` (the v0.59 clock
+// pinning precedent; the expression executed this session returns a JS number).
+const currentSecondsFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `current-seconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 205), name-applied
+  return Math.floor(Date.now() / 1000); // integer seconds since epoch — Racket's current-seconds
+};
+
+// v0.62 — current-inexact-monotonic-milliseconds (Racket's current-inexact-monotonic-
+// milliseconds — a monotonic timer). The hashFn 0-arg arity form (line 205), name-applied +
+// return performance.now() — the architect's pick over process.hrtime.bigint()/1e6 (both
+// standard; performance.now() returns a JS number directly, no BigInt coercion — the v0.59
+// Date.now() shape precedent). Divergence: Racket's origin is unspecified; the dialect's
+// performance.now() counts from process start — the value is unpinnable, pinned via
+// `(number? ...)` → `#t` (the v0.59 clock precedent).
+const currentInexactMonotonicMillisecondsFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `current-inexact-monotonic-milliseconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 205), name-applied
+  return performance.now(); // float ms since process start — monotonic
+};
+
+// v0.62 — bytes<? (Racket's bytes<? — completes the v0.61 bytes=? pair). The v0.61
+// bytesEqualFn (line 2789) shape — the inline 2-arg arity (line 2790) + the a-before-b
+// Bytes checks (lines 2792–2793) with the 'expects bytes, got <format(v)>' wording,
+// name-applied — with the equality loop replaced by the lexicographic compare: the first
+// differing byte decides; equal prefix → the shorter is less (a strict prefix is less).
+const bytesLessFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `bytes<? expects 2 arguments, got ${args.length}`); // the bytesEqualFn inline 2-arg form (line 2790), name-applied
+  const [a, b] = args;
+  if (!(a instanceof Bytes)) throw new SxprError('builtin', `bytes<? expects bytes, got ${format(a)}`); // a checked BEFORE b — the bytesEqualFn line 2792 order
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes<? expects bytes, got ${format(b)}`); // the bytesEqualFn line 2793 second check
+  const n = Math.min(a.data.length, b.data.length);
+  for (let i = 0; i < n; i++) {
+    if (a.data[i] !== b.data[i]) return a.data[i] < b.data[i]; // the first differing byte decides (the brief's pinned rule)
+  }
+  return a.data.length < b.data.length; // no differing byte — a strict prefix is less; equal lengths → #f
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3267,6 +3385,15 @@ export const BUILTIN_TABLE = {
   'string->bytes': stringToBytesFn,
   'bytes->string': bytesToStringFn,
   'bytes-append': bytesAppendFn,
+  'cube': cubeFn,
+  'memv': memvFn,
+  'remv*': remvStarFn,
+  'remq*': remqStarFn,
+  'remove*': removeStarFn,
+  'box-cas!': boxCasFn,
+  'current-seconds': currentSecondsFn,
+  'current-inexact-monotonic-milliseconds': currentInexactMonotonicMillisecondsFn,
+  'bytes<?': bytesLessFn,
 };
 
 export function installGlobals(opts = {}) {

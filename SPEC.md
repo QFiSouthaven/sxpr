@@ -14206,3 +14206,334 @@ abc
 - Every other v0.1–v0.60 test (`test/hashfamily.test.js` v0.60, `test/system.test.js` v0.59, `test/liststar.test.js` v0.58, `test/regexp.test.js` v0.57, `test/bitwise.test.js` v0.56, `test/output.test.js` + `test/numberpredicates2.test.js` v0.55, `test/numden.test.js` + `test/constructors.test.js` v0.54, `test/numberpredicates.test.js` + `test/removal.test.js` v0.53, `test/mathaliases.test.js` v0.52, `test/aliases.test.js` v0.51, `test/box.test.js` v0.50, `test/port.test.js` v0.49, `test/finalnames.test.js` v0.48, `test/void.test.js` v0.47 and the rest): their consts stay byte-identical → pass. The `deepEqual` `Bytes` branch (§v0.61.8) is additive — it fires only when BOTH operands are `Bytes`, a class no existing test constructs — so `equal?`/`member?`/`member`/`assp` rows for existing types are unaffected.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.61 → pass (the barrel exports no `Bytes`; the new test builds values via `env.get`/`runSource`). `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the ten new names in sorted position, typed `builtin` (the §v0.12–§v0.60 precedent).
 - Full-suite verification this session: a direct `node --test` run of the unpatched v0.60 tree gives **1276 tests — 1276 pass, 0 fail** (the count taken from the actual run per the standing count rule — the §v0.60.9 prose recorded 1271; the live run gives 1276 and the v0.51 lesson says the run wins; `test/bytes.test.js` adds its blocks on top when the coder lands them).
+
+## v0.62 — long-tail parity #1 (cube, memv, remv*, remq*, remove*, box-cas!, current-seconds, current-inexact-monotonic-milliseconds, bytes<?)
+
+**Scope.** v0.62's feature set is FIXED by the brief at nine long-tail Racket-parity names — `cube`, `memv`, `remv*`, `remq*`, `remove*`, `box-cas!`, `current-seconds`, `current-inexact-monotonic-milliseconds`, `bytes<?` — "all new logic (no aliases), single-file (src/builtins.js only)". Each one completes a shipped pair or fills a named gap: `cube` joins `square` (v0.52); `memv` is the missing eqv?-sibling of `memq`/`memp`/`member`; `remv*`/`remq*`/`remove*` are the list-of-items variants of the shipped `remv`/`remq` (v0.53) and `remove` (v0.21); `box-cas!` joins the v0.50 box family (`box`/`box?`/`unbox`/`set-box!`/`box-immutable`); `current-seconds` joins `current-inexact-milliseconds` (v0.59); `bytes<?` completes the v0.61 `bytes=?` pair. `src/builtins.js` gains nine new consts and nine new quoted `BUILTIN_TABLE` entries, taking the table from **291 → 300**; every existing builtin and its exact error messages is preserved verbatim. `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.61 — v0.62 adds no value class, no `format()` branch and no barrel export (the §v0.13–§v0.61 precedent: `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the nine new names with no `bin` change).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61 correction-history precedent).** **Zero corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count and v0.60's four-name collision remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59 and v0.61 shipped zero). Every claim in the brief was verified against the shipped runtime by execution this session (the v0.53/v0.60/v0.61 verification practice): the JS API claims — `n ** 3` executed: `3 ** 3` → `27`, `(-2) ** 3` → `-8`, `1.5 ** 3` → `3.375` (all three Racket rows reproduced exactly); `Math.floor(Date.now() / 1000)` executed → a JS number; `performance.now()` executed → `typeof 'number'` (the global perf_hooks timer, standard since Node 16 — the brief's own check confirmed at authoring); the table count (the v0.51 count lesson — `Object.keys(BUILTIN_TABLE).length` via node → **291**, matching the brief's live extraction: the 281-key v0.60 list plus the ten v0.61 bytes names); the line citations (`squareFn` line 2261 ✓ — its const, its inline arity line and `checkNumberB('square', args[0])` copied verbatim into `cubeFn`; `memqFn` line 1320 ✓; the shipped `remv` line 2301 / `remq` line 2314 / `remove` line 861 consts ✓; `setBoxFn` — the brief cites "line 2133", which is the const's comment line; the const itself is line 2136, the v0.57–v0.61 comment-line citation precedent covers it ✓; `hashFn` line 204 ✓; `currentInexactMillisecondsFn` line 2691 ✓; `bytesEqualFn` line 2789 ✓). The v0.61 raw-string rule carries: every v0.62 error row that embeds a string value is pinned raw (`got x`, never `got "x"` — `src/ast.js` line 82).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 291 keys (the pasted 281-key v0.60 list plus the ten v0.61 bytes names) and claims none of the nine v0.62 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 291** — matching the brief's live extraction — and membership for all nine names is **free**: `cube` → false, `memv` → false, `remv*` → false, `remq*` → false, `remove*` → false, `box-cas!` → false, `current-seconds` → false, `current-inexact-monotonic-milliseconds` → false, `bytes<?` → false. The nine FIXED const names are likewise free — `cubeFn`, `memvFn`, `remvStarFn`, `remqStarFn`, `removeStarFn`, `boxCasFn`, `currentSecondsFn`, `currentInexactMonotonicMillisecondsFn`, `bytesLessFn` — 0 occurrences each in `src/builtins.js` (grep this session). Unlike v0.60 (four of five claimed names already existed and the cited extraction was stale), all nine v0.62 names are new: nine new consts → nine new entries, 291 → 300.
+
+**Files touched by v0.62** (every other path in the tree stays byte-identical to v0.61):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — nine new consts appended after `bytesAppendFn` (line 2831) and before the `// BUILTIN_TABLE entries:` comment (line 2833), per the §v0.19–§v0.61 named-const precedent; nine quoted entries appended to `BUILTIN_TABLE` after `'bytes-append': bytesAppendFn,` (line 3269 — the table's last entry; 291 → 300, §v0.62.10); every other existing builtin, const and module helper byte-for-byte |
+| `test/longtail.test.js` | create — the §v0.62.1–§v0.62.9 battery (full row list in the workItems brief and the §v0.62.11 table); the v0.61 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw) |
+| `examples/v62.sxpr` | create — the §v0.62.12 program (FIXED by the brief); header comment pins the 12-line expected stdout (the `;`-comment style of `examples/v61.sxpr`) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.61 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the nine new names are auto-defined with no `bin` change (the §v0.13–§v0.61 precedent); v0.62 adds no value class, no `format()` branch and no barrel export |
+
+### v0.62.1 `cube` — const `cubeFn` (the v0.52 `squareFn` at line 2261, square → cube)
+
+`squareFn`'s const copied exactly — its inline template-literal arity (line 2262) and its `checkNumberB` call (line 2263, the v0.12 helper at line 303, name-applied) — with the square replaced by a cube (`args[0] * args[0]` → `args[0] ** 3`, the brief's pinned return expression):
+
+```js
+// v0.62 — cube (Racket's cube — the v0.52 squareFn (line 2261) const verbatim with the
+// square replaced by a cube: `args[0] * args[0]` becomes `args[0] ** 3`). Inline
+// template-literal arity + checkNumberB('cube', args[0]) (the v0.12 helper at line 303,
+// name-applied — `cube expects a number, got <format(v)>`, strings raw).
+const cubeFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `cube expects 1 argument, got ${args.length}`); // squareFn's inline 1-arg arity (line 2262), name-swapped
+  checkNumberB('cube', args[0]); // squareFn's number check (line 2263), name-applied
+  return args[0] ** 3; // 3 ** 3 → 27, (-2) ** 3 → -8, 1.5 ** 3 → 3.375 (all three verified by execution this session)
+};
+```
+
+Racket rows: `(cube 3)` → `27`; `(cube -2)` → `-8`; `(cube 1.5)` → `3.375`. The arity + non-number test rows are `square`'s rows (the §v0.52.8 table, SPEC lines 11913–11920) with the name swapped — `cube expects 1 argument, got 0/2/3` and `cube expects a number, got x / a / () / #t / #<void>`.
+
+### v0.62.2 `memv` — const `memvFn` (the v0.32 `memqFn` at line 1320, `eqValues` → the shipped `eqv?` implementation)
+
+`memqFn`'s const copied exactly — `listArity('memv', args, 2)` + `checkListArg('memv', '', lst)` (the v0.2 helpers, memq's wording with the name swapped; `x` is NEVER type-checked — the memqFn/memberFn precedent) — with the loop's `eqValues(x, lst[i])` replaced by `deepEqual(x, lst[i])`: the shipped `eqv?` implementation is `eqvQFn` (line 2056), whose body is `deepEqual(args[0], args[1])` verbatim (the §v0.48 eqv? ≡ equal? fact the v0.53 `remv` comment restates), so the swap inlines `deepEqual` with the argument roles preserved (`x` first, exactly as `eqValues(x, lst[i])` had it). The return convention is memq's verbatim: the sublist from the first match (`lst.slice(i)`) or `false`:
+
+```js
+// v0.62 — memv (Racket's memv — the v0.32 memqFn (line 1320) const verbatim with the
+// comparison swapped: `eqValues(x, lst[i])` → `deepEqual(x, lst[i])` — the shipped eqv?
+// implementation (eqvQFn line 2056 is itself deepEqual(args[0], args[1]) — the §v0.48
+// eqv? ≡ equal? fact). The return convention is memq's verbatim: the sublist from the
+// first match, or #f. x is NEVER type-checked — the memqFn/memberFn precedent.
+const memvFn = (args) => {
+  listArity('memv', args, 2); // `memv expects 2 arguments, got <n>` — the v0.2 helper, memq's wording with the name swapped
+  const [x, lst] = args; // x NEVER type-checked — the memq precedent
+  checkListArg('memv', '', lst); // `memv expects a list, got <format(lst)>` — the v0.2 helper, name swapped
+  for (let i = 0; i < lst.length; i++) {
+    if (deepEqual(x, lst[i])) return lst.slice(i); // eqv? rules (the eqvQFn line 2056 body) — the memq loop with eqValues swapped for deepEqual
+  }
+  return false; // absent (or empty list) → #f — memq's return convention verbatim
+};
+```
+
+Racket rows: `(memv 1 (quote (1 2 3)))` → `(1 2 3)` (the first match at index 0 → `format([1,2,3])` → `(1 2 3)`, verified by execution this session); `(memv 9 (quote (1 2 3)))` → `#f`. The arity rows are memq's rows (test/memq.test.js lines 26–31) with the name swapped. Cross-check rows mirroring memq's battery: `(memv "a" (quote (a b)))` → `#f` (a JS string is not `deepEqual` to a `Sym` — the memq line-20 analog); `(memv 1 (quote (1.5 1)))` → `(1)` (numbers by value — the memq line-21 analog).
+
+### v0.62.3 `remv*` — const `remvStarFn` (the list-of-items variant of the shipped `remv` at line 2301)
+
+The inline 2-arg arity shape the brief pins (`listArity('remv*', args, 2)` would compose the byte-identical message; the brief pins the inline form — the v0.61 bytes-family inline precedent). The `items` check is inline with the `appendFn` line 362 wording shape, name-applied — `remv* expects a list of items, got <format(v)>` (the type word is slot-specific, so `checkListArg`'s `a list` wording cannot produce it; `checkListArg` stays reserved for the `lst` slot, per the brief's "align with the shipped remove/remv wording convention"). The comparison is the shipped `remv`'s (`deepEqual` — the v0.48 eqv? ≡ equal? fact). Check order: arity → items → lst (the a-before-b precedent):
+
+```js
+// v0.62 — remv* (Racket's remv* — the list-of-items variant of the shipped remv (line 2301)).
+// The inline 2-arg arity (the brief's pinned shape — byte-identical to listArity's
+// composition); the items check is inline with the appendFn line 362 wording shape,
+// name-applied ('a list of items' — the type word is slot-specific); the lst check calls
+// checkListArg (the shipped remove/remv wording convention); the comparison is the shipped
+// remv's — deepEqual (the v0.48 eqv? ≡ equal? fact).
+const remvStarFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remv* expects 2 arguments, got ${args.length}`); // the inline 2-arg arity shape, name-applied
+  const [items, lst] = args;
+  if (!Array.isArray(items)) throw new SxprError('builtin', `remv* expects a list of items, got ${format(items)}`); // the appendFn line 362 wording shape, name-applied — items checked BEFORE lst
+  checkListArg('remv*', '', lst); // `remv* expects a list, got <format(lst)>` — the v0.2 helper, the remove/remv convention
+  return lst.filter((el) => !items.some((item) => deepEqual(el, item))); // NEW array; every element eqv? to ANY item dropped (the remv comparison — el first, the remvFn `deepEqual(el, x)` argument order)
+};
+```
+
+Racket row: `(remv* (quote (1 2)) (quote (1 2 3 4)))` → `(3 4)` (1 and 2 dropped, `[3,4]` → `format` → `(3 4)`).
+
+### v0.62.4 `remq*` — const `remqStarFn` (the same stack, the shipped `remq`'s `eqValues` comparison)
+
+The §v0.62.3 stack with the name swapped and the comparison set to the shipped `remq`'s (`eqValues` — the §v0.17.1 eq? rules at line 672 that `eqFn` wraps; `el` first, the `remqFn` line 2318 `eqValues(el, x)` argument order):
+
+```js
+// v0.62 — remq* (Racket's remq* — the list-of-items variant of the shipped remq (line 2314)).
+// The §v0.62.3 stack (inline 2-arg arity + inline items check + checkListArg), name-applied,
+// with the comparison set to the shipped remq's eqValues (the §v0.17.1 eq? rules).
+const remqStarFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remq* expects 2 arguments, got ${args.length}`); // the inline 2-arg arity shape, name-applied
+  const [items, lst] = args;
+  if (!Array.isArray(items)) throw new SxprError('builtin', `remq* expects a list of items, got ${format(items)}`); // the appendFn line 362 wording shape, name-applied
+  checkListArg('remq*', '', lst); // `remq* expects a list, got <format(lst)>` — the v0.2 helper
+  return lst.filter((el) => !items.some((item) => eqValues(el, item))); // the remq comparison (eqValues — el first, the remqFn argument order)
+};
+```
+
+Racket row: `(remq* (quote (a)) (quote (a b c)))` → `(b c)` (`eqValues(Sym a, Sym a)` → true by name — the §v0.17.1 Sym rule; `[Sym b, Sym c]` → `(b c)`).
+
+### v0.62.5 `remove*` — const `removeStarFn` (the same stack, the shipped `remove`'s `deepEqual` comparison)
+
+The §v0.62.3 stack with the name swapped and the comparison set to the shipped `remove`'s (`deepEqual` — the v0.11 equal? semantics). `removeStarFn`'s body is byte-identical to `remvStarFn`'s apart from the name — the v0.53 `remv`/`remove` duplication precedent restated ("the remove body verbatim", because eqv? ≡ equal? in the dialect):
+
+```js
+// v0.62 — remove* (Racket's remove* — the list-of-items variant of the shipped remove
+// (line 861)). The §v0.62.3 stack (inline 2-arg arity + inline items check + checkListArg),
+// name-applied, with the comparison set to the shipped remove's deepEqual (the v0.11
+// equal? semantics — the v0.48 eqv? ≡ equal? fact makes this body identical to remvStarFn's
+// apart from the name — the v0.53 remv/remove duplication precedent).
+const removeStarFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `remove* expects 2 arguments, got ${args.length}`); // the inline 2-arg arity shape, name-applied
+  const [items, lst] = args;
+  if (!Array.isArray(items)) throw new SxprError('builtin', `remove* expects a list of items, got ${format(items)}`); // the appendFn line 362 wording shape, name-applied
+  checkListArg('remove*', '', lst); // `remove* expects a list, got <format(lst)>` — the v0.2 helper
+  return lst.filter((el) => !items.some((item) => deepEqual(el, item))); // the remove comparison (deepEqual — el first, the removeFn `deepEqual(el, x)` argument order)
+};
+```
+
+Racket row: `(remove* (quote ("x")) (quote ("x" "y")))` → `(y)` — `deepEqual('x', 'x')` → true → drop → `['y']` → `format(['y'])` → `(y)`; the list of strings renders RAW (verified by execution this session: `format(['y'])` → `(y)`, never `("y")` — the v0.40/v0.61 raw-rendering rule).
+
+### v0.62.6 `box-cas!` — const `boxCasFn` (the v0.50 `setBoxFn` at line 2136, arity 2 → 3 + the eq? gate)
+
+`setBoxFn`'s stack (the brief cites "line 2133" — the const's comment line; the const is line 2136) with the arity count replaced (2 → 3), the receiver-check wording copied name-applied, the immutable-box wording mirrored name-applied (`set-box!: box is immutable` → `box-cas!: box is immutable`), and the mutation gated on the shipped `eq?` comparator (`eqValues` at line 672 that `eqFn` wraps — the memq/remq reuse precedent): `(unbox b) eq? old` → set `b.value = new`, return `#t`; else return `#f` with no mutation. The return is a BOOLEAN (Racket's `box-cas!` contract — the brief's pinned return), not the VOID `set-box!` returns (the v0.47 singleton):
+
+```js
+// v0.62 — box-cas! (Racket's box-cas! — compare-and-set). The v0.50 setBoxFn (line 2136)
+// stack with the arity count replaced (2 → 3) and the mutation gated on eq?: inline 3-arg
+// arity (the setBoxFn inline form, line 2137, count replaced) + the setBoxFn receiver-check
+// wording (line 2138), name-applied + the setBoxFn immutable-box wording (line 2139),
+// wording mirrored name-applied + the eqValues gate (the shipped eq? comparator at line 672
+// that eqFn wraps) + return #t/#f (Racket's box-cas! returns a boolean — NOT the VOID
+// set-box! returns; the brief's pinned return contract).
+const boxCasFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `box-cas! expects 3 arguments, got ${args.length}`); // the setBoxFn inline arity form (line 2137), count 2 → 3, name-applied
+  if (!(args[0] instanceof Box)) throw new SxprError('builtin', `box-cas! expects a box, got ${format(args[0])}`); // setBoxFn's receiver-check wording (line 2138), name-applied
+  if (!args[0].mutable) throw new SxprError('builtin', 'box-cas!: box is immutable'); // setBoxFn's immutable-box handling (line 2139), wording mirrored name-applied
+  if (!eqValues(args[0].value, args[1])) return false; // (unbox b) eq? old — the shipped eq? comparator; no mutation, #f
+  args[0].value = args[2]; // set b.value = new — the setBoxFn mutation line (line 2140)
+  return true; // Racket's (box-cas! b old new) → #t on success
+};
+```
+
+Racket rows: `(define b (box 5)) (box-cas! b 5 6)` → `#t` and `(unbox b)` → `6`; `(box-cas! b 5 7)` → `#f` and `(unbox b)` stays `6` (the failed CAS mutates nothing). The immutable-box row is `set-box!`'s row name-applied (`box-cas!: box is immutable`); the non-box receiver rows are `set-box!`'s rows name-applied (`got 5` / `got x` raw / `got ()` / `got #t` / `got #<void>`).
+
+### v0.62.7 `current-seconds` — const `currentSecondsFn` (the `hashFn` 0-arg form at line 205 / the v0.59 clock shape)
+
+```js
+// v0.62 — current-seconds (Racket's current-seconds — integer seconds since epoch). The
+// hashFn 0-arg arity form (line 205) / the v0.59 currentInexactMillisecondsFn shape
+// (line 2692), name-applied + return Math.floor(Date.now() / 1000). The value is the wall
+// clock — not pinnable; pinned via `(number? (current-seconds))` → `#t` (the v0.59 clock
+// pinning precedent; the expression executed this session returns a JS number).
+const currentSecondsFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `current-seconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 205), name-applied
+  return Math.floor(Date.now() / 1000); // integer seconds since epoch — Racket's current-seconds
+};
+```
+
+Racket rows: `(current-seconds)` → an integer seconds-since-epoch value (unpinnable — the wall clock); `(number? (current-seconds))` → `#t` (the pinned row). Divergence note (the v0.59 precedent): Racket's `current-seconds` returns an exact integer; the dialect's float-only number tower returns the JS number `Math.floor(Date.now() / 1000)`.
+
+### v0.62.8 `current-inexact-monotonic-milliseconds` — const `currentInexactMonotonicMillisecondsFn` (the architect's clock pick, documented)
+
+The brief allows `performance.now()` or `process.hrtime.bigint() / 1e6` and says "the architect picks one and documents it". **The pick is `performance.now()`**: it is a global since Node 16 (the brief's claim, re-verified at authoring — `typeof performance.now()` → `'number'`), it returns a JS number directly with no BigInt coercion, and it matches the dialect's float-only number tower exactly (the v0.59 `Date.now()` precedent shape). `process.hrtime.bigint()` returns a `BigInt` that needs `/ 1e6` coercion to a number — an extra conversion with no benefit here:
+
+```js
+// v0.62 — current-inexact-monotonic-milliseconds (Racket's current-inexact-monotonic-
+// milliseconds — a monotonic timer). The hashFn 0-arg arity form (line 205), name-applied +
+// return performance.now() — the architect's pick over process.hrtime.bigint()/1e6 (both
+// standard; performance.now() returns a JS number directly, no BigInt coercion — the v0.59
+// Date.now() shape precedent). Divergence: Racket's origin is unspecified; the dialect's
+// performance.now() counts from process start — the value is unpinnable, pinned via
+// `(number? ...)` → `#t` (the v0.59 clock precedent).
+const currentInexactMonotonicMillisecondsFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `current-inexact-monotonic-milliseconds expects 0 arguments, got ${args.length}`); // the hashFn 0-arg form (line 205), name-applied
+  return performance.now(); // float ms since process start — monotonic
+};
+```
+
+Racket rows: `(current-inexact-monotonic-milliseconds)` → a float ms value (unpinnable — the timer); `(number? (current-inexact-monotonic-milliseconds))` → `#t` (the pinned row).
+
+### v0.62.9 `bytes<?` — const `bytesLessFn` (the v0.61 `bytesEqualFn` at line 2789 shape + the lexicographic compare)
+
+`bytesEqualFn`'s shape copied — the inline 2-arg arity (line 2790) + the a-before-b `Bytes` checks (lines 2792–2793) with the `expects bytes, got <format(v)>` wording, name-applied — with the byte-wise equality loop replaced by the lexicographic compare: the first differing byte decides; equal prefix → the shorter is less (a strict prefix is less):
+
+```js
+// v0.62 — bytes<? (Racket's bytes<? — completes the v0.61 bytes=? pair). The v0.61
+// bytesEqualFn (line 2789) shape — the inline 2-arg arity (line 2790) + the a-before-b
+// Bytes checks (lines 2792–2793) with the 'expects bytes, got <format(v)>' wording,
+// name-applied — with the equality loop replaced by the lexicographic compare: the first
+// differing byte decides; equal prefix → the shorter is less (a strict prefix is less).
+const bytesLessFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `bytes<? expects 2 arguments, got ${args.length}`); // the bytesEqualFn inline 2-arg form (line 2790), name-applied
+  const [a, b] = args;
+  if (!(a instanceof Bytes)) throw new SxprError('builtin', `bytes<? expects bytes, got ${format(a)}`); // a checked BEFORE b — the bytesEqualFn line 2792 order
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes<? expects bytes, got ${format(b)}`); // the bytesEqualFn line 2793 second check
+  const n = Math.min(a.data.length, b.data.length);
+  for (let i = 0; i < n; i++) {
+    if (a.data[i] !== b.data[i]) return a.data[i] < b.data[i]; // the first differing byte decides (the brief's pinned rule)
+  }
+  return a.data.length < b.data.length; // no differing byte — a strict prefix is less; equal lengths → #f
+};
+```
+
+Racket rows: `(bytes<? (string->bytes "ab") (string->bytes "ac"))` → `#t` (first differing byte at index 1: `98 < 99`); `(bytes<? (string->bytes "ab") (string->bytes "ab"))` → `#f` (equal — not less); `(bytes<? (string->bytes "ab") (string->bytes "a"))` → `#f` (prefix equal, `2 < 1` false); `(bytes<? (string->bytes "a") (string->bytes "ab"))` → `#t` (`1 < 2`).
+
+### v0.62.10 Table entries (291 → 300)
+
+Nine quoted keys appended after `'bytes-append': bytesAppendFn,` (line 3269 — the table's last entry; the §v0.34–§v0.61 quoted-key table style), in the brief's fixed order:
+
+```js
+  'cube': cubeFn,
+  'memv': memvFn,
+  'remv*': remvStarFn,
+  'remq*': remqStarFn,
+  'remove*': removeStarFn,
+  'box-cas!': boxCasFn,
+  'current-seconds': currentSecondsFn,
+  'current-inexact-monotonic-milliseconds': currentInexactMonotonicMillisecondsFn,
+  'bytes<?': bytesLessFn,
+```
+
+Table count: 291 → 300 (nine new keys — the extraction was re-run this session and gives 291, matching the brief's live extraction; the v0.51 count lesson).
+
+### v0.62.11 Exact-errors table (every v0.62 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `cube` | `(cube)` | `builtin: cube expects 1 argument, got 0` |
+| `cube` | `(cube 1 2)` | `builtin: cube expects 1 argument, got 2` |
+| `cube` | `(cube 1 2 3)` | `builtin: cube expects 1 argument, got 3` |
+| `cube` | `(cube "x")` | `builtin: cube expects a number, got x` — raw (the v0.61 raw-string rule) |
+| `cube` | `(cube (quote a))` | `builtin: cube expects a number, got a` |
+| `cube` | `(cube (quote ()))` | `builtin: cube expects a number, got ()` |
+| `cube` | `(cube #t)` | `builtin: cube expects a number, got #t` |
+| `cube` | `(cube (void))` | `builtin: cube expects a number, got #<void>` |
+| `memv` | `(memv)` | `builtin: memv expects 2 arguments, got 0` |
+| `memv` | `(memv 1)` | `builtin: memv expects 2 arguments, got 1` |
+| `memv` | `(memv 1 (quote (1)) 5)` | `builtin: memv expects 2 arguments, got 3` |
+| `memv` | `(memv 5 5)` | `builtin: memv expects a list, got 5` |
+| `memv` | `(memv 5 (vector 1))` | `builtin: memv expects a list, got #(1)` |
+| `remv*` | `(remv*)` | `builtin: remv* expects 2 arguments, got 0` |
+| `remv*` | `(remv* (quote (1)))` | `builtin: remv* expects 2 arguments, got 1` |
+| `remv*` | `(remv* (quote (1)) (quote (1)) 5)` | `builtin: remv* expects 2 arguments, got 3` |
+| `remv*` | `(remv* 5 (quote (1)))` | `builtin: remv* expects a list of items, got 5` |
+| `remv*` | `(remv* "x" (quote (1)))` | `builtin: remv* expects a list of items, got x` — raw |
+| `remv*` | `(remv* (quote (1)) 5)` | `builtin: remv* expects a list, got 5` |
+| `remv*` | `(remv* (quote (1)) (vector 1))` | `builtin: remv* expects a list, got #(1)` |
+| `remq*` | `(remq*)` | `builtin: remq* expects 2 arguments, got 0` |
+| `remq*` | `(remq* (quote (a)))` | `builtin: remq* expects 2 arguments, got 1` |
+| `remq*` | `(remq* (quote (a)) (quote (a)) 5)` | `builtin: remq* expects 2 arguments, got 3` |
+| `remq*` | `(remq* 5 (quote (a)))` | `builtin: remq* expects a list of items, got 5` |
+| `remq*` | `(remq* "x" (quote (a)))` | `builtin: remq* expects a list of items, got x` — raw |
+| `remq*` | `(remq* (quote (a)) 5)` | `builtin: remq* expects a list, got 5` |
+| `remq*` | `(remq* (quote (a)) (vector 1))` | `builtin: remq* expects a list, got #(1)` |
+| `remove*` | `(remove*)` | `builtin: remove* expects 2 arguments, got 0` |
+| `remove*` | `(remove* (quote ("x")))` | `builtin: remove* expects 2 arguments, got 1` |
+| `remove*` | `(remove* (quote ("x")) (quote ("x")) 5)` | `builtin: remove* expects 2 arguments, got 3` |
+| `remove*` | `(remove* 5 (quote ("x")))` | `builtin: remove* expects a list of items, got 5` |
+| `remove*` | `(remove* "x" (quote ("x")))` | `builtin: remove* expects a list of items, got x` — raw |
+| `remove*` | `(remove* (quote ("x")) 5)` | `builtin: remove* expects a list, got 5` |
+| `remove*` | `(remove* (quote ("x")) (vector 1))` | `builtin: remove* expects a list, got #(1)` |
+| `box-cas!` | `(box-cas!)` | `builtin: box-cas! expects 3 arguments, got 0` |
+| `box-cas!` | `(box-cas! b)` | `builtin: box-cas! expects 3 arguments, got 1` |
+| `box-cas!` | `(box-cas! b 5)` | `builtin: box-cas! expects 3 arguments, got 2` |
+| `box-cas!` | `(box-cas! b 5 6 7)` | `builtin: box-cas! expects 3 arguments, got 4` |
+| `box-cas!` | `(box-cas! 5 5 6)` | `builtin: box-cas! expects a box, got 5` |
+| `box-cas!` | `(box-cas! "x" 5 6)` | `builtin: box-cas! expects a box, got x` — raw |
+| `box-cas!` | `(box-cas! (quote ()) 5 6)` | `builtin: box-cas! expects a box, got ()` |
+| `box-cas!` | `(box-cas! #t 5 6)` | `builtin: box-cas! expects a box, got #t` |
+| `box-cas!` | `(box-cas! (void) 5 6)` | `builtin: box-cas! expects a box, got #<void>` |
+| `box-cas!` | `(box-cas! ib 5 6)` (ib = `(box-immutable 5)`) | `builtin: box-cas!: box is immutable` — set-box!'s wording (line 2139) name-applied |
+| `current-seconds` | `(current-seconds 1)` | `builtin: current-seconds expects 0 arguments, got 1` |
+| `current-seconds` | `(current-seconds 1 2)` | `builtin: current-seconds expects 0 arguments, got 2` |
+| `current-inexact-monotonic-milliseconds` | `(current-inexact-monotonic-milliseconds 1)` | `builtin: current-inexact-monotonic-milliseconds expects 0 arguments, got 1` |
+| `current-inexact-monotonic-milliseconds` | `(current-inexact-monotonic-milliseconds 1 2)` | `builtin: current-inexact-monotonic-milliseconds expects 0 arguments, got 2` |
+| `bytes<?` | `(bytes<?)` | `builtin: bytes<? expects 2 arguments, got 0` |
+| `bytes<?` | `(bytes<? b)` | `builtin: bytes<? expects 2 arguments, got 1` |
+| `bytes<?` | `(bytes<? b b b)` | `builtin: bytes<? expects 2 arguments, got 3` |
+| `bytes<?` | `(bytes<? "a" b)` | `builtin: bytes<? expects bytes, got a` — a's check precedes b's |
+| `bytes<?` | `(bytes<? b "a")` | `builtin: bytes<? expects bytes, got a` |
+| `bytes<?` | `(bytes<? 5 b)` | `builtin: bytes<? expects bytes, got 5` |
+| `bytes<?` | `(bytes<? b 5)` | `builtin: bytes<? expects bytes, got 5` |
+
+All rows are phase `'builtin'` (every v0.62 check is an inline `SxprError('builtin', …)` template or the `listArity`/`checkListArg`/`checkNumberB` helpers, which are builtin-phase). String values render raw in every message (ast.js line 82 — the v0.61 correction carries). The two clock builtins have no type rows (0-arg arity — nothing to type-check).
+
+### v0.62.12 `examples/v62.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these thirteen lines (the §5 echo rule echoes every top-level form except `define` and `display`; every non-`define` line is a `display` form — including the two `box-cas!` lines, wrapped in `display` so their `#t`/`#f` returns render and no echoes land; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define b (box 5))
+(display (cube 3))
+(display (memv 1 (quote (1 2 3))))
+(display (remv* (quote (1 2)) (quote (1 2 3 4))))
+(display (remq* (quote (a)) (quote (a b c))))
+(display (remove* (quote ("x")) (quote ("x" "y"))))
+(display (bytes<? (string->bytes "ab") (string->bytes "ac")))
+(display (box-cas! b 5 6))
+(display (unbox b))
+(display (box-cas! b 5 7))
+(display (unbox b))
+(display (number? (current-seconds)))
+(display (number? (current-inexact-monotonic-milliseconds)))
+```
+
+Pinned expected stdout — exactly 12 lines (the `define` line prints nothing):
+
+```
+27
+(1 2 3)
+(3 4)
+(b c)
+(y)
+#t
+#t
+6
+#f
+6
+#t
+#t
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line: line 1 `(define b (boxFn([5])))` → `new Box(5)`, `define` silent; line 2 `cubeFn([3])` → `3 ** 3` → `27` (executed this session); line 3 `memvFn([1, [1,2,3]])` → `deepEqual(1, 1)` → `lst.slice(0)` → `[1,2,3]` → `format` → `(1 2 3)` (executed this session); line 4 `remvStarFn([[1,2], [1,2,3,4]])` → 1 and 2 dropped → `[3,4]` → `(3 4)`; line 5 `remqStarFn([[Sym a], [Sym a, Sym b, Sym c]])` → `eqValues(Sym a, Sym a)` → true → `[Sym b, Sym c]` → `(b c)`; line 6 `removeStarFn([['x'], ['x','y']])` → `deepEqual('x','x')` → drop → `['y']` → `format(['y'])` → `(y)` — the list of strings renders RAW (executed this session); line 7 `bytesLessFn([Bytes([97,98]), Bytes([97,99])])` → first differing byte at index 1: `98 < 99` → `true` → `#t`; line 8 `boxCasFn([b, 5, 6])` → `b.value` 5 `eqValues` 5 → mutate to 6 → `true` → `#t`; line 9 `unboxFn([b])` → `6`; line 10 `boxCasFn([b, 5, 7])` → `b.value` 6 `eqValues` 5 → false → `#f`, no mutation; line 11 `unboxFn([b])` → `6` (stays 6 — the failed CAS mutated nothing); lines 12–13 `number?` of `Math.floor(Date.now()/1000)` / `performance.now()` → both `typeof 'number'` → `#t` (the clock values themselves are unpinnable — the v0.59 precedent). Every line is a `define` or `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each `display` contributes exactly its own `format(v) + '\n'` and nothing merges.
+
+### v0.62.13 v0.1–v0.61 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending nine keys cannot break it (the §v0.13–§v0.61 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/longtail.test.js`: created in v0.62 — the §v0.62.1–§v0.62.9 battery (full row list in the workItems brief and the §v0.62.11 table); the v0.61 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw).
+- Every other v0.1–v0.61 test (`test/bytes.test.js` v0.61, `test/hashext.test.js`/`test/hash-set-star` rows v0.60, `test/system.test.js` v0.59, `test/liststar.test.js` v0.58, `test/regexp.test.js` v0.57, `test/bitwise.test.js` v0.56, `test/output.test.js` + `test/numberpredicates2.test.js` v0.55, `test/numden.test.js` + `test/constructors.test.js` v0.54, `test/numberpredicates.test.js` + `test/removal.test.js` v0.53, `test/mathaliases.test.js` v0.52, `test/aliases.test.js` v0.51, `test/box.test.js` v0.50 and the rest): their consts stay byte-identical → pass. v0.62 touches no shared helper (`deepEqual`, `format`, `eqValues`, `listArity`, `checkListArg`, `checkNumberB` all unchanged) — the nine consts are pure additions, so `test/box.test.js`, `test/memq.test.js`, `test/remove.test.js`/`test/removal.test.js` and `test/bytes.test.js` rows are unaffected.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.62 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the nine new names in sorted position, typed `builtin` (the §v0.12–§v0.61 precedent).

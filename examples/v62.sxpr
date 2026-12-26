@@ -1,0 +1,30 @@
+; v62.sxpr — v0.62 feature tour (SPEC.md §v0.62)
+; Run: node bin/sxpr.js examples/v62.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block
+; (the one define line prints nothing; every other line is a display form, so no §5 echo lines are emitted and nothing merges):
+; 27
+; (1 2 3)
+; (3 4)
+; (b c)
+; (y)
+; #t
+; #t
+; 6
+; #f
+; 6
+; #t
+; #t
+
+(define b (box 5))
+(display (cube 3))
+(display (memv 1 (quote (1 2 3))))
+(display (remv* (quote (1 2)) (quote (1 2 3 4))))
+(display (remq* (quote (a)) (quote (a b c))))
+(display (remove* (quote ("x")) (quote ("x" "y"))))
+(display (bytes<? (string->bytes "ab") (string->bytes "ac")))
+(display (box-cas! b 5 6))
+(display (unbox b))
+(display (box-cas! b 5 7))
+(display (unbox b))
+(display (number? (current-seconds)))
+(display (number? (current-inexact-monotonic-milliseconds)))
