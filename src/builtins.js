@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch } from 'node:fs';
@@ -2010,6 +2010,19 @@ function cddddrFn(args) {
   return v.slice(4);
 }
 
+// v0.47 — void (Racket's void — ignores ALL arguments and returns VOID). The
+// dialect's first no-arity-check builtin (Racket's contract accepts any args, even
+// none): const voidFn = () => VOID — the v0.43 add1Fn arrow style minus the arity
+// line. No error path exists.
+const voidFn = () => VOID;
+
+// v0.47 — void? (Racket's void? — true iff v is the VOID singleton). The v0.43
+// add1Fn inline-arity shape + the v0.39 symbolEqQFn instanceof pattern.
+const voidQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `void? expects 1 argument, got ${args.length}`);
+  return args[0] instanceof Void;
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2375,6 +2388,8 @@ export const BUILTIN_TABLE = {
   'fourth': fourthFn,
   'fifth': fifthFn,
   'cddddr': cddddrFn,
+  'void': voidFn,
+  'void?': voidQFn,
 };
 
 export function installGlobals(opts = {}) {

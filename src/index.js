@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { Sym, Closure, format } from './ast.js';
+import { Sym, Closure, Void, VOID, format } from './ast.js';
 import { TOKEN, tokenize } from './lexer.js';
 import { parseAll, parse } from './parser.js';
 import { Environment } from './env.js';
@@ -10,6 +10,8 @@ export {
   SxprError,
   Sym,
   Closure,
+  Void,
+  VOID,
   format,
   TOKEN,
   tokenize,

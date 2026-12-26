@@ -1,0 +1,17 @@
+; v47.sxpr — v0.47 feature tour (SPEC.md §v0.47)
+; Run: node bin/sxpr.js examples/v47.sxpr
+; Pinned expected stdout — exactly the 6 lines after this comment block:
+; #<void>
+; #t
+; #f
+; #f
+; #f
+; #<void>
+
+(display (void))
+(display (void? (void)))
+(display (void? 5))
+(display (void? "x"))
+(display (void? (quote ())))
+(display (void 1 2 3))
+(define v47 (void))

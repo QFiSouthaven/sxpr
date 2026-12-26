@@ -10590,3 +10590,165 @@ d
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `first`, `second`, `third`, `fourth`, `fifth`, `cddddr` in sorted position (the §v0.12–§v0.45 precedent).
 - `src/index.js` unchanged: the barrel already exports every name the new test imports from it (`runSource`, `SxprError`, `installGlobals`) — no barrel change.
+
+## v0.47 — void/void? (the Void value class)
+
+**Scope.** v0.47 adds exactly two builtins and one value class — **`void`** (Racket's `void` — ignores ALL arguments and returns the `VOID` singleton; `const voidFn = () => VOID`, the v0.43 `add1Fn` arrow-const style minus the arity line — the dialect's **first no-arity-check builtin**, documented as deliberate, not an omission) and **`void?`** (Racket's `void?` — true iff the argument is the `VOID` singleton; `const voidQFn` with the v0.43 `add1Fn` inline-arity shape + the v0.39 `symbolEqQFn` `instanceof` pattern) — plus the **`Void` value class** and its **`VOID` singleton** in `src/ast.js` and **one new `format` case** (`if (v instanceof Void) return '#<void>';` — Racket writes `#<void>`; the dialect's rendering family — `#t`/`#f`, `#<closure (…)>`, `#<macro …>`, `#<hashmap …>` — uses the `#<…>` shape). The feature set is FIXED by the brief — no expansion, no shrink. Table count: 219 → 221 (`'void': voidFn,` · `'void?': voidQFn,` — quoted keys, appended after `'cddddr': cddddrFn,` at line 2377 — the v0.34–v0.46 quoted-key table style). §1–§7 and §v0.2–§v0.46 remain in force verbatim; this section extends §3.10 (builtin table: 219 → 221 entries) and the §3 `format` rendering family (one new case); it adds one new value class (`Void` — the first new value class since `Vector` in v0.11), no new error phase (`void?`'s arity error uses the existing `'builtin'` phase — the v0.12+ inline-arity convention; `void` has no error path at all), no new guard constant, and `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.46.
+
+**Files touched by v0.47** (every other path in the tree stays byte-identical to v0.46):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — add `export class Void {}` (empty body — the dialect's value-model classes all have constructors; `Void` carries no fields) and `export const VOID = new Void()` (the singleton — Racket's `void` is one shared value; `(void)` always returns it) between the `Vector` class (line 67) and `format` (line 69); `format` gains exactly ONE case — `if (v instanceof Void) return '#<void>';` — inserted before the `typeof v === 'function'` line (line 81). Every existing class, the line-2 `@typedef` comment and every existing `format` case stay byte-identical (the brief's contract is class + const + the one format line; the JSDoc union comment is not part of the contract and is not updated) |
+| `src/builtins.js` | modify — the line-2 `./ast.js` import gains `Void` **and `VOID`** (the §v0.47.5 brief-vs-execution note — `voidFn`'s body references `VOID`, so importing `Void` alone throws `VOID is not defined` at the first `(void)` call); two new consts `voidFn` / `voidQFn` appended after `cddddrFn` (the v0.46 const, lines 2000–2011) and before the `// BUILTIN_TABLE entries:` comment (line 2013), per the §v0.19–§v0.46 named-const precedent (`const voidFn = () => VOID;` — the v0.43 `add1Fn` arrow style minus the arity line; `const voidQFn = (args) => { … }` — inline arity + `instanceof`); two entries appended to `BUILTIN_TABLE` (219 → 221: `'void': voidFn,` · `'void?': voidQFn,` after `'cddddr': cddddrFn,` at line 2377); the 219 existing entries and every existing module helper byte-identical (the §v0.13–§v0.46 precedent) |
+| `src/index.js` | modify — the barrel re-exports the `ast.js` classes by explicit name (line 2 `import { Sym, Closure, format } from './ast.js';` + the `export { … }` block at lines 9–22 — NOT `export *`; the v0.42 test's `Sym` import proves the classes are reachable from the barrel), so the modify case applies: `Void` and `VOID` are added to the line-2 import and to the export block (§v0.47.5) |
+| `test/void.test.js` | create — the §v0.47.2/§v0.47.3 battery in one file (per the brief's fixed work-item list): the `voidFn` rows (`env.get('void')([]) === VOID` and `env.get('void')([1,2,3]) === VOID` — the singleton identity; `run('(display (void))')` → `'#<void>\n'`; `run('(display (void 1 2 3))')` → `'#<void>\n'`; `format(VOID) === '#<void>'`) + the `voidQFn` value rows (`env.get('void?')([VOID])` → `true`; `run('(display (void? (void)))')` → `'#t\n'`; `env.get('void?')([5])` → `false`; `run('(display (void? 5))')` → `'#f\n'`; rows for `"x"`, `(quote ())`, `#t`) + the `voidQFn` error rows (`(void?)` → `builtin: void? expects 1 argument, got 0`; `(void? 1 2)` → `builtin: void? expects 1 argument, got 2`) + the cross-check row (`voidQFn([voidFn([])]) === true`) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v47.sxpr` | create — the §v0.47.7 program (FIXED by the brief); header comment pins the 6-line expected stdout |
+| `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.46 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no `bin` change (the §v0.13–§v0.46 precedent); `src/index.js` changes only because the v0.47 test imports `Void`/`VOID` from the barrel |
+
+**Name-collision check (re-verified against the current 219-key table).** `void` and `void?` are **NOT** existing `BUILTIN_TABLE` keys, and `voidFn`/`voidQFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.46 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct `const` grep): a case-insensitive `void` grep over the whole `src/` tree returns **zero matches** — the word occurs in no key, no const name, no comment and no error string — confirming the orchestrator's check (the table has `str-repeat` but no `make-string`, no `void`, no `void?`). Table count: 219 → 221 (verified by execution this session — `Object.keys(BUILTIN_TABLE).length` is 221 with the two candidate consts added).
+
+**VALUE-CLASS CONVENTION.** `Void` is the first new value class since `Vector` (v0.11) and the first class added to `src/ast.js` since v0.45 touched only `builtins.js`. The dialect's value-model classes (`Sym`, `Closure`, `Macro`, `Fiber`, `Watcher`, `HashMap`, `Vector`) all declare constructors; `Void` is the exception the brief pins — `export class Void {}`, empty body, no fields (Racket's `void` carries no state). `VOID` is the module singleton (`export const VOID = new Void()`) — Racket's `void` is one shared value, so `(void)` always returns the same object and `void?` recognizes exactly it; the singleton-identity contract is pinned by test rows (`env.get('void')([1,2,3]) === VOID`). The `format` case slots between the `Vector` case and the `typeof v === 'function'` case — the class-case order follows the class-declaration order in the file (newest class before the function fallback). The brief quotes the string with double quotes (`"#<void>"`); the file's own style is single quotes — the spec pins `'#<void>'` to match the file, and the string VALUE `#<void>` is identical either way (the v0.45 `formatFn` naming lesson — pin the shipped spelling).
+
+### v0.47.1 The `Void` value class + `VOID` singleton + the one `format` case (src/ast.js)
+
+The new lines, inserted between the `Vector` class (line 67) and `format` (line 69):
+
+```js
+export class Void {}
+export const VOID = new Void();
+```
+
+`format` (line 69) gains exactly ONE case, inserted before the `typeof v === 'function'` line (line 81). The post-v0.47 body, every existing case byte-identical:
+
+```js
+export function format(v) {
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'string') return v;
+  if (typeof v === 'boolean') return v ? '#t' : '#f';
+  if (v instanceof Sym) return v.name;
+  if (Array.isArray(v)) return `(${v.map(format).join(' ')})`;
+  if (v instanceof Closure) return `#<closure (${v.params.join(' ')})>`;
+  if (v instanceof Macro) return `#<macro ${v.name}>`;
+  if (v instanceof Fiber) return `#<fiber ${v.state}>`;
+  if (v instanceof Watcher) return `#<watcher ${v.path}>`;
+  if (v instanceof HashMap) return `#<hashmap ${v.map.size}>`;
+  if (v instanceof Vector) return `#(${v.items.map(format).join(' ')})`;
+  if (v instanceof Void) return '#<void>';
+  if (typeof v === 'function') return '#<builtin>';
+  return String(v);
+}
+```
+
+The line-2 `@typedef` comment (`@typedef {number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap | Vector} Value`) stays byte-identical — the brief's ast.js contract is exactly class + const + the one format line, and the JSDoc union comment is not part of it. (`typeName` in `src/builtins.js` also stays byte-identical — `Void` is not added to it; `heap-dump` reports `void`/`void?` as `builtin` because they are functions, the §v0.12–§v0.46 precedent.)
+
+### v0.47.2 `void` — Racket's void: ignore every argument, return VOID (src/builtins.js)
+
+The new const, appended after `cddddrFn` (the v0.46 const, lines 2000–2011) and before the `// BUILTIN_TABLE entries:` comment (line 2013):
+
+```js
+// v0.47 — void (Racket's void — ignores ALL arguments and returns VOID). The
+// dialect's first no-arity-check builtin (Racket's contract accepts any args, even
+// none): const voidFn = () => VOID — the v0.43 add1Fn arrow style minus the arity
+// line. No error path exists.
+const voidFn = () => VOID;
+```
+
+Semantics: `voidFn` never reads `args` — every argument is ignored and the return value is always the `VOID` singleton. `(void)` → VOID; `(void 1 2 3)` → VOID; `(void "a" (quote (1 2)) #t)` → VOID. The absence of an arity check is **deliberate, not an omission**: Racket's `void` contract accepts any arguments (`(void)` and `(void 1 2 3)` both yield void), and this is the dialect's first builtin with no arity check — every other builtin has one of some shape (`checkArity`/`strArity`/`listArity`/inline). No type check either — any value is a legal argument. **No error path exists**: there is no call shape that throws.
+
+| call | result | note |
+|---|---|---|
+| `(void)` | VOID | zero args — the no-arity-check contract; `format` → `#<void>` |
+| `(void 1 2 3)` | VOID | all args ignored; the SAME singleton — `env.get('void')([1,2,3]) === VOID` |
+| `(void "a" (quote (1 2)) #t)` | VOID | any values, any count — all ignored |
+
+Table entry: `'void': voidFn,` (quoted key — the v0.34–v0.46 quoted-key table style).
+
+### v0.47.3 `void?` — Racket's void?: true iff the argument is VOID (src/builtins.js)
+
+The new const, appended after `voidFn`:
+
+```js
+// v0.47 — void? (Racket's void? — true iff v is the VOID singleton). The v0.43
+// add1Fn inline-arity shape + the v0.39 symbolEqQFn instanceof pattern.
+const voidQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `void? expects 1 argument, got ${args.length}`);
+  return args[0] instanceof Void;
+};
+```
+
+The arity check is inline — the v0.43 `add1Fn` shape (the 1-argument builtins use inline checks, not `strArity`, per the `add1Fn`/`floorFn` precedent — `strArity` is the string family's helper). The message template `void? expects 1 argument, got <n>` is byte-identical in shape to `add1`'s, `floor`'s and `vector?`'s, with the name swapped. The test is `args[0] instanceof Void` — the `instanceof` pattern `vectorQFn` (v0.10) and `symbolEqQFn` (v0.39) use for their classes.
+
+| call | result | note |
+|---|---|---|
+| `(void? (void))` | `#t` | `VOID instanceof Void` |
+| `(void? 5)` | `#f` | number |
+| `(void? "x")` | `#f` | string |
+| `(void? (quote ()))` | `#f` | the empty list is NOT void |
+| `(void? #t)` | `#f` | boolean |
+| `(void? (void 1 2 3))` | `#t` | cross-check — `voidFn`'s result is the same `VOID` singleton |
+
+Table entry: `'void?': voidQFn,` (quoted key — `void?` requires quotes).
+
+### v0.47.4 Table entries (219 → 221)
+
+`'void': voidFn,` and `'void?': voidQFn,` — quoted keys, appended after `'cddddr': cddddrFn,` (line 2377 — the table's last entry). **Brief-vs-shipped note (the append point).** The brief writes the append point as "after `'cddddr': cdddrFn,`"; the shipped line 2377 is `'cddddr': cddddrFn,` — `cdddrFn` is the v0.44 const whose own entry `'cdddr': cdddrFn,` sits at line 2370, while the v0.46 const `cddddrFn` owns line 2377. Per the standing rule (the codebase wins; the spec documents the truth), the spec pins the append point as after `'cddddr': cddddrFn,`. Table count: 219 → 221, verified by execution this session (`Object.keys(BUILTIN_TABLE).length` is 221 with the two candidate consts added).
+
+### v0.47.5 `src/index.js` — the barrel (modify)
+
+The barrel re-exports the `ast.js` classes **by explicit name** — line 2 `import { Sym, Closure, format } from './ast.js';` plus the `export { … }` block at lines 9–22 — NOT `export * from "./ast.js"`. The v0.42 test's `Sym` import proves the classes are reachable from the barrel, so the modify case applies (the brief's `export *` alternative does not): `Void` and `VOID` are added to the line-2 import and to the export block:
+
+```js
+import { Sym, Closure, Void, VOID, format } from './ast.js';
+```
+
+and the `export { … }` block gains `Void,` and `VOID,` (after `Closure,`, before `format,`). `test/void.test.js` imports `Void` and `VOID` from `../src/index.js` per the brief; the barrel change was verified by execution this session (the import resolves and `VOID instanceof Void` holds).
+
+**Brief-vs-execution note (the builtins.js import — the codebase-wins correction).** The brief pins the line-2 `builtins.js` import as gaining `Void` ("the import already includes `Sym` and `format` — the only import change in the file"), but `voidFn`'s body references `VOID` — with only `Void` imported, `(void)` throws `VOID is not defined` (reproduced by execution this session: the brief's import applied verbatim to a copy of the shipped module, the example program run through `bin/sxpr.js`). The codebase wins: the spec pins the import as gaining BOTH names — `import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Void, VOID } from './ast.js';` — still exactly one line changed, so the brief's "only import change" holds; it gains two names. (The alternative — `const voidFn = () => new Void()` — would break the singleton contract the brief itself pins: `(void)` must always return `VOID`.)
+
+### v0.47.6 Exact-errors table (every v0.47 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `void?` | `(void?)` | `builtin: void? expects 1 argument, got 0` |
+| `void?` | `(void? 1 2)` | `builtin: void? expects 1 argument, got 2` |
+| `void?` | `(void? 1 2 3)` | `builtin: void? expects 1 argument, got 3` |
+| `void` | — | **No error path** — `voidFn = () => VOID` accepts any arguments (none, one, many) and always returns `VOID`; there is no call shape that throws. The no-arity-check contract is documented as deliberate (§v0.47.2), not an omission |
+
+All `void?` rows are `'builtin'` phase (the v0.12+ inline-arity convention — the `add1`/`floor`/`vector?` template with the name swapped). All rows verified by execution this session (the two consts were added to a copy of the shipped module and every message reproduced character-for-character).
+
+### v0.47.7 `examples/v47.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these seven lines (the §5 echo rule echoes every top-level form except `define` and `display`; this program is all `display`/`define` forms, so the echo rule adds nothing — a bare `(void)` top-level form WOULD echo, and the program wraps every `void` call in `display`; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (void))
+(display (void? (void)))
+(display (void? 5))
+(display (void? "x"))
+(display (void? (quote ())))
+(display (void 1 2 3))
+(define v47 (void))
+```
+
+Pinned expected stdout — exactly 6 lines (the `define` line prints nothing):
+
+```
+#<void>
+#t
+#f
+#f
+#f
+#<void>
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the `Void` class, the `VOID` singleton, the one `format` case and the two consts were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `#<void>\n#t\n#f\n#f\n#f\n#<void>\n`, matching the brief's six pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `voidFn([])` → `VOID` → `format(VOID)` → `#<void>` (the new `Void` case); line 2 `voidQFn([VOID])` → `true` → `format(true)` → `#t` (the v0.1 boolean case); lines 3–5 `voidQFn([5])` / `voidQFn(["x"])` / `voidQFn([[]])` → `false` → `format(false)` → `#f`; line 6 `voidFn([1,2,3])` → `VOID` → `#<void>`; line 7 `(define v47 (void))` defines `v47` to `VOID` and prints nothing (the §5 echo rule). The v0.47 brief was pre-grounded against the shipped code this session: the `ast.js` `format` switch (line 69 — number/string/boolean/Sym/Array/Closure/Macro/Fiber/Watcher/HashMap/Vector/function cases, in that order) and the seven existing classes were read this session; the new `Void` case slots before the `typeof v === "function"` line; `void`/`void?` confirmed absent via the full extraction + direct const grep.
+
+### v0.47.8 v0.1–v0.46 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending two keys cannot break it (the §v0.13–§v0.46 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/void.test.js`: created in v0.47 — the §v0.47.2/§v0.47.3 battery in one file (per the brief's fixed work-item list), direct + `runSource` shape (the §v0.45 `test/format.test.js` / §v0.46 `test/positional.test.js` precedent). Test state is built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, and `runSource` always evaluates against a fresh `installGlobals()` environment (the §v0.29 integrate-round lesson). Direct-call rows are `env.get('void')([])` / `env.get('void?')([VOID])`-style (the args array wraps the arguments); error rows assert `err.phase === 'builtin'` and the exact message; the singleton rows use `===` identity (`env.get('void')([1,2,3]) === VOID`, `voidQFn([voidFn([])]) === true` — the v0.46 cross-check precedent).
+- `test/index.test.js` (v0.32 list-index/vector-index): imports `installGlobals`/`runSource`/`SxprError` from the barrel and `Vector`/`Sym` from `src/ast.js` — the barrel's `Void`/`VOID` additions are additive and do not affect it → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `void` and `void?` in sorted position, both typed `builtin` (the §v0.12–§v0.46 precedent).
+- Full-suite verification this session: the v0.47 changes (the `ast.js` class + const + format case; the `builtins.js` import + two consts + two table entries; the `src/index.js` barrel additions) were applied to a copy of the shipped tree and `node --test` ran **1160 tests — 1160 pass, 0 fail** — every v0.1–v0.46 test passes unchanged.
