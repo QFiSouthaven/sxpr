@@ -2145,6 +2145,67 @@ const boxQFn = (args) => {
   return args[0] instanceof Box;
 };
 
+// v0.51 — andmap (Racket's andmap — the dialect's all? (§v0.14) under its Racket name).
+// The v0.14 higherOrder factory (line 538) applied to 'andmap' — inline arity
+// `andmap expects 2 arguments, got <n>` + checkCallableB('andmap', f) BEFORE the list
+// check + `andmap expects a list, got <format(lst)>` — with allFn's body verbatim
+// (line 551): short-circuits on the first false; empty list → #t.
+const andmapFn = higherOrder('andmap', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) === false) return false; } // short-circuits on the first false
+  return true; // empty list → #t
+});
+
+// v0.51 — ormap (Racket's ormap — the dialect's exists? under its Racket name).
+// higherOrder('ormap', ...) with existsFn's body verbatim (line 547): short-circuits on
+// the first true; empty list → #f.
+const ormapFn = higherOrder('ormap', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return true; } // short-circuits on the first true
+  return false; // empty list → #f
+});
+
+// v0.51 — foldl (Racket's canonical left fold — the table's inline 'fold' entry (line 2252)
+// lifted to a const with the name swapped; the v0.36 foldr precedent — foldr was created
+// exactly this way from fold's stack). The dialect's fold IS the left fold — foldl is its
+// alias. args[1] (init) is never type-checked (the (fold cons 0 (quote ())) → 0 precedent).
+const foldlFn = (args) => {
+  listArity('foldl', args, 3); // `foldl expects 3 arguments, got <n>` — the v0.13 helper, exact match
+  checkFunction('foldl', args[0]); // `foldl expects a function as its first argument, got <format(v)>`
+  checkListArg('foldl', 'third', args[2]); // `foldl expects a list as its third argument, got <format(v)>`
+  let acc = args[1];
+  for (const x of args[2]) {
+    acc = apply(args[0], [x, acc]);
+  }
+  return acc;
+};
+
+// v0.51 — compose1 (Racket's deprecated unary sibling of compose — composeFn's body
+// verbatim (line 707) with the name swapped; the dialect's compose takes exactly 2
+// functions — compose1 is its alias).
+const compose1Fn = (args) => {
+  strArity('compose1', args, 2); // `compose1 expects 2 arguments, got <n>` — the v0.13 helper, exact match
+  const [f, g] = args;
+  checkCallableB('compose1', f); // f checked BEFORE g — pinned; `compose1 expects a function, got <format(f)>`
+  checkCallableB('compose1', g); // `compose1 expects a function, got <format(g)>`
+  return (fnArgs) => apply(f, [apply(g, fnArgs)]); // g gets ALL args; f gets g's single result
+};
+
+// v0.51 — exact->inexact (Racket's legacy arrow name for inexact — exactFn's exact stack
+// (the v0.48 const, line 2061) with the name swapped + return args[0]; JS numbers are all
+// IEEE754 doubles — the identity rationale).
+const exactToInexactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact->inexact expects 1 argument, got ${args.length}`);
+  checkNumberB('exact->inexact', args[0]); // `exact->inexact expects a number, got <format(v)>` — the v0.12 helper, name-swapped
+  return args[0]; // identity — the JS-number rationale
+};
+
+// v0.51 — inexact->exact (Racket's legacy arrow name for exact — the same exactFn stack
+// name-swapped + return args[0]; same JS-number rationale).
+const inexactToExactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `inexact->exact expects 1 argument, got ${args.length}`);
+  checkNumberB('inexact->exact', args[0]); // `inexact->exact expects a number, got <format(v)>` — the v0.12 helper, name-swapped
+  return args[0]; // identity — the JS-number rationale
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2525,6 +2586,12 @@ export const BUILTIN_TABLE = {
   'unbox': unboxFn,
   'set-box!': setBoxFn,
   'box?': boxQFn,
+  'andmap': andmapFn,
+  'ormap': ormapFn,
+  'foldl': foldlFn,
+  'compose1': compose1Fn,
+  'exact->inexact': exactToInexactFn,
+  'inexact->exact': inexactToExactFn,
 };
 
 export function installGlobals(opts = {}) {

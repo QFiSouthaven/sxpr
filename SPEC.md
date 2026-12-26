@@ -11398,3 +11398,297 @@ hi
 - `test/port.test.js` (the v0.49 battery): `writeFn`/`printFn`/`newlineFn` stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — the `Box` addition is additive → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `box`, `box-immutable`, `unbox`, `set-box!`, `box?` in sorted position, all typed `builtin` (the §v0.12–§v0.49 precedent).
 - Full-suite verification this session: the v0.50 changes (the `ast.js` class + format case; the `builtins.js` import + five consts + five table entries; the `src/index.js` barrel addition) were applied to a copy of the shipped tree and `node --test` ran **1182 tests — 1182 pass, 0 fail** — every v0.1–v0.49 test passes unchanged, so the five additions break nothing; `test/box.test.js`'s own rows land on top when the coder creates it.
+
+## v0.51 — andmap, ormap, foldl, compose1, exact->inexact, inexact->exact (the Racket alias batch)
+
+**Scope.** v0.51 adds exactly six builtins — **`andmap`** (`andmapFn` — Racket's `andmap`: the v0.14 `higherOrder` factory (line 538) applied to `'andmap'` with `allFn`'s body verbatim (line 551) — Racket's `andmap` IS the dialect's `all?` (§v0.14), and the alias documents it), **`ormap`** (`ormapFn` — Racket's `ormap`: `higherOrder('ormap', ...)` with `existsFn`'s body verbatim (line 547) — Racket's `ormap` ≡ the dialect's `exists?`), **`foldl`** (`foldlFn` — Racket's canonical left fold: the table's inline `fold` entry (line 2252) lifted to a const with the name swapped — the v0.36 `foldr` precedent, which created `foldr` exactly this way from `fold`'s stack; the dialect's `fold` IS the left fold, so `foldl` is its alias), **`compose1`** (`compose1Fn` — Racket's deprecated unary sibling of `compose`: `composeFn`'s body verbatim (line 707) with the name swapped; the dialect's `compose` already takes exactly 2 functions, so `compose1` is its alias), **`exact->inexact`** (`exactToInexactFn` — Racket's legacy arrow name for `inexact`: `exactFn`'s exact stack (the v0.48 const, line 2061) with the name swapped + `return args[0]`) and **`inexact->exact`** (`inexactToExactFn` — Racket's legacy arrow name for `exact`: the same `exactFn` stack name-swapped + `return args[0]`). All six are **pure functions**: no port access, no new value classes, no new module helpers (every check reuses existing helpers — `higherOrder` line 538, `checkCallableB` line 532, `strArity` line 94, `listArity` line 100, `checkFunction` line 118, `checkListArg` line 112, `checkNumberB` line 300, `SxprError`, `format`, `apply`), and no new error phase (every error uses the existing `'builtin'` phase — the v0.12+ convention). The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `andmapFn`, `ormapFn`, `foldlFn`, `compose1Fn`, `exactToInexactFn`, `inexactToExactFn`. Table count: 234 → 240 (quoted keys — `'andmap': andmapFn,` · `'ormap': ormapFn,` · `'foldl': foldlFn,` · `'compose1': compose1Fn,` · `'exact->inexact': exactToInexactFn,` · `'inexact->exact': inexactToExactFn,` — appended after `'box?': boxQFn,` at line 2527 — the v0.34–v0.50 quoted-key table style). §1–§7 and §v0.2–§v0.50 remain in force verbatim; this section extends §3.10 (builtin table: 234 → 240 entries); `src/ast.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.50 (single-file version — the v0.48 precedent: `src/index.js` needs no change because `test/aliases.test.js` imports only `installGlobals`/`runSource`/`SxprError`/`format`, all already exported by the barrel).
+
+**Files touched by v0.51** (every other path in the tree stays byte-identical to v0.50):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — six new consts `andmapFn` / `ormapFn` / `foldlFn` / `compose1Fn` / `exactToInexactFn` / `inexactToExactFn` appended after `boxQFn` (the v0.50 const, lines 2143–2146) and before the `// BUILTIN_TABLE entries:` comment (line 2148), per the §v0.19–§v0.50 named-const precedent; six entries appended to `BUILTIN_TABLE` (234 → 240, §v0.51.7); the 234 existing entries and every existing module helper byte-identical (the §v0.13–§v0.50 precedent); **no import change** — the six consts use only the existing line-1–line-4 imports (`SxprError` from `./errors.js`; `format` from `./ast.js`; `apply` from `./eval.js`) and module-local helpers (`higherOrder` line 538, `checkCallableB` line 532, `strArity` line 94, `listArity` line 100, `checkFunction` line 118, `checkListArg` line 112, `checkNumberB` line 300) |
+| `test/aliases.test.js` | create — the §v0.51.1–§v0.51.6 batteries in one file (per the brief's fixed work-item list): value rows for all six + the six cross-check blocks (`andmap`≡`all?`, `ormap`≡`exists?`, `foldl`≡`fold` incl. the `(fold cons 0 (quote ()))` → `0` init-never-checked row, `compose1`≡`compose` applied to `5`, `exact->inexact`≡`exact`, `inexact->exact`≡`inexact` — the v0.46 `positional.test.js` cross-check precedent: direct `env.get` calls on BOTH names over the same argument vectors asserting equal results) + error rows with exact messages (the §v0.51.8 table — arity + type rows for all six, incl. the raw-rendering rows) — all via direct + `runSource` (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v51.sxpr` | create — the §v0.51.9 program (FIXED by the brief); header comment pins the 8-line expected stdout (the `;`-comment style of `examples/v50.sxpr`) |
+| `src/ast.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.50 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the six new names are auto-defined with no `bin` change (the §v0.13–§v0.50 precedent); `src/index.js` needs no change because the new test imports only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 234-key table).** `andmap`, `ormap`, `foldl`, `compose1`, `exact->inexact` and `inexact->exact` are **NOT** existing `BUILTIN_TABLE` keys, and `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.50 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct grep): `Object.keys(BUILTIN_TABLE).length` is **234** and membership checks for all six names return **false**; a grep for `andmap|ormap|foldl|compose1|exact->inexact|inexact->exact` over `src/builtins.js` returns **zero matches**. The table has `all?`/`exists?` but no `andmap`/`ormap`; `fold`/`foldr` but no `foldl`; `compose` but no `compose1`; `exact`/`inexact` (the v0.48 pair) but no arrow forms — confirming the orchestrator's check. Table count: 234 → 240 (verified by execution this session — the six consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 240).
+
+### v0.51.1 `andmap` — Racket's andmap: the dialect's all? under its Racket name (src/builtins.js)
+
+The new const, appended after `boxQFn` (the v0.50 const, lines 2143–2146) and before the `// BUILTIN_TABLE entries:` comment (line 2148):
+
+```js
+// v0.51 — andmap (Racket's andmap — the dialect's all? (§v0.14) under its Racket name).
+// The v0.14 higherOrder factory (line 538) applied to 'andmap' — inline arity
+// `andmap expects 2 arguments, got <n>` + checkCallableB('andmap', f) BEFORE the list
+// check + `andmap expects a list, got <format(lst)>` — with allFn's body verbatim
+// (line 551): short-circuits on the first false; empty list → #t.
+const andmapFn = higherOrder('andmap', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) === false) return false; } // short-circuits on the first false
+  return true; // empty list → #t
+});
+```
+
+Semantics and check stack. `andmapFn` is the v0.14 `higherOrder` factory (line 538) applied to the name `'andmap'` — the factory's exact stack with the name swapped into every message: inline arity `andmap expects 2 arguments, got <n>` (the factory hard-codes `2 arguments` — so `(andmap odd?)` still reads `2 arguments, got 1`) → `checkCallableB('andmap', f)` (the v0.14 builtin-phase callable check, line 532 — `typeof v === 'function' || v instanceof Closure`; message `andmap expects a function, got <format(v)>`; **f is checked BEFORE lst — pinned by the factory**) → `andmap expects a list, got <format(lst)>`. The body is `allFn`'s (line 551) verbatim: `apply(f, [x]) === false` short-circuits on the first false → `#f`; every other result continues; empty list → `#t`. Racket's `andmap` IS the dialect's `all?` — the alias documents it; the two names are interchangeable for every argument vector (the v0.46 first..fifth≡car..fifth / v0.48 `eqv?`≡`equal?` precedent).
+
+| call | result | note |
+|---|---|---|
+| `(andmap odd? (quote (1 3 5)))` | `#t` | example program line 1 — every apply → `#t` |
+| `(andmap odd? (quote ()))` | `#t` | example program line 2 — empty list → `#t` (`allFn`'s contract) |
+| `(andmap odd? (quote (1 2)))` | `#f` | short-circuits at `2` |
+| `(all? odd? (quote (1 3 5)))` | `#t` | the source builtin — identical result (cross-check) |
+
+Table entry: `'andmap': andmapFn,` (quoted key — the v0.34–v0.50 quoted-key table style).
+
+### v0.51.2 `ormap` — Racket's ormap: the dialect's exists? under its Racket name (src/builtins.js)
+
+The new const, appended after `andmapFn`:
+
+```js
+// v0.51 — ormap (Racket's ormap — the dialect's exists? under its Racket name).
+// higherOrder('ormap', ...) with existsFn's body verbatim (line 547): short-circuits on
+// the first true; empty list → #f.
+const ormapFn = higherOrder('ormap', (f, lst) => {
+  for (const x of lst) { if (apply(f, [x]) !== false) return true; } // short-circuits on the first true
+  return false; // empty list → #f
+});
+```
+
+Semantics and check stack: `higherOrder('ormap', ...)` — inline arity `ormap expects 2 arguments, got <n>` → `checkCallableB('ormap', f)` (`ormap expects a function, got <format(v)>`, f BEFORE lst) → `ormap expects a list, got <format(lst)>`. The body is `existsFn`'s (line 547) verbatim: `apply(f, [x]) !== false` short-circuits on the first non-false → `#t`; empty list → `#f`. Racket's `ormap` ≡ the dialect's `exists?` — the alias documents it.
+
+| call | result | note |
+|---|---|---|
+| `(ormap odd? (quote (2 4 3)))` | `#t` | example program line 3 — first non-false at `3` |
+| `(ormap odd? (quote (2 4)))` | `#f` | example program line 4 — no non-false element |
+| `(ormap odd? (quote ()))` | `#f` | empty list → `#f` (`existsFn`'s contract) |
+| `(exists? odd? (quote (2 4 3)))` | `#t` | the source builtin — identical result (cross-check) |
+
+Table entry: `'ormap': ormapFn,` (quoted key).
+
+### v0.51.3 `foldl` — Racket's canonical left fold: the table's fold entry lifted to a const (src/builtins.js)
+
+The new const, appended after `ormapFn` — the table's inline `fold` entry (line 2252) lifted to a const with the name swapped (the v0.36 `foldr` precedent — `foldr` was created exactly this way from `fold`'s stack):
+
+```js
+// v0.51 — foldl (Racket's canonical left fold — the table's inline 'fold' entry (line 2252)
+// lifted to a const with the name swapped; the v0.36 foldr precedent — foldr was created
+// exactly this way from fold's stack). The dialect's fold IS the left fold — foldl is its
+// alias. args[1] (init) is never type-checked (the (fold cons 0 (quote ())) → 0 precedent).
+const foldlFn = (args) => {
+  listArity('foldl', args, 3); // `foldl expects 3 arguments, got <n>` — the v0.13 helper, exact match
+  checkFunction('foldl', args[0]); // `foldl expects a function as its first argument, got <format(v)>`
+  checkListArg('foldl', 'third', args[2]); // `foldl expects a list as its third argument, got <format(v)>`
+  let acc = args[1];
+  for (const x of args[2]) {
+    acc = apply(args[0], [x, acc]);
+  }
+  return acc;
+};
+```
+
+Semantics and check stack (order pinned: arity → `args[0]` → `args[2]`): `listArity('foldl', args, 3)` → `foldl expects 3 arguments, got <n>`; `checkFunction('foldl', args[0])` → `foldl expects a function as its first argument, got <format(v)>` (the map/filter/fold-family helper, line 118 — its `typeof v === 'function' || (v && typeof v === 'object' && Array.isArray(v.params))` test accepts builtins AND Closures; note this is `checkFunction`'s wording, NOT `checkCallableB`'s — the two helpers differ by design, the line-530 comment records it); `checkListArg('foldl', 'third', args[2])` → `foldl expects a list as its third argument, got <format(v)>`. **`args[1]` (the init) is NEVER type-checked** — any value is a legal seed (the `(fold cons 0 (quote ()))` → `0` precedent: the init is returned untouched when the list is empty). Body: `let acc = args[1]; for (const x of args[2]) { acc = apply(args[0], [x, acc]); } return acc` — the left fold, each element combined with the accumulator left-to-right. Racket's canonical named fold is `foldl`; the dialect's `fold` IS the left fold — `foldl` is its alias.
+
+| call | result | note |
+|---|---|---|
+| `(foldl + 0 (quote (1 2 3)))` | `6` | example program line 5 — acc `0→1→3→6` |
+| `(foldl cons 0 (quote ()))` | `0` | init never checked — the v0.36 `foldr` cross-check row |
+| `(fold + 0 (quote (1 2 3)))` | `6` | the source entry — identical result (cross-check) |
+| `(foldl * 1 (quote (2 3 4)))` | `24` | acc `1→2→6→24` |
+
+Table entry: `'foldl': foldlFn,` (quoted key).
+
+### v0.51.4 `compose1` — Racket's compose1: composeFn's body under the deprecated unary name (src/builtins.js)
+
+The new const, appended after `foldlFn`:
+
+```js
+// v0.51 — compose1 (Racket's deprecated unary sibling of compose — composeFn's body
+// verbatim (line 707) with the name swapped; the dialect's compose takes exactly 2
+// functions — compose1 is its alias).
+const compose1Fn = (args) => {
+  strArity('compose1', args, 2); // `compose1 expects 2 arguments, got <n>` — the v0.13 helper, exact match
+  const [f, g] = args;
+  checkCallableB('compose1', f); // f checked BEFORE g — pinned; `compose1 expects a function, got <format(f)>`
+  checkCallableB('compose1', g); // `compose1 expects a function, got <format(g)>`
+  return (fnArgs) => apply(f, [apply(g, fnArgs)]); // g gets ALL args; f gets g's single result
+};
+```
+
+Semantics and check stack: `composeFn`'s exact stack (line 707) with the name swapped into every message — `strArity('compose1', args, 2)` → `compose1 expects 2 arguments, got <n>`; `checkCallableB('compose1', f)` BEFORE `checkCallableB('compose1', g)` (the v0.11 handler-push! contract wording, `compose1 expects a function, got <format(v)>`); return `(fnArgs) => apply(f, [apply(g, fnArgs)])` — the same closure shape: `g` receives ALL the call's args, `f` receives `g`'s single result. Racket's `compose1` is the deprecated unary sibling of `compose`; the dialect's `compose` already takes exactly 2 functions, so `compose1` is its alias. The returned value is a JS arrow function — `format` renders any JS function as `#<builtin>` (the format contract), which is what the example program's `(display v51)` line pins.
+
+| call | result | note |
+|---|---|---|
+| `(define v51 (compose1 abs -))` | — | example program line 8 — `define` is silent (the §5 echo rule) |
+| `(display v51)` | `#<builtin>` | example program line 9 — `format` of a JS function (the format contract) |
+| `v51([5])` | `5` | `apply(abs, [apply(-, [5])])` → `apply(abs, [-5])` → `5` — the cross-check: `compose([abs, -])([5])` → `5` |
+| `(display (compose1 abs -))` | `#<builtin>` | the same value via `runSource` |
+
+Table entry: `'compose1': compose1Fn,` (quoted key).
+
+### v0.51.5 `exact->inexact` — Racket's legacy arrow name for inexact (src/builtins.js)
+
+The new const, appended after `compose1Fn`:
+
+```js
+// v0.51 — exact->inexact (Racket's legacy arrow name for inexact — exactFn's exact stack
+// (the v0.48 const, line 2061) with the name swapped + return args[0]; JS numbers are all
+// IEEE754 doubles — the identity rationale).
+const exactToInexactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `exact->inexact expects 1 argument, got ${args.length}`);
+  checkNumberB('exact->inexact', args[0]); // `exact->inexact expects a number, got <format(v)>` — the v0.12 helper, name-swapped
+  return args[0]; // identity — the JS-number rationale
+};
+```
+
+Semantics and check stack: `exactFn`'s exact stack (the v0.48 const, line 2061 — itself `add1Fn`'s stack name-swapped) with the name swapped: inline arity `exact->inexact expects 1 argument, got <n>` → `checkNumberB('exact->inexact', args[0])` → `return args[0]`. Racket's `exact->inexact` is the legacy arrow name for `inexact`; the dialect's `inexact` (v0.48) is already the JS-number identity (Racket's exact→rational conversion is impossible on IEEE754 doubles), so `exact->inexact` is its alias — same check stack, same identity return.
+
+| call | result | note |
+|---|---|---|
+| `(exact->inexact 5)` | `5` | example program line 6 — identity; `format` → `5` |
+| `(exact->inexact -3.5)` | `-3.5` | identity on a non-integer |
+| `(exact 5)` / `(inexact 5)` | `5` | the source consts — identical results (cross-check) |
+
+Table entry: `'exact->inexact': exactToInexactFn,` (quoted key — `exact->inexact` requires quotes).
+
+### v0.51.6 `inexact->exact` — Racket's legacy arrow name for exact (src/builtins.js)
+
+The new const, appended after `exactToInexactFn`:
+
+```js
+// v0.51 — inexact->exact (Racket's legacy arrow name for exact — the same exactFn stack
+// name-swapped + return args[0]; same JS-number rationale).
+const inexactToExactFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `inexact->exact expects 1 argument, got ${args.length}`);
+  checkNumberB('inexact->exact', args[0]); // `inexact->exact expects a number, got <format(v)>` — the v0.12 helper, name-swapped
+  return args[0]; // identity — the JS-number rationale
+};
+```
+
+Semantics: the same `exactFn` stack name-swapped — inline arity `inexact->exact expects 1 argument, got <n>` → `checkNumberB('inexact->exact', args[0])` → `return args[0]`. Racket's `inexact->exact` is the legacy arrow name for `exact`; the dialect's `exact` (v0.48) is the JS-number identity, so `inexact->exact` is its alias.
+
+| call | result | note |
+|---|---|---|
+| `(inexact->exact -3.5)` | `-3.5` | example program line 7 — identity; `format` → `-3.5` |
+| `(inexact->exact 5)` | `5` | identity |
+| `(inexact -3.5)` / `(exact -3.5)` | `-3.5` | the source consts — identical results (cross-check) |
+
+Table entry: `'inexact->exact': inexactToExactFn,` (quoted key).
+
+### v0.51.7 Table entries (234 → 240)
+
+`'andmap': andmapFn,` · `'ormap': ormapFn,` · `'foldl': foldlFn,` · `'compose1': compose1Fn,` · `'exact->inexact': exactToInexactFn,` · `'inexact->exact': inexactToExactFn,` — quoted keys, appended after `'box?': boxQFn,` (line 2527 — the table's last entry; the v0.34–v0.50 quoted-key table style). Table count: 234 → 240, verified by execution this session (the six consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 240).
+
+### v0.51.8 Exact-errors table (every v0.51 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `andmap` | `(andmap)` | `builtin: andmap expects 2 arguments, got 0` |
+| `andmap` | `(andmap odd?)` | `builtin: andmap expects 2 arguments, got 1` |
+| `andmap` | `(andmap odd? (quote ()) 2)` | `builtin: andmap expects 2 arguments, got 3` |
+| `andmap` | `(andmap 5 (quote ()))` | `builtin: andmap expects a function, got 5` |
+| `andmap` | `(andmap "x" (quote ()))` | `builtin: andmap expects a function, got x` |
+| `andmap` | `(andmap (quote a) (quote ()))` | `builtin: andmap expects a function, got a` |
+| `andmap` | `(andmap #t (quote ()))` | `builtin: andmap expects a function, got #t` |
+| `andmap` | `(andmap (void) (quote ()))` | `builtin: andmap expects a function, got #<void>` |
+| `andmap` | `(andmap odd? 5)` | `builtin: andmap expects a list, got 5` |
+| `andmap` | `(andmap odd? "x")` | `builtin: andmap expects a list, got x` |
+| `andmap` | `(andmap odd? (quote a))` | `builtin: andmap expects a list, got a` |
+| `andmap` | `(andmap odd? #t)` | `builtin: andmap expects a list, got #t` |
+| `andmap` | `(andmap odd? (void))` | `builtin: andmap expects a list, got #<void>` |
+| `ormap` | `(ormap)` | `builtin: ormap expects 2 arguments, got 0` |
+| `ormap` | `(ormap odd?)` | `builtin: ormap expects 2 arguments, got 1` |
+| `ormap` | `(ormap odd? (quote ()) 2)` | `builtin: ormap expects 2 arguments, got 3` |
+| `ormap` | `(ormap 5 (quote ()))` | `builtin: ormap expects a function, got 5` |
+| `ormap` | `(ormap "x" (quote ()))` | `builtin: ormap expects a function, got x` |
+| `ormap` | `(ormap (quote a) (quote ()))` | `builtin: ormap expects a function, got a` |
+| `ormap` | `(ormap #t (quote ()))` | `builtin: ormap expects a function, got #t` |
+| `ormap` | `(ormap (void) (quote ()))` | `builtin: ormap expects a function, got #<void>` |
+| `ormap` | `(ormap odd? 5)` | `builtin: ormap expects a list, got 5` |
+| `ormap` | `(ormap odd? "x")` | `builtin: ormap expects a list, got x` |
+| `ormap` | `(ormap odd? (quote a))` | `builtin: ormap expects a list, got a` |
+| `ormap` | `(ormap odd? #t)` | `builtin: ormap expects a list, got #t` |
+| `ormap` | `(ormap odd? (void))` | `builtin: ormap expects a list, got #<void>` |
+| `foldl` | `(foldl)` | `builtin: foldl expects 3 arguments, got 0` |
+| `foldl` | `(foldl + 0)` | `builtin: foldl expects 3 arguments, got 2` |
+| `foldl` | `(foldl + 0 (quote ()) 4)` | `builtin: foldl expects 3 arguments, got 4` |
+| `foldl` | `(foldl 5 0 (quote ()))` | `builtin: foldl expects a function as its first argument, got 5` |
+| `foldl` | `(foldl "x" 0 (quote ()))` | `builtin: foldl expects a function as its first argument, got x` |
+| `foldl` | `(foldl (quote a) 0 (quote ()))` | `builtin: foldl expects a function as its first argument, got a` |
+| `foldl` | `(foldl #t 0 (quote ()))` | `builtin: foldl expects a function as its first argument, got #t` |
+| `foldl` | `(foldl (void) 0 (quote ()))` | `builtin: foldl expects a function as its first argument, got #<void>` |
+| `foldl` | `(foldl + 0 5)` | `builtin: foldl expects a list as its third argument, got 5` |
+| `foldl` | `(foldl + 0 "x")` | `builtin: foldl expects a list as its third argument, got x` |
+| `foldl` | `(foldl + 0 (quote a))` | `builtin: foldl expects a list as its third argument, got a` |
+| `foldl` | `(foldl + 0 #t)` | `builtin: foldl expects a list as its third argument, got #t` |
+| `foldl` | `(foldl + 0 (void))` | `builtin: foldl expects a list as its third argument, got #<void>` |
+| `compose1` | `(compose1)` | `builtin: compose1 expects 2 arguments, got 0` |
+| `compose1` | `(compose1 abs)` | `builtin: compose1 expects 2 arguments, got 1` |
+| `compose1` | `(compose1 abs - +)` | `builtin: compose1 expects 2 arguments, got 3` |
+| `compose1` | `(compose1 5 -)` | `builtin: compose1 expects a function, got 5` |
+| `compose1` | `(compose1 "x" -)` | `builtin: compose1 expects a function, got x` |
+| `compose1` | `(compose1 (quote a) -)` | `builtin: compose1 expects a function, got a` |
+| `compose1` | `(compose1 #t -)` | `builtin: compose1 expects a function, got #t` |
+| `compose1` | `(compose1 (void) -)` | `builtin: compose1 expects a function, got #<void>` |
+| `compose1` | `(compose1 abs 5)` | `builtin: compose1 expects a function, got 5` |
+| `compose1` | `(compose1 abs "x")` | `builtin: compose1 expects a function, got x` |
+| `compose1` | `(compose1 abs (quote a))` | `builtin: compose1 expects a function, got a` |
+| `compose1` | `(compose1 abs #t)` | `builtin: compose1 expects a function, got #t` |
+| `compose1` | `(compose1 abs (void))` | `builtin: compose1 expects a function, got #<void>` |
+| `exact->inexact` | `(exact->inexact)` | `builtin: exact->inexact expects 1 argument, got 0` |
+| `exact->inexact` | `(exact->inexact 1 2)` | `builtin: exact->inexact expects 1 argument, got 2` |
+| `exact->inexact` | `(exact->inexact 1 2 3)` | `builtin: exact->inexact expects 1 argument, got 3` |
+| `exact->inexact` | `(exact->inexact "x")` | `builtin: exact->inexact expects a number, got x` |
+| `exact->inexact` | `(exact->inexact (quote a))` | `builtin: exact->inexact expects a number, got a` |
+| `exact->inexact` | `(exact->inexact (quote ()))` | `builtin: exact->inexact expects a number, got ()` |
+| `exact->inexact` | `(exact->inexact #t)` | `builtin: exact->inexact expects a number, got #t` |
+| `exact->inexact` | `(exact->inexact (void))` | `builtin: exact->inexact expects a number, got #<void>` |
+| `inexact->exact` | `(inexact->exact)` | `builtin: inexact->exact expects 1 argument, got 0` |
+| `inexact->exact` | `(inexact->exact 1 2)` | `builtin: inexact->exact expects 1 argument, got 2` |
+| `inexact->exact` | `(inexact->exact 1 2 3)` | `builtin: inexact->exact expects 1 argument, got 3` |
+| `inexact->exact` | `(inexact->exact "x")` | `builtin: inexact->exact expects a number, got x` |
+| `inexact->exact` | `(inexact->exact (quote a))` | `builtin: inexact->exact expects a number, got a` |
+| `inexact->exact` | `(inexact->exact (quote ()))` | `builtin: inexact->exact expects a number, got ()` |
+| `inexact->exact` | `(inexact->exact #t)` | `builtin: inexact->exact expects a number, got #t` |
+| `inexact->exact` | `(inexact->exact (void))` | `builtin: inexact->exact expects a number, got #<void>` |
+
+All 68 rows are `'builtin'` phase (the v0.12+ inline-arity / helper convention — the `higherOrder` factory template for `andmap`/`ormap`, the `listArity`/`checkFunction`/`checkListArg` template for `foldl`, the `strArity`/`checkCallableB` template for `compose1`, the `exactFn` inline-arity + `checkNumberB` template for the two arrow names, each with the name swapped). **No value-side error rows exist beyond the type rows**: `andmap`/`ormap` reject exactly the non-function `f` and the non-list `lst`; `foldl` rejects exactly the non-function `args[0]` and the non-list `args[2]` (`args[1]` is never checked); `compose1` rejects exactly the non-function `f` and `g`; the arrow names reject exactly the non-number. All 68 rows verified by execution this session (the six consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson — and `runSource`).
+
+### v0.51.9 `examples/v51.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these nine lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `(define v51 (compose1 abs -))` line prints nothing; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(display (andmap odd? (quote (1 3 5))))
+(display (andmap odd? (quote ())))
+(display (ormap odd? (quote (2 4 3))))
+(display (ormap odd? (quote (2 4))))
+(display (foldl + 0 (quote (1 2 3))))
+(display (exact->inexact 5))
+(display (inexact->exact -3.5))
+(define v51 (compose1 abs -))
+(display v51)
+```
+
+Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
+
+```
+#t
+#t
+#t
+#f
+6
+5
+-3.5
+#<builtin>
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the six consts and six table entries were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `#t\n#t\n#t\n#f\n6\n5\n-3.5\n#<builtin>\n`, matching the brief's eight pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `andmapFn([odd?, [1,3,5]])` → `allFn`'s body — `apply(odd?, [1])` → `#t`, `apply(odd?, [3])` → `#t`, `apply(odd?, [5])` → `#t` → `true` → `#t`; line 2 `andmapFn([odd?, []])` → empty loop → `true` → `#t` (`allFn`'s empty-list contract); line 3 `ormapFn([odd?, [2,4,3]])` → `apply(odd?, [2])` → `#f`, `apply(odd?, [4])` → `#f`, `apply(odd?, [3])` → `#t` → short-circuit `true` → `#t`; line 4 `ormapFn([odd?, [2,4]])` → both `#f` → `false` → `#f`; line 5 `foldlFn([+, 0, [1,2,3]])` → acc `0→1→3→6` → `6`; line 6 `exactToInexactFn([5])` → `5` → `format` → `5`; line 7 `inexactToExactFn([-3.5])` → `-3.5` → `format` → `-3.5` (`String(-3.5)`); line 8 `(define v51 (compose1Fn([abs, -])))` defines `v51` to the returned JS arrow function and prints nothing (the §5 echo rule); line 9 `(display v51)` → `display` renders via `format` → a JS function formats as `#<builtin>` (the format contract — the `if (typeof v === 'function') return '#<builtin>';` case) → `#<builtin>`. The v0.51 brief was pre-grounded against the shipped code this session: the `higherOrder` factory (line 538), `existsFn` (line 547), `allFn` (line 551), `composeFn` (line 707), the inline `fold` entry (line 2252) and the v0.48 `exactFn` (line 2061) were read this session; all six alias names confirmed absent via the full 234-key extraction plus a grep over `src/builtins.js` (zero matches).
+
+### v0.51.10 v0.1–v0.50 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending six keys cannot break it (the §v0.13–§v0.50 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/aliases.test.js`: created in v0.51 — the §v0.51.1–§v0.51.6 batteries in one file (per the brief's fixed work-item list), the direct + `runSource` shape (the §v0.46 `test/positional.test.js` / §v0.50 `test/box.test.js` precedent — `import { installGlobals, runSource, SxprError, format } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; `const run = (src) => { const out = []; runSource(src, { write: (s) => out.push(s) }); return out.join(''); }`; `throws` defaults `phase = 'builtin'`). The alias-test pattern: direct `env.get` calls on BOTH names over the same argument vectors asserting equal results (the v0.46 positional.test.js cross-check precedent) plus `runSource` rows. Value rows: `andmap` over `(1 3 5)`/`()`/`(1 2)`; `ormap` over `(2 4 3)`/`(2 4)`/`()`; `foldl` `[+, 0, [1,2,3]]` → `6` and the `[cons, 0, []]` → `0` init-never-checked row; `compose1` `[abs, -]` applied to `[5]` → `5`; `exact->inexact`/`inexact->exact` over `5` and `-3.5`. The six cross-check blocks: `andmap`≡`all?`, `ormap`≡`exists?`, `foldl`≡`fold` (incl. the `(fold cons 0 (quote ()))` → `0` row), `compose1`≡`compose` applied to `5`, `exact->inexact`≡`exact`, `inexact->exact`≡`inexact` — each pair called with the same array argument vector, results asserted `===` (and the error messages asserted name-swapped-equal). Error rows: the §v0.51.8 table — arity rows for all six names (correct array-call shape — `env.get('andmap')([env.get('odd?')])` → `got 1`, never `got undefined`, the §v0.21 call-shape lesson), type rows with raw renderings (strings raw — `got x`, never `"x"`, the v0.40 lesson), all via direct `env.get` calls AND `runSource`; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message.
+- `test/box.test.js` (the v0.50 battery), `test/port.test.js` (v0.49), `test/void.test.js` (v0.47), `test/finalnames.test.js` (v0.48): their consts (`boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`) stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.51 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `andmap`, `ormap`, `foldl`, `compose1`, `exact->inexact`, `inexact->exact` in sorted position, all typed `builtin` (the §v0.12–§v0.50 precedent).
+- Full-suite verification this session: the v0.51 changes (the six consts + six table entries) were applied to a copy of the shipped tree and `node --test` ran **1188 tests — 1188 pass, 0 fail** — every v0.1–v0.50 test passes unchanged, so the six additions break nothing; `test/aliases.test.js`'s own rows land on top when the coder creates it.

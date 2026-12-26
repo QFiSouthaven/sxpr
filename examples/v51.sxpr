@@ -1,0 +1,22 @@
+; v51.sxpr — v0.51 feature tour (SPEC.md §v0.51)
+; Run: node bin/sxpr.js examples/v51.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (the (define v51 (compose1 abs -)) line prints nothing):
+; #t
+; #t
+; #t
+; #f
+; 6
+; 5
+; -3.5
+; #<builtin>
+
+(display (andmap odd? (quote (1 3 5))))
+(display (andmap odd? (quote ())))
+(display (ormap odd? (quote (2 4 3))))
+(display (ormap odd? (quote (2 4))))
+(display (foldl + 0 (quote (1 2 3))))
+(display (exact->inexact 5))
+(display (inexact->exact -3.5))
+(define v51 (compose1 abs -))
+(display v51)
