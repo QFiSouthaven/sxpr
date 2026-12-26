@@ -66,6 +66,14 @@ export class Vector {
   }
 }
 
+export class Box {
+  /** @param {Value} value @param {boolean} mutable */
+  constructor(value, mutable = true) {
+    this.value = value;
+    this.mutable = mutable;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -81,6 +89,7 @@ export function format(v) {
   if (v instanceof Watcher) return `#<watcher ${v.path}>`;
   if (v instanceof HashMap) return `#<hashmap ${v.map.size}>`;
   if (v instanceof Vector) return `#(${v.items.map(format).join(' ')})`;
+  if (v instanceof Box) return v.mutable ? `#<box ${format(v.value)}>` : `#<box-immutable ${format(v.value)}>`;
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

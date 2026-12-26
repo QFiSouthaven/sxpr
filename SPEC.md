@@ -11128,3 +11128,273 @@ Pinned expected stdout — exactly 6 lines (the `define` line echoes nothing, bu
 - `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
 - `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `write`, `print`, `newline` in sorted position, all typed `builtin` (the §v0.12–§v0.48 precedent).
 - Full-suite verification this session: the three consts + three table entries were applied to a copy of the shipped tree and `node --test` ran **1174 tests — 1174 pass, 0 fail** — equal to the unpatched v0.48 baseline run this session (also 1174), so the three additions break nothing; `test/port.test.js`'s own rows land on top when the coder creates it.
+
+## v0.50 — box, unbox, set-box!, box?, box-immutable (the Racket box family)
+
+**Scope.** v0.50 adds exactly five builtins — **`box`** (Racket's `box` — a mutable one-value container; `const boxFn` with the v0.45 `formatFn` / v0.47 `voidQFn` / v0.48 `eqvQFn` / v0.49 `writeFn` inline `'builtin'` arity shape + `return new Box(args[0])` — mutable by default, Racket's box contract), **`box-immutable`** (Racket's `box-immutable` — `const boxImmutableFn`, `boxFn`'s exact stack name-swapped + `new Box(args[0], false)`), **`unbox`** (Racket's `unbox` — `const unboxFn`: inline arity + the v0.39 `symbolEqQFn` / v0.47 `voidQFn` `instanceof` pattern — raw rendering of the offending value — + `return args[0].value`), **`set-box!`** (Racket's `set-box!` — `const setBoxFn`, the `hashSetFn`/`vectorSetFn` naming precedent for `'!'` names: arity → `instanceof` → mutability check stack, `args[0].value = args[1]`, `return VOID` — Racket's `set-box!` returns `(void)`, the v0.47 singleton), **`box?`** (Racket's `box?` — `const boxQFn`, the `voidQFn`/`eqvQFn` precedent for `'?'` names: inline arity + `return args[0] instanceof Box`) — plus the **`Box` value class** in `src/ast.js` and **one new `format` case** that renders mutability (`#<box 5>` / `#<box-immutable 7>`). The feature set is FIXED by the brief — no expansion, no shrink. The build shape is the **v0.47 Void precedent** (ast.js class + format case, index.js barrel entry, builtins.js consts + entries). Const names are FIXED by the orchestrator: `boxFn`, `boxImmutableFn`, `unboxFn`, `setBoxFn` (the `hashSetFn` precedent for `'!'` names), `boxQFn` (the `voidQFn`/`eqvQFn` precedent for `'?'` names). Table count: 229 → 234 (`'box': boxFn,` · `'box-immutable': boxImmutableFn,` · `'unbox': unboxFn,` · `'set-box!': setBoxFn,` · `'box?': boxQFn,` — quoted keys, appended after `'newline': newlineFn,` at line 2481 — the v0.34–v0.49 quoted-key table style). §1–§7 and §v0.2–§v0.49 remain in force verbatim; this section extends §3.10 (builtin table: 229 → 234 entries) and the §3 `format` rendering family (one new case); it adds one new value class (`Box` — the second new class since `Vector` in v0.11 and the first since `Void` in v0.47), no new error phase (every v0.50 error uses the existing `'builtin'` phase — the v0.12+ inline-arity convention), no new guard constant, and `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.49.
+
+**Documented divergences (the box family's shared contract).**
+1. **The rendering of mutability in `format`.** Racket's printer hides mutability — `(box 5)` and `(box-immutable 5)` both print `#<box 5>`; the dialect renders immutability in the rendering (`#<box 5>` vs `#<box-immutable 7>`) — the `#<fiber state>` precedent (the Fiber rendering names its state; the Box rendering names its mutability). Pinned by the brief; documented divergence from Racket's printer.
+2. **Racket's contract wording vs the dialect's error family.** Racket's `unbox` on a non-box raises `unbox: contract violation / expected: box? / given: …`; the dialect uses its own `expects a box, got <format(v)>` family (the v0.39 `symbolEqQFn` wording, name-swapped). Racket's `set-box!` on an immutable box raises `set-box!: immutable`; the dialect pins `set-box!: box is immutable` — the colon-form state-error shape (the `set-car!: cannot set car of an empty list` / `watch-close: watcher is already closed` precedent).
+3. **Omitted port/contract notes.** Racket's box family takes no port arguments (unlike v0.49's trio) — `(box v)`, `(box-immutable v)`, `(unbox b)`, `(set-box! b v)`, `(box? v)` are the full signatures; nothing is omitted. Racket's keyword-argument box constructors collapse to the two named entry points the dialect already has (`box` / `box-immutable`) — no keyword machinery.
+4. **Equality.** `deepEqual` (v0.6/v0.11) and `eqValues` (v0.17.1) stay byte-identical — `Box` is not added to either (the v0.47 precedent — `Void` is not in either). Consequences, documented not fixed: `(eq? b b)` → `#t` (same reference); `(equal? (box 1) (box 1))` → `#f` (two distinct instances — reference identity for class values); `(equal? b b)` → `#t` via `a === b`.
+5. **`typeName` untouched** (the v0.47 precedent — `Void` is not in it): `type-of` on a Box throws `builtin: type-of: unknown value: #<box 5>`; `heap-dump` reports the five new names as `builtin` (they are functions — the §v0.12–§v0.49 precedent).
+
+**Files touched by v0.50** (every other path in the tree stays byte-identical to v0.49):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — add `export class Box { /** @param {Value} value @param {boolean} mutable */ constructor(value, mutable = true) { this.value = value; this.mutable = mutable; } }` after the `Vector` class (line 67) and before `export class Void {}` (line 69) — the v0.47 placement precedent (newest class before `Void`); `format` gains exactly ONE case — `if (v instanceof Box) return v.mutable ? `#<box ${format(v.value)}>` : `#<box-immutable ${format(v.value)}`;` — inserted before the `Void` case (line 84), class-case order following class-declaration order (the v0.47 convention). Every existing class, the line-2 `@typedef` comment and every existing `format` case stay byte-identical; **PRESERVE the file's trailing newline** (the v0.47 lesson — the coder dropped it and it was restored at commit time with `printf`) |
+| `src/index.js` | modify — `Box,` added to the line-2 `./ast.js` import and to the named `export { … }` block (after `Closure,`, before `Void,`) — the v0.47 `Void,`/`VOID,` precedent (the barrel uses named re-exports, NOT `export *`); `test/box.test.js` imports `Box` from `../src/index.js` per the brief |
+| `src/builtins.js` | modify — the line-2 `./ast.js` import gains `Box` (one line changed: `import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Void, VOID } from './ast.js';` — class order matches `ast.js`); five new consts `boxFn` / `boxImmutableFn` / `unboxFn` / `setBoxFn` / `boxQFn` appended after `newlineFn` (the v0.49 const, lines 2101–2105) and before the `// BUILTIN_TABLE entries:` comment (line 2107), per the §v0.19–§v0.49 named-const precedent (§v0.50.1–§v0.50.5 pin the exact code); five entries appended to `BUILTIN_TABLE` (229 → 234, §v0.50.6); the 229 existing entries and every existing module helper byte-identical (the §v0.13–§v0.49 precedent) |
+| `test/box.test.js` | create — the §v0.50.1–§v0.50.5 batteries in one file (per the brief's fixed work-item list): value rows (box/unbox roundtrip over a value set incl. strings/lists/VOID; set-box! mutation observable via unbox; box-immutable rendering + its set-box! error; box? true/false rows; set-box! returns VOID + the void? cross-check) + error rows with exact messages (the §v0.50.8 table — arity rows for all five names, type rows for unbox/set-box! with raw rendering, the immutability row) — via direct `env.get` calls AND `runSource`; the box-test pattern: `import { Box } from '../src/index.js'`, call `env.get('box')([5])` directly and assert `instanceof Box` / `.value` / `.mutable`, plus `runSource` rows (state built via `runSource` (`define ...`) or direct API calls, never `env.set` — `Environment` defines only `define()`/`get()`, the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message |
+| `examples/v50.sxpr` | create — the §v0.50.9 program (FIXED by the brief); header comment pins the 6-line expected stdout |
+| `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.49 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the five new names are auto-defined with no `bin` change (the §v0.13–§v0.49 precedent); `src/index.js` changes because the v0.50 test imports `Box` from the barrel (the v0.47 `Void`/`VOID` precedent) |
+
+**Name-collision check (re-verified against the current 229-key table).** `box`, `box-immutable`, `unbox`, `set-box!` and `box?` are **NOT** existing `BUILTIN_TABLE` keys, and `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn` are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.49 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct `const` grep): `Object.keys(BUILTIN_TABLE).length` is **229** and membership checks for all five names return **false** — the table has `hash-set!` / `vector-set!` / `list-set!` / `set-car!` / `set-cdr!` but **no `set-box!`**, and **no `box`, `unbox`, `box?` or `box-immutable`**; a case-insensitive `box` grep over the whole `src/` tree returns **zero matches** — the word occurs in no key, no const name, no comment and no error string — confirming the orchestrator's check. Table count: 229 → 234 (verified by execution this session — the five consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 234).
+
+**VALUE-CLASS CONVENTION.** `Box` is the second new value class since `Vector` (v0.11) and the first since `Void` (v0.47). Unlike `Void` (whose empty body the v0.47 brief pinned), `Box` follows the dialect's constructor convention exactly — `constructor(value, mutable = true)` with two fields (the `Vector` constructor's shape with different fields; the `mutable = true` default is Racket's box contract — `(box v)` is mutable, `box-immutable` passes `false`). The line-2 `@typedef` comment stays byte-identical — `Box` is not added to the JSDoc union (the v0.47 precedent — `Void` is not in it either; the brief's ast.js contract is class + the one format line).
+
+### v0.50.1 `box` — Racket's box: a mutable one-value container (src/builtins.js)
+
+The new const, appended after `newlineFn` (the v0.49 const, lines 2101–2105) and before the `// BUILTIN_TABLE entries:` comment (line 2107):
+
+```js
+// v0.50 — box (Racket's box — a mutable one-value container; the Racket box family).
+// The v0.45 formatFn / v0.47 voidQFn / v0.48 eqvQFn / v0.49 writeFn inline 'builtin'
+// arity shape + new Box(args[0]) (mutable by default — Racket's box contract).
+const boxFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `box expects 1 argument, got ${args.length}`);
+  return new Box(args[0]);
+};
+```
+
+Semantics and check stack. Arity exactly **1** — checked with the inline `'builtin'` arity shape (the v0.45 `formatFn` / v0.47 `voidQFn` / v0.48 `eqvQFn` / v0.49 `writeFn` precedent; the message `box expects 1 argument, got <n>` is byte-identical in shape to `write`'s and `void?`'s, with the name swapped). **No type check** — a Box holds every value in the dialect's value model (the `const` x-precedent). Return: `new Box(args[0])` — `mutable` defaults to `true` (Racket's box contract: `(box v)` is mutable; `box-immutable` is the separate name that passes `false`).
+
+| call | result | note |
+|---|---|---|
+| `(box 5)` | `Box(5, true)` | `format` → `#<box 5>` — example program line 1 |
+| `(box "hi")` | `Box("hi", true)` | `format` → `#<box hi>` — the inner value renders via `format` (strings RAW — the §3 rule) |
+| `(box (quote (1 2)))` | `Box([1,2], true)` | `format` → `#<box (1 2)>` |
+| `(box (void))` | `Box(VOID, true)` | `format` → `#<box #<void>>` — boxing VOID is legal |
+| `(box #t)` | `Box(true, true)` | `format` → `#<box #t>` |
+
+Table entry: `'box': boxFn,` (quoted key — the v0.34–v0.49 quoted-key table style).
+
+### v0.50.2 `box-immutable` — Racket's box-immutable: a box that can never be mutated (src/builtins.js)
+
+The new const, appended after `boxFn`:
+
+```js
+// v0.50 — box-immutable (Racket's box-immutable — a box whose value can never be
+// changed). boxFn's exact stack, name-swapped + new Box(args[0], false).
+const boxImmutableFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `box-immutable expects 1 argument, got ${args.length}`);
+  return new Box(args[0], false);
+};
+```
+
+Semantics: `boxFn`'s exact check stack (inline `'builtin'` arity, `box-immutable expects 1 argument, got <n>`) + `new Box(args[0], false)` — the `mutable` field is `false`, so `format` renders `#<box-immutable …>` and `set-box!` refuses it (§v0.50.4). `unbox` works normally on an immutable box — reading is always legal (Racket's contract).
+
+| call | result | note |
+|---|---|---|
+| `(box-immutable 7)` | `Box(7, false)` | `format` → `#<box-immutable 7>` — example program line 6 |
+| `(unbox (box-immutable 7))` | `7` | reading an immutable box is legal |
+| `(set-box! (box-immutable 7) 1)` | error | `builtin: set-box!: box is immutable` (§v0.50.4) |
+
+Table entry: `'box-immutable': boxImmutableFn,` (quoted key — `box-immutable` requires quotes).
+
+### v0.50.3 `unbox` — Racket's unbox: the box's current value (src/builtins.js)
+
+The new const, appended after `boxImmutableFn`:
+
+```js
+// v0.50 — unbox (Racket's unbox — the box's current value). Inline arity + the v0.39
+// symbolEqQFn instanceof pattern (raw rendering of the offending value) + args[0].value.
+const unboxFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `unbox expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof Box)) throw new SxprError('builtin', `unbox expects a box, got ${format(args[0])}`);
+  return args[0].value;
+};
+```
+
+Semantics and check stack: arity exactly **1** (inline `'builtin'` shape) → `instanceof Box` check (the v0.39 `symbolEqQFn` / v0.47 `voidQFn` `instanceof` pattern — the offending value rendered raw via `format`: `5` → `got 5`, `"x"` → `got x` (raw, never `"x"` — the v0.40 lesson), `()` → `got ()`, `a` → `got a`, `#t` → `got #t`, `#<void>` → `got #<void>`). Return: `args[0].value` — the current value, whatever it is (`set-box!` mutation is observable through it). Works on both mutable and immutable boxes.
+
+| call | result | note |
+|---|---|---|
+| `(unbox (box "hi"))` | `hi` | example program line 2 — `format` of a string is RAW (`hi`, never `"hi"`) |
+| `(unbox b)` after `(set-box! b 2)` | `2` | example program line 5 — mutation observable |
+| `(unbox (box (void)))` | VOID | `format` → `#<void>` |
+| `(unbox (box (quote (1 2))))` | `(1 2)` | list value renders `(1 2)` |
+| `(unbox (box-immutable 7))` | `7` | reading an immutable box is legal |
+
+Table entry: `'unbox': unboxFn,` (quoted key).
+
+### v0.50.4 `set-box!` — Racket's set-box!: mutate a mutable box, VOID return (src/builtins.js)
+
+The new const, appended after `unboxFn` (the `hashSetFn`/`vectorSetFn`/`listSetFn` naming precedent for `'!'` names — `setBoxFn`, never `setBox!Fn`):
+
+```js
+// v0.50 — set-box! (Racket's set-box! — mutate a mutable box; returns VOID — the v0.47
+// singleton). The hashSetFn/vectorSetFn naming precedent for '!' names. Arity →
+// instanceof → mutability check stack; args[0].value = args[1]; return VOID.
+const setBoxFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `set-box! expects 2 arguments, got ${args.length}`);
+  if (!(args[0] instanceof Box)) throw new SxprError('builtin', `set-box! expects a box, got ${format(args[0])}`);
+  if (!args[0].mutable) throw new SxprError('builtin', 'set-box!: box is immutable');
+  args[0].value = args[1];
+  return VOID; // the v0.47 singleton — Racket's set-box! returns (void)
+};
+```
+
+Semantics and check stack (order pinned: arity → `instanceof` → mutability). Arity exactly **2** — inline `'builtin'` shape; the plural follows `checkArity`'s `n === 1 ? '' : 's'` rule (line 16) — `set-box! expects 2 arguments, got <n>` (the `hash-set!`/`vector-set!`/`set-car!` two-argument template with the name swapped). `instanceof Box` on `args[0]` (the v0.39 pattern; `args[1]` is NEVER type-checked — the `hash-set!` value precedent: any value is legal new content). Mutability check: `if (!args[0].mutable) throw new SxprError('builtin', 'set-box!: box is immutable')` — the colon-form state error (the `set-car!: cannot set car of an empty list` / `watch-close: watcher is already closed` precedent; Racket's own wording is `set-box!: immutable` — documented divergence, §2 above). Mutation: `args[0].value = args[1]` — the SAME Box object mutates in place (the `set-car!`/`vector-set!` aliasing precedent — every holder of the reference sees the new value). Return: `VOID` (the v0.47 singleton — Racket's `set-box!` returns `(void)`; the example program's `(set-box! b 2)` line echoes `#<void>` — the v0.49 VOID-echo precedent).
+
+| call | effect | returns | note |
+|---|---|---|---|
+| `(set-box! b 2)` after `(define b (box 1))` | `b.value` → `2` | `#<void>` | example program lines 3–5 — `(unbox b)` → `2` |
+| `(set-box! (box-immutable 7) 1)` | error | — | `builtin: set-box!: box is immutable` |
+| `(set-box! b (void))` | `b.value` → VOID | `#<void>` | VOID is a legal value |
+
+Table entry: `'set-box!': setBoxFn,` (quoted key).
+
+### v0.50.5 `box?` — Racket's box?: true iff v is a Box (src/builtins.js)
+
+The new const, appended after `setBoxFn`:
+
+```js
+// v0.50 — box? (Racket's box? — true iff v is a Box). The v0.47 voidQFn / v0.48 eqvQFn
+// inline-arity + instanceof shape, name-swapped.
+const boxQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `box? expects 1 argument, got ${args.length}`);
+  return args[0] instanceof Box;
+};
+```
+
+| call | result | note |
+|---|---|---|
+| `(box? (box 5))` | `#t` | mutable box |
+| `(box? (box-immutable 7))` | `#t` | `box?` is true for both mutabilities |
+| `(box? (quote a))` | `#f` | example program line 7 |
+| `(box? 5)` / `(box? "x")` / `(box? (quote ()))` / `(box? #t)` / `(box? (void))` | `#f` | every non-Box value |
+
+Table entry: `'box?': boxQFn,` (quoted key — the `voidQFn`/`eqvQFn` precedent for `'?'` names).
+
+### v0.50.6 Table entries (229 → 234)
+
+`'box': boxFn,` · `'box-immutable': boxImmutableFn,` · `'unbox': unboxFn,` · `'set-box!': setBoxFn,` · `'box?': boxQFn,` — quoted keys, appended after `'newline': newlineFn,` (line 2481 — the table's last entry; the v0.34–v0.49 quoted-key table style). Table count: 229 → 234, verified by execution this session (the five consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 234).
+
+### v0.50.7 The `Box` value class + the one `format` case (src/ast.js) and the `src/index.js` barrel
+
+The new lines, inserted between the `Vector` class (line 67) and `export class Void {}` (line 69) — the v0.47 placement precedent; **PRESERVE the file's trailing newline** (the v0.47 lesson — the coder dropped it and it was restored at commit time with `printf`):
+
+```js
+export class Box {
+  /** @param {Value} value @param {boolean} mutable */
+  constructor(value, mutable = true) {
+    this.value = value;
+    this.mutable = mutable;
+  }
+}
+```
+
+`format` (line 72) gains exactly ONE case, inserted before the `Void` case (line 84). The post-v0.50 body, every existing case byte-identical:
+
+```js
+export function format(v) {
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'string') return v;
+  if (typeof v === 'boolean') return v ? '#t' : '#f';
+  if (v instanceof Sym) return v.name;
+  if (Array.isArray(v)) return `(${v.map(format).join(' ')})`;
+  if (v instanceof Closure) return `#<closure (${v.params.join(' ')})>`;
+  if (v instanceof Macro) return `#<macro ${v.name}>`;
+  if (v instanceof Fiber) return `#<fiber ${v.state}>`;
+  if (v instanceof Watcher) return `#<watcher ${v.path}>`;
+  if (v instanceof HashMap) return `#<hashmap ${v.map.size}>`;
+  if (v instanceof Vector) return `#(${v.items.map(format).join(' ')})`;
+  if (v instanceof Box) return v.mutable ? `#<box ${format(v.value)}>` : `#<box-immutable ${format(v.value)}>`;
+  if (v instanceof Void) return '#<void>';
+  if (typeof v === 'function') return '#<builtin>';
+  return String(v);
+}
+```
+
+The line-2 `@typedef` comment (`@typedef {number | string | boolean | Sym | Value[] | Closure | Macro | Fiber | Watcher | HashMap | Vector} Value`) stays byte-identical — `Box` is not added to the JSDoc union (the v0.47 precedent — `Void` is not in it either). `typeName` in `src/builtins.js` also stays byte-identical (the v0.47 precedent — `type-of` on a Box throws `type-of: unknown value: #<box 5>`; `heap-dump` reports the five new names as `builtin`).
+
+`src/index.js` — the barrel re-exports the `ast.js` classes **by explicit name** (line 2 import + the `export { … }` block at lines 9–24 — NOT `export *`; the v0.47 `Void,`/`VOID,` precedent), so the modify case applies: `Box,` is added to the line-2 import and to the export block (after `Closure,`, before `Void,`):
+
+```js
+import { Sym, Closure, Box, Void, VOID, format } from './ast.js';
+```
+
+`test/box.test.js` imports `Box` from `../src/index.js` per the brief (the v0.47 `Void`/`VOID` import precedent); the barrel change was verified by execution this session (the import resolves and `new Box(5) instanceof Box` holds).
+
+### v0.50.8 Exact-errors table (every v0.50 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `box` | `(box)` | `builtin: box expects 1 argument, got 0` |
+| `box` | `(box 1 2)` | `builtin: box expects 1 argument, got 2` |
+| `box` | `(box 1 2 3)` | `builtin: box expects 1 argument, got 3` |
+| `box-immutable` | `(box-immutable)` | `builtin: box-immutable expects 1 argument, got 0` |
+| `box-immutable` | `(box-immutable 1 2)` | `builtin: box-immutable expects 1 argument, got 2` |
+| `box-immutable` | `(box-immutable 1 2 3)` | `builtin: box-immutable expects 1 argument, got 3` |
+| `unbox` | `(unbox)` | `builtin: unbox expects 1 argument, got 0` |
+| `unbox` | `(unbox 1 2)` | `builtin: unbox expects 1 argument, got 2` |
+| `unbox` | `(unbox 1 2 3)` | `builtin: unbox expects 1 argument, got 3` |
+| `unbox` | `(unbox 5)` | `builtin: unbox expects a box, got 5` |
+| `unbox` | `(unbox "x")` | `builtin: unbox expects a box, got x` |
+| `unbox` | `(unbox (quote ()))` | `builtin: unbox expects a box, got ()` |
+| `unbox` | `(unbox (quote a))` | `builtin: unbox expects a box, got a` |
+| `unbox` | `(unbox #t)` | `builtin: unbox expects a box, got #t` |
+| `unbox` | `(unbox (void))` | `builtin: unbox expects a box, got #<void>` |
+| `set-box!` | `(set-box!)` | `builtin: set-box! expects 2 arguments, got 0` |
+| `set-box!` | `(set-box! b)` | `builtin: set-box! expects 2 arguments, got 1` |
+| `set-box!` | `(set-box! b 1 2)` | `builtin: set-box! expects 2 arguments, got 3` |
+| `set-box!` | `(set-box! 5 1)` | `builtin: set-box! expects a box, got 5` |
+| `set-box!` | `(set-box! "x" 1)` | `builtin: set-box! expects a box, got x` |
+| `set-box!` | `(set-box! (quote ()) 1)` | `builtin: set-box! expects a box, got ()` |
+| `set-box!` | `(set-box! #t 1)` | `builtin: set-box! expects a box, got #t` |
+| `set-box!` | `(set-box! (void) 1)` | `builtin: set-box! expects a box, got #<void>` |
+| `set-box!` | `(set-box! (box-immutable 7) 1)` | `builtin: set-box!: box is immutable` |
+| `box?` | `(box?)` | `builtin: box? expects 1 argument, got 0` |
+| `box?` | `(box? 1 2)` | `builtin: box? expects 1 argument, got 2` |
+| `box?` | `(box? 1 2 3)` | `builtin: box? expects 1 argument, got 3` |
+
+All 27 rows are `'builtin'` phase (the v0.12+ inline-arity convention — the `formatFn`/`voidQFn`/`eqvQFn`/`writeFn` template with the name swapped; the `instanceof` and immutability rows are also `'builtin'` — the `hash-set!`/`watch-close` state-error precedent). **No value-side error rows exist beyond the two `instanceof` rows and the immutability row**: `box`/`box-immutable` accept any value (the `const` x-precedent), `unbox`/`set-box!` reject exactly the non-Box, `set-box!` additionally rejects immutable boxes. All 27 rows verified by execution this session (the five consts were added to a copy of the shipped module and every message reproduced character-for-character, via both direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson — and `runSource`).
+
+### v0.50.9 `examples/v50.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these seven lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `(set-box! b 2)` line echoes `#<void>` — the v0.49 VOID-echo precedent, `set-box!` returns VOID — and the `(define b (box 1))` line is silent; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(box 5)
+(unbox (box "hi"))
+(define b (box 1))
+(set-box! b 2)
+(unbox b)
+(box-immutable 7)
+(box? (quote a))
+```
+
+Pinned expected stdout — exactly 6 lines (the `define` line prints nothing):
+
+```
+#<box 5>
+hi
+#<void>
+2
+#<box-immutable 7>
+#f
+```
+
+**Pin derivation (the v0.44 lesson applied at authoring time).** Every pinned line was derived this session by executing the spec's own algorithm on each example line — the `Box` class, the one `format` case and the five consts were added to a copy of the shipped module and the program was run through `bin/sxpr.js`: the captured stdout is `#<box 5>\nhi\n#<void>\n2\n#<box-immutable 7>\n#f\n`, matching the brief's six pinned lines exactly, so there is no brief-vs-shipped divergence to document for the pins. Per-line derivation: line 1 `boxFn([5])` → `Box(5, true)` → `format` → `#<box 5>` (the new `Box` case, mutable branch); line 2 `unboxFn([boxFn(["hi"])])` → `"hi"` → `format` → `hi` — the echo of `(unbox (box "hi"))` is `hi`, never `"hi"` (format of a string is RAW — the §3 rule / v0.40 lesson); line 3 `(define b (box 1))` defines `b` to `Box(1, true)` and prints nothing (the §5 echo rule); line 4 `setBoxFn([b, 2])` → `b.value = 2` → returns `VOID` → echo `#<void>` (the v0.49 VOID-echo precedent); line 5 `unboxFn([b])` → `2` → `format` → `2` — the mutation is observable; line 6 `boxImmutableFn([7])` → `Box(7, false)` → `format` → `#<box-immutable 7>` (the immutable branch); line 7 `boxQFn([new Sym('a')])` → `false` → `format(false)` → `#f`. The v0.50 brief was pre-grounded against the shipped code this session: the `ast.js` class list and `format` switch (read this session — number/string/boolean/Sym/Array/Closure/Macro/Fiber/Watcher/HashMap/Vector/Void/function cases, in that order), the `VOID` singleton, the inline-arity shape (`formatFn` line 1891 / `voidQFn` line 2021 / `eqvQFn` line 2053 / `writeFn` line 2082) and the `instanceof` pattern (`voidQFn` line 2023 / `symbolEqQFn` line 496) were read this session; `box`/`box-immutable`/`unbox`/`set-box!`/`box?` confirmed absent via the full 229-key extraction plus a case-insensitive `box` grep over `src/` (zero matches).
+
+### v0.50.10 v0.1–v0.49 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending five keys cannot break it (the §v0.13–§v0.49 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/box.test.js`: created in v0.50 — the §v0.50.1–§v0.50.5 batteries in one file (per the brief's fixed work-item list), the direct + `runSource` shape (the §v0.47 `test/void.test.js` precedent). The box-test pattern: `import { Box } from '../src/index.js'`; call `env.get('box')([5])` directly and assert `instanceof Box` / `.value === 5` / `.mutable === true`, plus `runSource` rows. Value rows: box/unbox roundtrip over a value set incl. strings/lists/VOID (`env.get('unbox')([env.get('box')([v])])` returns `v` itself — `===` for `5`, `"hi"`, `true`, `VOID`; the array value `[1,2]` via `format` comparison); set-box! mutation observable via unbox (mutate, then unbox → the new value, same Box reference); box-immutable rendering (`format(new Box(7, false))` → `#<box-immutable 7>`) + its `set-box!` error row; box? true/false rows (both mutabilities → `#t`; number/string/list/Sym/boolean/VOID → `#f`); set-box! returns VOID (`env.get('set-box!')([b, 2]) === VOID`) + the `void?` cross-check (`(void? (set-box! b 2))` → `'#t'` — the v0.49 cross-check precedent). Error rows: the §v0.50.8 table — arity rows for all five names (correct array-call shape — `env.get('box')([1,2])` → `got 2`, never `got undefined`, the §v0.21 call-shape lesson), type rows for unbox/set-box! with raw rendering, the immutability row — all via direct `env.get` calls AND `runSource`; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 integrate-round lesson); error rows assert `err.phase === 'builtin'` and the exact message.
+- `test/void.test.js` (the v0.47 battery): `Void`/`VOID`/`voidFn`/`voidQFn` stay byte-identical → pass.
+- `test/port.test.js` (the v0.49 battery): `writeFn`/`printFn`/`newlineFn` stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — the `Box` addition is additive → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `box`, `box-immutable`, `unbox`, `set-box!`, `box?` in sorted position, all typed `builtin` (the §v0.12–§v0.49 precedent).
+- Full-suite verification this session: the v0.50 changes (the `ast.js` class + format case; the `builtins.js` import + five consts + five table entries; the `src/index.js` barrel addition) were applied to a copy of the shipped tree and `node --test` ran **1182 tests — 1182 pass, 0 fail** — every v0.1–v0.49 test passes unchanged, so the five additions break nothing; `test/box.test.js`'s own rows land on top when the coder creates it.

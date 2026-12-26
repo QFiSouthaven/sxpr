@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch } from 'node:fs';
@@ -2104,6 +2104,47 @@ const newlineFn = (args) => {
   return VOID; // the v0.47 singleton — Racket's newline returns (void)
 };
 
+// v0.50 — box (Racket's box — a mutable one-value container; the Racket box family).
+// The v0.45 formatFn / v0.47 voidQFn / v0.48 eqvQFn / v0.49 writeFn inline 'builtin'
+// arity shape + new Box(args[0]) (mutable by default — Racket's box contract).
+const boxFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `box expects 1 argument, got ${args.length}`);
+  return new Box(args[0]);
+};
+
+// v0.50 — box-immutable (Racket's box-immutable — a box whose value can never be
+// changed). boxFn's exact stack, name-swapped + new Box(args[0], false).
+const boxImmutableFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `box-immutable expects 1 argument, got ${args.length}`);
+  return new Box(args[0], false);
+};
+
+// v0.50 — unbox (Racket's unbox — the box's current value). Inline arity + the v0.39
+// symbolEqQFn instanceof pattern (raw rendering of the offending value) + args[0].value.
+const unboxFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `unbox expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof Box)) throw new SxprError('builtin', `unbox expects a box, got ${format(args[0])}`);
+  return args[0].value;
+};
+
+// v0.50 — set-box! (Racket's set-box! — mutate a mutable box; returns VOID — the v0.47
+// singleton). The hashSetFn/vectorSetFn naming precedent for '!' names. Arity →
+// instanceof → mutability check stack; args[0].value = args[1]; return VOID.
+const setBoxFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `set-box! expects 2 arguments, got ${args.length}`);
+  if (!(args[0] instanceof Box)) throw new SxprError('builtin', `set-box! expects a box, got ${format(args[0])}`);
+  if (!args[0].mutable) throw new SxprError('builtin', 'set-box!: box is immutable');
+  args[0].value = args[1];
+  return VOID; // the v0.47 singleton — Racket's set-box! returns (void)
+};
+
+// v0.50 — box? (Racket's box? — true iff v is a Box). The v0.47 voidQFn / v0.48 eqvQFn
+// inline-arity + instanceof shape, name-swapped.
+const boxQFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `box? expects 1 argument, got ${args.length}`);
+  return args[0] instanceof Box;
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2479,6 +2520,11 @@ export const BUILTIN_TABLE = {
   'write': writeFn,
   'print': printFn,
   'newline': newlineFn,
+  'box': boxFn,
+  'box-immutable': boxImmutableFn,
+  'unbox': unboxFn,
+  'set-box!': setBoxFn,
+  'box?': boxQFn,
 };
 
 export function installGlobals(opts = {}) {

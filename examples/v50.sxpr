@@ -1,0 +1,18 @@
+; v50.sxpr — v0.50 feature tour (SPEC.md §v0.50)
+; Run: node bin/sxpr.js examples/v50.sxpr
+; Pinned expected stdout — exactly the 6 lines after this comment block
+; (the (define b (box 1)) line prints nothing):
+; #<box 5>
+; hi
+; #<void>
+; 2
+; #<box-immutable 7>
+; #f
+
+(box 5)
+(unbox (box "hi"))
+(define b (box 1))
+(set-box! b 2)
+(unbox b)
+(box-immutable 7)
+(box? (quote a))
