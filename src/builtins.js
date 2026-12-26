@@ -2395,6 +2395,82 @@ const makeVectorFn = (args) => {
   if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-vector expects a non-negative integer, got ${format(n)}`); // the replicateFn message shape (line 952), name-swapped; x is NEVER type-checked (the vector-set!/replicate value precedent)
   return new Vector(new Array(n).fill(x)); // the vectorFn construction (line 242) over the replicate body — n = 0 → #()
 };
+
+// v0.55 — displayln (Racket's displayln — display syntax + newline). The inline
+// 'display' table entry's exact stack (lines 2417–2421) with the name swapped —
+// checkArity('displayln', args, 1) (the v0.1 helper at line 14 — the phase-'eval'
+// arity quirk inherited from the source: display's arity errors throw at 'eval'
+// phase, unlike every v0.12+ builtin's 'builtin' phase) + write(format(args[0])
+// + '\n') — the same raw render + newline — with the return changed to VOID
+// (Racket's displayln contract; the v0.49 VOID-singleton precedent — display
+// itself returns args[0], displayln returns VOID):
+const displaylnFn = (args) => {
+  checkArity('displayln', args, 1); // the v0.1 checkArity (line 14) — `displayln expects 1 argument, got <n>`, phase 'eval' (the inherited quirk)
+  write(format(args[0]) + '\n'); // the display entry's write verbatim — format(v) RAW + newline (the v0.49 module sink, line 159)
+  return VOID; // the v0.47 singleton — the display-vs-displayln return difference: display returns args[0], displayln returns VOID
+};
+
+// v0.55 — writeln (Racket's writeln — write syntax + newline). writeFn's exact
+// stack (line 2082) with the name swapped — the inline 'builtin' arity
+// `writeln expects 1 argument, got <n>` (writeFn's wording, name-swapped) +
+// write(renderArg(args[0])) with '\n' appended INSIDE the write —
+// write(renderArg(args[0]) + '\n') — and the return VOID (the v0.47 singleton,
+// same as writeFn). The write-vs-writeln difference is the newline only —
+// renderArg (line 125) is the shared v0.49 print-syntax renderer (strings QUOTED
+// via JSON.stringify):
+const writelnFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `writeln expects 1 argument, got ${args.length}`); // writeFn's inline arity (line 2083), name-swapped
+  write(renderArg(args[0]) + '\n'); // writeFn's body + the newline — Racket's writeln = write syntax + newline
+  return VOID; // the v0.47 singleton — Racket's writeln returns (void)
+};
+
+// v0.55 — printf (Racket's printf — format + write to the current output port).
+// Inline at-least-1 arity in the formatFn template (line 1892) name-swapped —
+// `printf expects at least 1 argument, got 0` (at-least-1, not exactly-1 — the
+// formatFn precedent) + the inline string check in the checkString wording
+// (line 106) name-swapped — `printf expects a string, got <format(v)>` (raw
+// rendering — the v0.40 lesson) + write(formatFn(args)) — the rendering
+// delegated to the shipped formatFn (line 1891, which takes the full args array
+// and returns the string; the v0.54 rationalParts delegation precedent — its own
+// checks pass after printf's) + VOID (Racket's printf returns (void); the
+// dialect's port is the v0.49 module sink):
+const printfFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'printf expects at least 1 argument, got 0'); // the formatFn at-least-1 template (line 1892), name-swapped
+  if (typeof args[0] !== 'string') throw new SxprError('builtin', `printf expects a string, got ${format(args[0])}`); // the checkString wording (line 106) with the name swapped — raw rendering (the v0.40 lesson)
+  write(formatFn(args)); // delegate to the shipped formatFn (line 1891) — its arity/string checks pass after printf's; its directive errors propagate with their own `format:` messages (the v0.20 apply error-propagation precedent)
+  return VOID; // the v0.47 singleton — Racket's printf returns (void)
+};
+
+// v0.55 — complex? (Racket's complex? — numberQFn's exact test (the predicateQ
+// factory at line 511 + the line 518 test) with the name swapped:
+// predicateQ('complex?', (v) => typeof v === 'number'). Pure alias of number?'s
+// test — the v0.53 real? pattern (realQFn line 2268 is the same factory call
+// with 'real?'). Racket: every float is complex (all reals are complex) — the
+// dialect's float-only tower matches exactly; the test cross-checks
+// complex? ≡ number?.
+const complexQFn = predicateQ('complex?', (v) => typeof v === 'number');
+
+// v0.55 — integer? (Racket's integer? — the v0.53 nanQFn pattern (line 2280):
+// the predicateQ factory plus checkNumberB (line 300)). Racket's (integer? 'a)
+// contract violation maps to the dialect's builtin-phase throw
+// `integer? expects a number, got a`; (integer? +inf.0) → #f
+// (Number.isInteger(Infinity) is false — Racket agrees); (integer? -0) → #t
+// (Number.isInteger(-0) is true).
+const integerQFn = predicateQ('integer?', (v) => { checkNumberB('integer?', v); return Number.isInteger(v); });
+
+// v0.55 — exact-integer? (Racket's exact-integer? — the same body as integerQFn).
+// In the dialect's float-only tower exact-integer? ≡ integer? (Racket's
+// exact-integer? is the exact subset of integer?; every dialect integer is
+// exact) — the documented lattice relation the test cross-checks (the v0.53
+// rational? ≡ finite? precedent).
+const exactIntegerQFn = predicateQ('exact-integer?', (v) => { checkNumberB('exact-integer?', v); return Number.isInteger(v); });
+
+// v0.55 — exact-nonnegative-integer? (Racket's exact-nonnegative-integer? —
+// integerQFn's test with the non-negativity guard added). Racket: (3) → #t,
+// (-3) → #f, (3.5) → #f, (0) → #t; (exact-nonnegative-integer? -0) → #t
+// (JS -0 >= 0 is true).
+const exactNonNegIntQFn = predicateQ('exact-nonnegative-integer?', (v) => { checkNumberB('exact-nonnegative-integer?', v); return Number.isInteger(v) && v >= 0; });
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -2798,6 +2874,13 @@ export const BUILTIN_TABLE = {
   'denominator': denominatorFn,
   'make-list': makeListFn,
   'make-vector': makeVectorFn,
+  'displayln': displaylnFn,
+  'writeln': writelnFn,
+  'printf': printfFn,
+  'complex?': complexQFn,
+  'integer?': integerQFn,
+  'exact-integer?': exactIntegerQFn,
+  'exact-nonnegative-integer?': exactNonNegIntQFn,
 };
 
 export function installGlobals(opts = {}) {

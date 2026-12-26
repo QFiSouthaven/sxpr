@@ -12536,3 +12536,315 @@ Pinned expected stdout — exactly 8 lines (the `define` line prints nothing):
 - `test/numberpredicates.test.js` + `test/removal.test.js` (the v0.53 batteries), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47), `test/remove.test.js` (v0.21), `test/predicates.test.js` (v0.14): their consts (`realQFn`/`rationalQFn`/`nanQFn`/`infiniteQFn`/`finiteQFn`/`remvFn`/`remqFn`, `exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn`, `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`, `makeStringFn`/`stringFoldcaseFn`/`eqvQFn`/`exactFn`/`inexactFn`, `removeFn`, `numberQFn` and the v0.14 family) stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.54 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `numerator`, `denominator`, `make-list`, `make-vector` in sorted position, all typed `builtin` (the §v0.12–§v0.53 precedent).
 - Full-suite verification this session: the v0.54 changes (the four consts + the `rationalParts` helper + four table entries) were applied to a copy of the shipped tree and `node --test` ran **1224 tests — 1224 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1224, the v0.53 files included; the two new v0.54 test files add their blocks on top when the coder lands them) — every v0.1–v0.53 test passes unchanged, so the four additions break nothing.
+
+## v0.55 — displayln, writeln, printf, complex?, integer?, exact-integer?, exact-nonnegative-integer? (output-family completion + predicate batch #2)
+
+**Scope.** v0.55 adds exactly seven builtins — three output-family completions (**`displayln`** (`displaylnFn` — the inline `display` table entry's exact stack (lines 2417–2421) with the name swapped: `checkArity('displayln', args, 1)` + `write(format(args[0]) + '\n')`, the return changed to VOID; full contract §v0.55.1), **`writeln`** (`writelnFn` — `writeFn`'s exact stack (line 2082) with the name swapped and `'\n'` appended INSIDE the write: `write(renderArg(args[0]) + '\n')`; full contract §v0.55.2), **`printf`** (`printfFn` — the `formatFn` at-least-1 arity template (line 1892) name-swapped + the `checkString` wording (line 106) name-swapped + `write(formatFn(args))` — the rendering delegated to the shipped `formatFn`; full contract §v0.55.3) — Racket's `displayln`/`writeln`/`printf` are the missing trio of the dialect's v0.45/v0.49 output family (`display`/`write`/`print`/`newline`/`format`) — and four predicate-tower additions (**`complex?`** (`complexQFn` — `numberQFn`'s exact test under its Racket name; full contract §v0.55.4), **`integer?`** (`integerQFn` — the v0.53 `nanQFn` pattern: the `predicateQ` factory + `checkNumberB` + `Number.isInteger`; full contract §v0.55.5), **`exact-integer?`** (`exactIntegerQFn` — the same body as `integerQFn`; full contract §v0.55.6), **`exact-nonnegative-integer?`** (`exactNonNegIntQFn` — `integerQFn`'s test with the non-negativity guard; full contract §v0.55.7)) — the v0.53 pattern: the `predicateQ` factory at line 511 with the right test. The feature set is FIXED by the brief — no expansion, no shrink. The const names are FIXED by the orchestrator: `displaylnFn`, `writelnFn`, `printfFn`, `complexQFn`, `integerQFn`, `exactIntegerQFn`, `exactNonNegIntQFn`. Table count: 257 → 264 (quoted keys — `'displayln': displaylnFn,` · `'writeln': writelnFn,` · `'printf': printfFn,` · `'complex?': complexQFn,` · `'integer?': integerQFn,` · `'exact-integer?': exactIntegerQFn,` · `'exact-nonnegative-integer?': exactNonNegIntQFn,` — appended after `'make-vector': makeVectorFn,` at line 2800 — the v0.34–v0.54 quoted-key table style). Every existing builtin and its exact error messages is preserved verbatim (the 257 existing entries and every existing module helper byte-identical).
+
+**Corrections made at authoring time (the v0.44/v0.53 correction-history precedent).** Two brief claims were corrected against the shipped code this session: (1) **the example's pinned stdout** — the brief pins 9 lines with the `displayln`/`writeln` lines merged with their §5 echo (`5#<void>`), but `displayln`/`writeln` emit their own trailing newline (their contracts), so the echo lands on the FOLLOWING line; the true stdout is 12 lines (§v0.55.10, verified by execution — only the `printf` line merges, because `format` emits no trailing newline; the v0.49 `examples/v49.sxpr` pins show the same shape: `(newline)` gets its own `#<void>` line and only the newline-less `write`/`print` outputs merge). (2) **`test/output.test.js` already exists** — the brief's work-item list says "create", but the file is the shipped v0.10 `with-output-to-string` suite (6 `test()` blocks); v0.55 MODIFIES it (the six existing tests byte-identical, the §v0.55.1–§v0.55.3 battery appended — the v0.51 count lesson generalized: verify against the actual file, not the prose). The brief's own claims that were re-verified and hold: the seven names are not table keys (the live 257-key extraction this session — §v0.55 name-collision check), and the `Number.isInteger`/`Number.isNaN` claims (the v0.53 lesson — executed against node v24.21.0 this session).
+
+All seven are **pure functions**: no new value classes, no new error phase beyond the two inherited ones (`displayln`'s arity throws at `'eval'` — the v0.1 `checkArity` quirk inherited from the `display` entry; every other v0.55 error is `'builtin'`), and **no import change** — the new code uses only already-imported names (`SxprError` line 1; `format`/`VOID` line 2) plus module-local helpers (`checkArity` line 14, the `write` sink line 159, `renderArg` line 125, `formatFn` line 1891, `predicateQ` line 511, `checkNumberB` line 300). §1–§7 and §v0.2–§v0.54 remain in force verbatim; this section extends §3.10 (builtin table: 257 → 264 entries); `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.54 (single-file version — the v0.48–v0.54 precedent: `src/index.js` needs no change because the new tests import only `installGlobals`/`runSource`/`SxprError`/`VOID`, all already exported by the barrel).
+
+**Files touched by v0.55** (every other path in the tree stays byte-identical to v0.54):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — seven new consts `displaylnFn` / `writelnFn` / `printfFn` / `complexQFn` / `integerQFn` / `exactIntegerQFn` / `exactNonNegIntQFn`, appended after `makeVectorFn` (the v0.54 const, lines 2392–2397) and before the `// BUILTIN_TABLE entries:` comment (line 2398), per the §v0.19–§v0.54 named-const precedent and the §v0.55.1–§v0.55.7 code blocks; seven entries appended to `BUILTIN_TABLE` (257 → 264, §v0.55.8); the 257 existing entries and every existing module helper byte-identical (the §v0.13–§v0.54 precedent); **no import change** — the new code uses only module-local helpers (`SxprError` line 1; `format`/`VOID` line 2; `checkArity` line 14; the `write` sink line 159; `renderArg` line 125; `formatFn` line 1891; `predicateQ` line 511; `checkNumberB` line 300) |
+| `test/output.test.js` | **modify** (the brief says "create" — the codebase wins, the v0.51 count lesson generalized: the file already exists as the v0.10 `with-output-to-string` suite, 6 `test()` blocks, all of which stay byte-identical) — the §v0.55.1–§v0.55.3 battery is appended after the existing blocks: the v0.49 `port.test.js` sink pattern (`runSource(src, { write: (s) => sink.push(s) })` for output capture) — `displayln` rows over values (numbers/strings/lists/void — sink `format(v) + '\n'`, VOID-singleton identity via the `VOID` import) + the display-vs-displayln cross-check (same sink content `'5\n'`, different return value — `display` returns `5`, `displayln` returns VOID); `writeln` rows (sink `renderArg(v) + '\n'` — incl. the string-quoting row `'"hi"\n'` and the VOID identity) + the writeln-vs-write cross-check (sink equal modulo the newline — `'"hi"\n'` vs `'"hi"'`); `printf` rows (sink equal to `format`'s return for the same args + VOID) + arity error `'printf expects at least 1 argument, got 0'` + string check `'printf expects a string, got 5'` (raw) + the `displayln`/`writeln` arity error rows with their exact phases (`eval:` / `builtin:`) |
+| `test/numberpredicates2.test.js` | create — the §v0.55.4–§v0.55.7 battery: `complex?` rows (5 → #t, "x" → #f, NaN → #t, Infinity → #t) + the `complex?` ≡ `number?` cross-check over a value set (the v0.53 `numberpredicates.test.js` cross-check pattern — `env.get` on BOTH names over the same args); `integer?` rows (5 → #t, 5.5 → #f, -0 → #t, Infinity → #f, NaN → #f) + error `'integer? expects a number, got x'` (raw) + the `integer?` ≡ `exact-integer?` cross-check; `exact-integer?` rows; `exact-nonnegative-integer?` rows (3 → #t, -3 → #f, 0 → #t, 3.5 → #f) + arity error rows for all four names (`'X expects 1 argument, got 0/2'` — the factory wording). The v0.53 harness shape (`installGlobals({ write: () => {} })` + direct `env.get` calls AND `runSource` rows; the `NaN`/`Infinity` `runSource` rows use `(string->number ...)` — the lexer's number pattern is `/^-?\d+(?:\.\d+)?/`, no ±Infinity literals — the v0.53 lesson); state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson) |
+| `examples/v55.sxpr` | create — the §v0.55.10 program (FIXED by the brief); header comment pins the true 12-line expected stdout (the `;`-comment style of `examples/v54.sxpr`) — the brief's 9-line pin corrected at authoring time (§v0.55.10) |
+| `src/ast.js`, `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.54 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the seven new names are auto-defined with no `bin` change (the §v0.13–§v0.54 precedent); `src/index.js` needs no change because the new tests import only names the barrel already exports |
+
+**Name-collision check (re-verified against the current 257-key table).** All seven names — `displayln`, `writeln`, `printf`, `complex?`, `integer?`, `exact-integer?`, `exact-nonnegative-integer?` — are **NOT** existing `BUILTIN_TABLE` keys, and the seven const names (`displaylnFn`/`writelnFn`/`printfFn`/`complexQFn`/`integerQFn`/`exactIntegerQFn`/`exactNonNegIntQFn`) are **NOT** module consts. Re-verified here against `src/builtins.js` this session (the §v0.26–§v0.54 method, the §v0.40 near-miss lesson — the FULL `BUILTIN_TABLE` extraction plus a direct read of the shipped file): `Object.keys(BUILTIN_TABLE).length` is **257** and membership checks for all seven names return **false** — confirming the orchestrator's check. The table has `display`/`write`/`print`/`newline`/`format` and `number?`/`real?`/`rational?`/`eq?`/`eqv?` but none of the seven. One wording correction to the brief's inventory (the codebase-wins rule): the brief lists the exactness-family keys as `exact?`/`inexact?`; the shipped table's keys are `exact`/`inexact` (the v0.48 arrow names — no question-mark variants exist). The seven v0.55 names are absent either way. Table count: 257 → 264 (verified by execution this session — the seven consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 264).
+
+### v0.55.1 `displayln` — Racket's displayln: the inline display entry with a VOID return (src/builtins.js)
+
+The new const, appended after `makeVectorFn` (the v0.54 const, lines 2392–2397) and before the `// BUILTIN_TABLE entries:` comment (line 2398):
+
+```js
+// v0.55 — displayln (Racket's displayln — display syntax + newline). The inline
+// 'display' table entry's exact stack (lines 2417–2421) with the name swapped —
+// checkArity('displayln', args, 1) (the v0.1 helper at line 14 — the phase-'eval'
+// arity quirk inherited from the source: display's arity errors throw at 'eval'
+// phase, unlike every v0.12+ builtin's 'builtin' phase) + write(format(args[0])
+// + '\n') — the same raw render + newline — with the return changed to VOID
+// (Racket's displayln contract; the v0.49 VOID-singleton precedent — display
+// itself returns args[0], displayln returns VOID):
+const displaylnFn = (args) => {
+  checkArity('displayln', args, 1); // the v0.1 checkArity (line 14) — `displayln expects 1 argument, got <n>`, phase 'eval' (the inherited quirk)
+  write(format(args[0]) + '\n'); // the display entry's write verbatim — format(v) RAW + newline (the v0.49 module sink, line 159)
+  return VOID; // the v0.47 singleton — the display-vs-displayln return difference: display returns args[0], displayln returns VOID
+};
+```
+
+Semantics and check stack: the inline `display` table entry's exact stack (lines 2417–2421) with the name swapped — `checkArity('displayln', args, 1)` (the v0.1 helper at line 14) + `write(format(args[0]) + '\n')` (the same raw render + newline through the v0.49 module sink at line 159) — with the return changed from `args[0>` to `VOID`. **The display-vs-displayln return-value difference (documented):** `display` returns its argument (the v0.1 contract — `(display 5)` → `5`); `displayln` returns VOID (Racket's `displayln` contract — `(void)`; the v0.49 VOID-singleton precedent of `writeFn`/`printFn`/`newlineFn`). **The phase quirk (documented):** `displayln`'s arity error throws at phase `'eval'` (the v0.1 `checkArity` template — `display`'s own arity errors are `'eval'` too), unlike every v0.12+ builtin's `'builtin'` phase — the quirk is inherited from the source the brief pins, not a new phase. Racket's `displayln` = `display` syntax (strings RAW via `format`) + `newline` — the dialect's `format(args[0]) + '\n'` is exactly that (the `display` entry's own body).
+
+| call | sink | return | note |
+|---|---|---|---|
+| `(displayln 5)` | `5\n` | VOID | example line 1 — the §5 echo adds `#<void>\n` on the next line (§v0.55.10) |
+| `(displayln "hi")` | `hi\n` | VOID | example line 2 — strings render RAW via `format` (the v0.40 lesson) |
+| `(displayln (quote (1 2)))` | `(1 2)\n` | VOID | lists via `format` |
+| `(displayln (void))` | `#<void>\n` | VOID | VOID arg renders `#<void>` via `format` |
+| `(display 5)` vs `(displayln 5)` | both `5\n` | `display` → `5`; `displayln` → VOID | the documented return-value difference (the cross-check row) |
+
+Table entry: `'displayln': displaylnFn,` (quoted key — the v0.34–v0.54 quoted-key table style).
+
+### v0.55.2 `writeln` — Racket's writeln: writeFn's stack with the newline inside the write (src/builtins.js)
+
+The new const, appended after `displaylnFn`:
+
+```js
+// v0.55 — writeln (Racket's writeln — write syntax + newline). writeFn's exact
+// stack (line 2082) with the name swapped — the inline 'builtin' arity
+// `writeln expects 1 argument, got <n>` (writeFn's wording, name-swapped) +
+// write(renderArg(args[0])) with '\n' appended INSIDE the write —
+// write(renderArg(args[0]) + '\n') — and the return VOID (the v0.47 singleton,
+// same as writeFn). The write-vs-writeln difference is the newline only —
+// renderArg (line 125) is the shared v0.49 print-syntax renderer (strings QUOTED
+// via JSON.stringify):
+const writelnFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `writeln expects 1 argument, got ${args.length}`); // writeFn's inline arity (line 2083), name-swapped
+  write(renderArg(args[0]) + '\n'); // writeFn's body + the newline — Racket's writeln = write syntax + newline
+  return VOID; // the v0.47 singleton — Racket's writeln returns (void)
+};
+```
+
+Semantics and check stack: `writeFn`'s exact stack (line 2082) with the name swapped — the inline `'builtin'` arity `writeln expects 1 argument, got <n>` (`writeFn`'s wording, name-swapped — NOT `checkArity`; `writeFn` uses the v0.45/v0.47/v0.48 inline-arity shape) + `write(renderArg(args[0]))` with `'\n'` appended INSIDE the write — `write(renderArg(args[0]) + '\n')` — and the return `VOID` (the v0.47 singleton, same as `writeFn`). **The write-vs-writeln newline difference (documented):** `write` emits `renderArg(v)` with no trailing newline (Racket's `write` contract); `writeln` emits `renderArg(v) + '\n'` (Racket's `writeln` = `write` syntax + `newline`). `renderArg` (line 125) is the shared v0.49 print-syntax renderer — strings QUOTED via `JSON.stringify`, everything else via `format` — so `(writeln "hi")` writes `"hi"` (with quotes) + newline, while `(displayln "hi")` writes `hi` (raw) + newline.
+
+| call | sink | return | note |
+|---|---|---|---|
+| `(writeln "hi")` | `"hi"\n` | VOID | example line 3 — the string-quoting row (`renderArg` quotes via `JSON.stringify`) |
+| `(writeln 5)` | `5\n` | VOID | numbers via `format` |
+| `(writeln (quote (1 2)))` | `(1 2)\n` | VOID | |
+| `(writeln (void))` | `#<void>\n` | VOID | VOID-singleton identity row |
+| `(write "hi")` vs `(writeln "hi")` | `"hi"` vs `"hi"\n` | both VOID | the newline-only difference (the cross-check row) |
+
+Table entry: `'writeln': writelnFn,` (quoted key).
+
+### v0.55.3 `printf` — Racket's printf: formatFn's rendering, written to the sink (src/builtins.js)
+
+The new const, appended after `writelnFn`:
+
+```js
+// v0.55 — printf (Racket's printf — format + write to the current output port).
+// Inline at-least-1 arity in the formatFn template (line 1892) name-swapped —
+// `printf expects at least 1 argument, got 0` (at-least-1, not exactly-1 — the
+// formatFn precedent) + the inline string check in the checkString wording
+// (line 106) name-swapped — `printf expects a string, got <format(v)>` (raw
+// rendering — the v0.40 lesson) + write(formatFn(args)) — the rendering
+// delegated to the shipped formatFn (line 1891, which takes the full args array
+// and returns the string; the v0.54 rationalParts delegation precedent — its own
+// checks pass after printf's) + VOID (Racket's printf returns (void); the
+// dialect's port is the v0.49 module sink):
+const printfFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'printf expects at least 1 argument, got 0'); // the formatFn at-least-1 template (line 1892), name-swapped
+  if (typeof args[0] !== 'string') throw new SxprError('builtin', `printf expects a string, got ${format(args[0])}`); // the checkString wording (line 106) with the name swapped — raw rendering (the v0.40 lesson)
+  write(formatFn(args)); // delegate to the shipped formatFn (line 1891) — its arity/string checks pass after printf's; its directive errors propagate with their own `format:` messages (the v0.20 apply error-propagation precedent)
+  return VOID; // the v0.47 singleton — Racket's printf returns (void)
+};
+```
+
+Semantics and check stack: inline at-least-1 arity in the `formatFn` template (line 1892) with the name swapped — `printf expects at least 1 argument, got 0` (at-least-1, not exactly-1 — the `formatFn`/`curryFn`/`min`/`max` at-least-1 template at the `'builtin'` phase; `strArity` is exact-N and cannot express it) + the inline string check in the `checkString` wording (line 106) name-swapped — `printf expects a string, got <format(v)>` (raw rendering — the v0.40 lesson) + `write(formatFn(args))` — **the printf→formatFn delegation (documented):** the rendering is delegated to the shipped `formatFn` (line 1891 — takes the full args array, returns the string; the v0.54 `rationalParts` delegation precedent — a new const calling a shipped implementation). `formatFn`'s own checks pass after `printf`'s (its at-least-1 arity and `checkString('format', args[0])` are subsumed by `printf`'s two checks), and its directive errors propagate with their own `format:` messages (the v0.20 `apply` error-propagation precedent — §v0.55.9 delegated rows). Return `VOID` — Racket's `printf` writes to the current output port and returns `(void)`; the dialect's port is the v0.49 module sink (line 159). `format` itself does NOT print (the v0.45 contract — the idiom is `(display (format ...))`); `printf` is the printing sibling, and it appends no newline beyond what the format string produces.
+
+| call | sink | return | note |
+|---|---|---|---|
+| `(printf "~a" 42)` | `42` | VOID | example line 10 — no trailing newline (format's contract); the §5 echo merges: `42#<void>` |
+| `(printf "~s" "hi")` | `"hi"` | VOID | the `~s` renderer — `renderArg` quotes the string |
+| `(printf "hello~n")` | `hello\n` | VOID | `~n` consumes no argument |
+| `(printf "~a~a" 1 2)` | `12` | VOID | multi-arg — the cross-check row: sink equals `(format "~a~a" 1 2)`'s return |
+| `(format "~a" 42)` vs `(printf "~a" 42)` | format returns `42`; printf writes `42` | format → `42`; printf → VOID | the delegation row |
+
+Table entry: `'printf': printfFn,` (quoted key).
+
+### v0.55.4 `complex?` — Racket's complex?: number?'s test under its Racket name (src/builtins.js)
+
+The new const, appended after `printfFn`:
+
+```js
+// v0.55 — complex? (Racket's complex? — numberQFn's exact test (the predicateQ
+// factory at line 511 + the line 518 test) with the name swapped:
+// predicateQ('complex?', (v) => typeof v === 'number'). Pure alias of number?'s
+// test — the v0.53 real? pattern (realQFn line 2268 is the same factory call
+// with 'real?'). Racket: every float is complex (all reals are complex) — the
+// dialect's float-only tower matches exactly; the test cross-checks
+// complex? ≡ number?.
+const complexQFn = predicateQ('complex?', (v) => typeof v === 'number');
+```
+
+Semantics and check stack: `numberQFn`'s exact test (the `predicateQ` factory at line 511 + the line 518 test) with the name swapped: `predicateQ('complex?', (v) => typeof v === 'number')` — a pure alias of `number?`'s test (the v0.53 `real?` pattern — `realQFn` at line 2268 is the same factory call with `'real?'`). **The complex? ≡ number? lattice relation (documented):** Racket's number tower has every real (and every float) as a complex number — `(complex? v)` is `#t` exactly when `v` is a number; the dialect's float-only tower matches exactly, so `complex?` ≡ `number?` — the test cross-checks the two names over a value set (the v0.53 `real?` ≡ `number?` cross-check pattern). No `checkNumberB` — the `numberQFn`/`realQFn` pattern answers `#f` for non-numbers instead of throwing (Racket's `complex?` is a true predicate, no contract violation).
+
+| call | result | note |
+|---|---|---|---|
+| `(complex? 5)` | `#t` | every number is complex |
+| `(complex? "x")` | `#f` | example line 7 — non-numbers answer `#f`, no error |
+| `(complex? NaN)` | `#t` | `typeof NaN === 'number'` (the v0.53 `real?` row) |
+| `(complex? Infinity)` | `#t` | |
+| `(complex? (void))` | `#f` | VOID is not a number |
+| `(number? 5)` vs `(complex? 5)` | both `#t` | the cross-check row (over `[5, 5.5, -3, 0, -0, 3.5, NaN, Infinity, -Infinity, 2.25, 'x', true, [], VOID]`) |
+
+Table entry: `'complex?': complexQFn,` (quoted key).
+
+### v0.55.5 `integer?` — Racket's integer?: the nanQFn pattern with Number.isInteger (src/builtins.js)
+
+The new const, appended after `complexQFn`:
+
+```js
+// v0.55 — integer? (Racket's integer? — the v0.53 nanQFn pattern (line 2280):
+// the predicateQ factory plus checkNumberB (line 300)). Racket's (integer? 'a)
+// contract violation maps to the dialect's builtin-phase throw
+// `integer? expects a number, got a`; (integer? +inf.0) → #f
+// (Number.isInteger(Infinity) is false — Racket agrees); (integer? -0) → #t
+// (Number.isInteger(-0) is true).
+const integerQFn = predicateQ('integer?', (v) => { checkNumberB('integer?', v); return Number.isInteger(v); });
+```
+
+Semantics and check stack: the v0.53 `nanQFn` pattern (line 2280) — the `predicateQ` factory (line 511: inline `'builtin'` arity `integer? expects 1 argument, got <n>`) plus `checkNumberB` (line 300: `integer? expects a number, got <format(v)>`, raw rendering — the v0.40 lesson) plus `Number.isInteger(v)`. Racket's `(integer? 'a)` contract violation maps to the dialect's builtin-phase throw; `(integer? +inf.0)` → `#f` (`Number.isInteger(Infinity)` is false — Racket agrees); `(integer? -0)` → `#t` (`Number.isInteger(-0)` is true — the v0.27 truncate `-0` family). **JS API verification (the v0.53 lesson):** `Number.isInteger` — the brief's claim, executed against node v24.21.0 this session and holds (`Number.isInteger(5)` → true, `(5.5)` → false, `(-0)` → true, `(Infinity)` → false, `(NaN)` → false).
+
+| call | result | note |
+|---|---|---|---|
+| `(integer? 5)` | `#t` | example lines 4–5 — `(define n55 (integer? 5))` `(display n55)` |
+| `(integer? 5.5)` | `#f` | example line 6 |
+| `(integer? -0)` | `#t` | `Number.isInteger(-0)` is true |
+| `(integer? Infinity)` | `#f` | Racket agrees |
+| `(integer? NaN)` | `#f` | |
+| `(integer? "x")` | error | `builtin: integer? expects a number, got x` (§v0.55.9) |
+
+Table entry: `'integer?': integerQFn,` (quoted key).
+
+### v0.55.6 `exact-integer?` — Racket's exact-integer?: the same body as integer? (src/builtins.js)
+
+The new const, appended after `integerQFn`:
+
+```js
+// v0.55 — exact-integer? (Racket's exact-integer? — the same body as integerQFn).
+// In the dialect's float-only tower exact-integer? ≡ integer? (Racket's
+// exact-integer? is the exact subset of integer?; every dialect integer is
+// exact) — the documented lattice relation the test cross-checks (the v0.53
+// rational? ≡ finite? precedent).
+const exactIntegerQFn = predicateQ('exact-integer?', (v) => { checkNumberB('exact-integer?', v); return Number.isInteger(v); });
+```
+
+Semantics and check stack: `predicateQ('exact-integer?', (v) => { checkNumberB('exact-integer?', v); return Number.isInteger(v); })` — the same body as `integerQFn`, name-swapped into every message (a separate const with the stack copied, NOT a shared reference — the v0.51 alias pattern). **The integer? ≡ exact-integer? lattice relation (documented):** Racket's `exact-integer?` is the exact subset of `integer?` (in Racket `(integer? 5.0)` is `#t` but `(exact-integer? 5.0)` is `#f`); the dialect has no exact/inexact distinction (the v0.48 `exact`/`inexact` identity precedent), so `exact-integer?` ≡ `integer?` — the documented lattice relation the test cross-checks (the v0.53 `rational?` ≡ `finite?` precedent). Documented divergence from Racket: `(exact-integer? 5.0)` is `#f` in Racket and `#t` in the dialect — the exactness test collapses to the integer test.
+
+| call | result | note |
+|---|---|---|---|
+| `(exact-integer? -3)` | `#t` | example line 8 |
+| `(exact-integer? 5)` | `#t` | |
+| `(exact-integer? 5.5)` | `#f` | |
+| `(exact-integer? -0)` | `#t` | |
+| `(exact-integer? Infinity)` | `#f` | |
+| `(exact-integer? NaN)` | `#f` | |
+| `(exact-integer? "x")` | error | `builtin: exact-integer? expects a number, got x` (§v0.55.9) |
+| `(integer? v)` vs `(exact-integer? v)` | equal over the value set | the lattice cross-check row (the v0.53 `rational?` ≡ `finite?` pattern) |
+
+Table entry: `'exact-integer?': exactIntegerQFn,` (quoted key).
+
+### v0.55.7 `exact-nonnegative-integer?` — Racket's exact-nonnegative-integer? (src/builtins.js)
+
+The new const, appended after `exactIntegerQFn`:
+
+```js
+// v0.55 — exact-nonnegative-integer? (Racket's exact-nonnegative-integer? —
+// integerQFn's test with the non-negativity guard added). Racket: (3) → #t,
+// (-3) → #f, (3.5) → #f, (0) → #t; (exact-nonnegative-integer? -0) → #t
+// (JS -0 >= 0 is true).
+const exactNonNegIntQFn = predicateQ('exact-nonnegative-integer?', (v) => { checkNumberB('exact-nonnegative-integer?', v); return Number.isInteger(v) && v >= 0; });
+```
+
+Semantics and check stack: `predicateQ('exact-nonnegative-integer?', (v) => { checkNumberB('exact-nonnegative-integer?', v); return Number.isInteger(v) && v >= 0; })` — `integerQFn`'s test with the non-negativity guard added. Racket: `(exact-nonnegative-integer? 3)` → `#t`, `(-3)` → `#f`, `(3.5)` → `#f`, `(0)` → `#t`; `(exact-nonnegative-integer? -0)` → `#t` (JS `-0 >= 0` is true — the v0.27 `-0` family). The same exactness-collapse note as §v0.55.6: the dialect has no exact subset, so `exact-nonnegative-integer?` is `integer?` ∧ `v >= 0`.
+
+| call | result | note |
+|---|---|---|---|
+| `(exact-nonnegative-integer? 3)` | `#t` | |
+| `(exact-nonnegative-integer? -3)` | `#f` | example line 9 |
+| `(exact-nonnegative-integer? 0)` | `#t` | |
+| `(exact-nonnegative-integer? 3.5)` | `#f` | |
+| `(exact-nonnegative-integer? -0)` | `#t` | JS `-0 >= 0` is true |
+| `(exact-nonnegative-integer? "x")` | error | `builtin: exact-nonnegative-integer? expects a number, got x` (§v0.55.9) |
+
+Table entry: `'exact-nonnegative-integer?': exactNonNegIntQFn,` (quoted key).
+
+### v0.55.8 Table entries (257 → 264)
+
+`'displayln': displaylnFn,` · `'writeln': writelnFn,` · `'printf': printfFn,` · `'complex?': complexQFn,` · `'integer?': integerQFn,` · `'exact-integer?': exactIntegerQFn,` · `'exact-nonnegative-integer?': exactNonNegIntQFn,` — quoted keys, appended after `'make-vector': makeVectorFn,` (line 2800 — the table's last entry; the v0.34–v0.54 quoted-key table style). Table count: 257 → 264, verified by execution this session (the seven consts were added to a copy of the shipped module and `Object.keys(BUILTIN_TABLE).length` is 264).
+
+### v0.55.9 Exact-errors table (every v0.55 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `displayln` | `(displayln)` | `eval: displayln expects 1 argument, got 0` |
+| `displayln` | `(displayln 1 2)` | `eval: displayln expects 1 argument, got 2` |
+| `displayln` | `(displayln 1 2 3)` | `eval: displayln expects 1 argument, got 3` |
+| `writeln` | `(writeln)` | `builtin: writeln expects 1 argument, got 0` |
+| `writeln` | `(writeln 1 2)` | `builtin: writeln expects 1 argument, got 2` |
+| `writeln` | `(writeln 1 2 3)` | `builtin: writeln expects 1 argument, got 3` |
+| `printf` | `(printf)` | `builtin: printf expects at least 1 argument, got 0` |
+| `printf` | `(printf 5)` | `builtin: printf expects a string, got 5` |
+| `printf` | `(printf (quote a))` | `builtin: printf expects a string, got a` |
+| `printf` | `(printf #t)` | `builtin: printf expects a string, got #t` |
+| `printf` | `(printf (void))` | `builtin: printf expects a string, got #<void>` |
+| `printf` | `(printf "~a")` | `builtin: format: too few arguments` (delegated — `formatFn`'s own message, §v0.55.3) |
+| `printf` | `(printf "abc" 1)` | `builtin: format: too many arguments` (delegated) |
+| `printf` | `(printf "~z" 1)` | `builtin: format: unknown directive ~z` (delegated) |
+| `printf` | `(printf "~")` | `builtin: format: incomplete directive` (delegated) |
+| `complex?` | `(complex?)` | `builtin: complex? expects 1 argument, got 0` |
+| `complex?` | `(complex? 1 2)` | `builtin: complex? expects 1 argument, got 2` |
+| `integer?` | `(integer?)` | `builtin: integer? expects 1 argument, got 0` |
+| `integer?` | `(integer? 1 2)` | `builtin: integer? expects 1 argument, got 2` |
+| `integer?` | `(integer? "x")` | `builtin: integer? expects a number, got x` |
+| `integer?` | `(integer? (quote a))` | `builtin: integer? expects a number, got a` |
+| `integer?` | `(integer? #t)` | `builtin: integer? expects a number, got #t` |
+| `integer?` | `(integer? (void))` | `builtin: integer? expects a number, got #<void>` |
+| `exact-integer?` | `(exact-integer?)` | `builtin: exact-integer? expects 1 argument, got 0` |
+| `exact-integer?` | `(exact-integer? 1 2)` | `builtin: exact-integer? expects 1 argument, got 2` |
+| `exact-integer?` | `(exact-integer? "x")` | `builtin: exact-integer? expects a number, got x` |
+| `exact-nonnegative-integer?` | `(exact-nonnegative-integer?)` | `builtin: exact-nonnegative-integer? expects 1 argument, got 0` |
+| `exact-nonnegative-integer?` | `(exact-nonnegative-integer? 1 2)` | `builtin: exact-nonnegative-integer? expects 1 argument, got 2` |
+| `exact-nonnegative-integer?` | `(exact-nonnegative-integer? "x")` | `builtin: exact-nonnegative-integer? expects a number, got x` |
+
+All 29 rows verified by execution this session (the seven consts were added to a copy of the shipped module and every message reproduced character-for-character via direct `env.get(name)(args)` calls — the correct array-call shape, never `got undefined`, the §v0.21 call-shape lesson). The phases: `displayln`'s three arity rows are `'eval'` (the v0.1 `checkArity` template inherited from the `display` entry — the only `eval`-phase errors in v0.55); every other row is `'builtin'` (the v0.12+ convention — the inline arity templates for `writeln`/`printf` and the `predicateQ` factory's arity wording for the four predicates, plus `checkNumberB`'s `X expects a number, got <format(v)>` wording for the three number-checked predicates). `complex?` has NO value-side error rows (the `numberQFn` pattern — non-numbers answer `#f`). `displayln`/`writeln` have no value-side error rows (any value renders via `format`/`renderArg`). `printf`'s four delegated rows carry `formatFn`'s own `format:` messages (the v0.20 `apply` error-propagation precedent — the message names `format`, not `printf`).
+
+### v0.55.10 `examples/v55.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these ten lines (the §5 echo rule echoes every top-level form except `define` and `display`; the `(define n55 (integer? 5))` line prints nothing; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(displayln 5)
+(displayln "hi")
+(writeln "hi")
+(define n55 (integer? 5))
+(display n55)
+(display (integer? 5.5))
+(display (complex? "x"))
+(display (exact-integer? -3))
+(display (exact-nonnegative-integer? -3))
+(printf "~a" 42)
+```
+
+Pinned expected stdout — exactly 12 lines (the `define` line prints nothing; the `displayln`/`writeln` lines emit their own newline, so their §5 echo lands on the FOLLOWING line; only the `printf` line merges with its echo):
+
+```
+5
+#<void>
+hi
+#<void>
+"hi"
+#<void>
+#t
+#f
+#f
+#t
+#f
+42#<void>
+```
+
+**Pin derivation and the brief-vs-shipped correction (the v0.44/v0.53 lesson applied at authoring time).** The brief pins 9 lines with the `displayln`/`writeln` lines merged with their echo (`5#<void>`, `hi#<void>`, `"hi"#<void>`) — but that merge is impossible for those two builtins: their contracts emit `format(v) + '\n'` / `renderArg(v) + '\n'`, and the newline ENDS the line the echo would merge into. `bin/sxpr.js` line 62 echoes `format(res) + '\n'` for every non-`define`/`display` form, so `(displayln 5)` writes `5\n` and then echoes `#<void>\n` — two lines. The v0.49 precedent confirms the shape: `examples/v49.sxpr` pins `(newline)` as its own `#<void>` line (the newline's `\n` completes the preceding `"z"` line) and merges only the newline-less `write`/`print` outputs (`"ab"#<void>`). The true stdout, captured by running the program through `bin/sxpr.js` on a copy of the shipped module with the seven consts and seven table entries added, is `5\n#<void>\nhi\n#<void>\n"hi"\n#<void>\n#t\n#f\n#f\n#t\n#f\n42#<void>\n` — 12 lines. The brief's merge claim holds ONLY for `printf` (line 12: `format` emits `42` with no trailing newline, so the echo merges into `42#<void>` — exactly the v0.49 `write` merge). Per-line derivation: line 1 `displaylnFn([5])` → `write('5\n')` + echo `#<void>\n`; line 2 `displaylnFn(['hi'])` → `write('hi\n')` (strings RAW via `format`) + echo; line 3 `writelnFn(['hi'])` → `write('"hi"\n')` (`renderArg` quotes via `JSON.stringify`) + echo; line 4 `(define n55 (integer? 5))` → `integerQFn([5])` → `true`, `define` silent; line 5 `(display n55)` → `#t` (display silent); line 6 `(display (integer? 5.5))` → `#f`; line 7 `(display (complex? "x"))` → `#f`; line 8 `(display (exact-integer? -3))` → `#t`; line 9 `(display (exact-nonnegative-integer? -3))` → `#f`; line 10 `printfFn(['~a', 42])` → `formatFn` renders `42` → `write('42')` + echo → merged `42#<void>`. The v0.55 brief was pre-grounded against the shipped code this session (the full extraction plus the exact source bodies at lines 1891/1892 (`formatFn`), the inline `display` entry (lines 2417–2421), `writeFn` (lines 2082–2086), and lines 300/511/518 (`checkNumberB`/`predicateQ`/`numberQFn`)); every alias's check stack is quoted in the brief and re-verified by direct read this session; the `Number.isInteger`/`Number.isNaN` claims were executed against node v24.21.0 this session and hold (the v0.53 lesson).
+
+### v0.55.11 v0.1–v0.54 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending seven keys cannot break it (the §v0.13–§v0.54 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/output.test.js`: modified in v0.55 — the six v0.10 `with-output-to-string` tests stay byte-identical (the file's existing content is preserved; the §v0.55.1–§v0.55.3 battery is appended after them — the brief's "create" corrected to "modify", the v0.51 count lesson generalized). The v0.55 battery: the v0.49 `port.test.js` sink pattern — `runSource(src, { write: (s) => sink.push(s) })` for output capture + VOID-singleton identity asserts for the three output builtins (`VOID` imported from `../src/index.js` — the barrel exports it, no `src/index.js` change): `displayln` rows over values (numbers/strings/lists/void — sink `format(v) + '\n'`) + the display-vs-displayln cross-check (same sink content, different return value); `writeln` rows (sink `renderArg(v) + '\n'` — incl. the string-quoting row `'"hi"\n'`) + the writeln-vs-write cross-check (sink equal modulo the newline); `printf` rows (sink equal to `format`'s return for the same args + VOID) + the §v0.55.9 error rows for `printf` (arity + string check, exact messages) and the `displayln`/`writeln` arity rows with their exact phases (`eval:` / `builtin:`).
+- `test/numberpredicates2.test.js`: created in v0.55 — the §v0.55.4–§v0.55.7 battery: `complex?` rows (5 → #t, "x" → #f, NaN → #t, Infinity → #t) + the `complex?` ≡ `number?` cross-check over a value set; `integer?` rows (5 → #t, 5.5 → #f, -0 → #t, Infinity → #f, NaN → #f) + error `'integer? expects a number, got x'` (raw) + the `integer?` ≡ `exact-integer?` cross-check; `exact-integer?` rows; `exact-nonnegative-integer?` rows (3 → #t, -3 → #f, 0 → #t, 3.5 → #f) + arity error rows for all four names (`'X expects 1 argument, got 0/2'` — the factory wording). The v0.53 `test/numberpredicates.test.js` harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows use direct `env.get` calls AND `runSource` rows; the `NaN`/`Infinity` `runSource` rows use `(string->number ...)` — the lexer's number pattern is `/^-?\d+(?:\.\d+)?/` (no ±Infinity literals — the v0.53 lesson); state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — `got x`, never `"x"`, the v0.40 lesson).
+- `test/numden.test.js` + `test/constructors.test.js` (the v0.54 batteries), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts (`numeratorFn`/`denominatorFn`/`makeListFn`/`makeVectorFn`, `realQFn`/`rationalQFn`/`nanQFn`/`infiniteQFn`/`finiteQFn`/`remvFn`/`remqFn`, `exactRoundFn`/`exactTruncateFn`/`exactFloorFn`/`exactCeilingFn`/`negateFn`/`squareFn`, `andmapFn`/`ormapFn`/`foldlFn`/`compose1Fn`/`exactToInexactFn`/`inexactToExactFn`, `boxFn`/`boxImmutableFn`/`unboxFn`/`setBoxFn`/`boxQFn`, `writeFn`/`printFn`/`newlineFn`, `voidFn`/`voidQFn`) stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.55 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → `heap-dump` output gains `displayln`, `writeln`, `printf`, `complex?`, `integer?`, `exact-integer?`, `exact-nonnegative-integer?` in sorted position, all typed `builtin` (the §v0.12–§v0.54 precedent).
+- Full-suite verification this session: the v0.55 changes (the seven consts + seven table entries) were applied to a copy of the shipped tree and `node --test` ran **1231 tests — 1231 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1231, the v0.54 files included; the two new v0.55 test files add their blocks on top when the coder lands them) — every v0.1–v0.54 test passes unchanged, so the seven additions break nothing.

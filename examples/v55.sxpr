@@ -1,0 +1,29 @@
+; v55.sxpr — v0.55 feature tour (SPEC.md §v0.55)
+; Run: node bin/sxpr.js examples/v55.sxpr
+; Pinned expected stdout — exactly the 12 lines after this comment block
+; (the (define n55 (integer? 5)) line prints nothing; displayln/writeln emit
+; their own newline, so their echo lands on the FOLLOWING line; only the
+; printf line merges with its echo):
+; 5
+; #<void>
+; hi
+; #<void>
+; "hi"
+; #<void>
+; #t
+; #f
+; #f
+; #t
+; #f
+; 42#<void>
+
+(displayln 5)
+(displayln "hi")
+(writeln "hi")
+(define n55 (integer? 5))
+(display n55)
+(display (integer? 5.5))
+(display (complex? "x"))
+(display (exact-integer? -3))
+(display (exact-nonnegative-integer? -3))
+(printf "~a" 42)
