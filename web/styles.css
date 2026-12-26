@@ -1,0 +1,279 @@
+/* Sxpr playground — all colors are custom properties on :root; dark mode
+   overrides them under prefers-color-scheme. Layout: header + two panes
+   (editor left, output right), stacked on narrow screens, 16px gutters. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Light theme (default) */
+  --bg: #f4f2ec;
+  --surface: #ffffff;
+  --surface-2: #faf9f5;
+  --border: #e2ded4;
+  --border-strong: #cfc9bb;
+  --text: #23211c;
+  --text-dim: #6f6a5e;
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --accent-soft: #eef0ff;
+  --danger: #b3261e;
+  --danger-soft: #fdeceb;
+  --editor-bg: #fbfaf6;
+  --output-bg: #ffffff;
+  --shadow: 0 1px 2px rgba(35, 33, 28, 0.06), 0 4px 16px rgba(35, 33, 28, 0.05);
+
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --gutter: 16px;
+  --radius: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Dark theme — explicit overrides */
+    --bg: #101014;
+    --surface: #17171d;
+    --surface-2: #1d1d25;
+    --border: #2b2b35;
+    --border-strong: #3a3a47;
+    --text: #e8e6e1;
+    --text-dim: #9b978d;
+    --accent: #8b7cf6;
+    --accent-ink: #14121f;
+    --accent-soft: #24213a;
+    --danger: #ff6b61;
+    --danger-soft: #3a1d1b;
+    --editor-bg: #131318;
+    --output-bg: #17171d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  overflow-x: hidden; /* no horizontal page scroll, in either theme */
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--bg); /* explicit in both modes via the token above */
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- header --------------------------------------------------------------- */
+
+.topbar {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 14px var(--gutter);
+  flex-wrap: wrap;
+}
+
+.wordmark {
+  font-weight: 800;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.version {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.repo-link {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.repo-link:hover {
+  text-decoration: underline;
+}
+
+/* --- layout ----------------------------------------------------------------- */
+
+.panes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--gutter);
+  padding: 0 var(--gutter) var(--gutter);
+  min-height: 0;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0; /* allow shrink so long lines can't widen the page */
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.pane-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.pane-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+/* --- editor pane -------------------------------------------------------------- */
+
+.examples {
+  flex: 1 1 140px;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.examples:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.run {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.run:hover {
+  filter: brightness(1.08);
+}
+
+.run:active {
+  transform: translateY(1px);
+}
+
+.run:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.run-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.75;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+@media (max-width: 640px) {
+  .run-kbd {
+    display: none; /* shortcut hint is desktop-keyboard only */
+  }
+}
+
+.editor {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  resize: none;
+  border: none;
+  padding: 14px 16px;
+  background: var(--editor-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+.editor:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* --- output pane ---------------------------------------------------------------- */
+
+.output {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--output-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap; /* whitespace and blank lines survive, verbatim */
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.output .empty {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.output .error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* --- responsive: stack panes vertically on mobile ---------------------------------- */
+
+@media (max-width: 860px) {
+  .panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(240px, 1fr) minmax(160px, auto);
+  }
+
+  .editor {
+    min-height: 240px;
+  }
+}

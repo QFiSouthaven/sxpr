@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sxpr Playground</title>
+  <!-- Relative asset paths so the page works from any subpath,
+       e.g. GitHub Pages serving /<repo>/web/. -->
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" />
+  <script>
+    // Minimal Node-global shim. The bundle reads process.stdout / process.env /
+    // process.memoryUsage for (display) / (getenv) / (mem-usage); its fs needs
+    // are already inlined in sxpr.bundle.js. Classic scripts run before the
+    // deferred module below, so `process` exists by the time the bundle loads.
+    window.process = window.process || {
+      stdout: { write: function () {} },
+      env: {},
+      memoryUsage: function () {
+        return { heapUsed: 0 };
+      },
+    };
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <span class="wordmark">Sxpr</span>
+    <!-- Version line is rendered from `const VERSION` in app.js. -->
+    <span class="version" id="version"></span>
+    <a class="repo-link" href="https://github.com/QFiSouthaven/sxpr">Repository</a>
+  </header>
+
+  <main class="panes">
+    <section class="pane pane--editor" aria-label="Editor">
+      <div class="pane-bar">
+        <select id="examples" class="examples" aria-label="Examples"></select>
+        <button id="run" class="run" type="button">
+          Run<span class="run-kbd" aria-hidden="true">Ctrl+Enter</span>
+        </button>
+      </div>
+      <textarea
+        id="editor"
+        class="editor"
+        spellcheck="false"
+        aria-label="Program source"
+      ></textarea>
+    </section>
+
+    <section class="pane pane--output" aria-label="Output">
+      <div class="pane-bar">
+        <span class="pane-title">Output</span>
+      </div>
+      <pre id="output" class="output"><span class="empty">Run the program to see output.</span></pre>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
