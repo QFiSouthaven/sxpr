@@ -74,6 +74,13 @@ export class Box {
   }
 }
 
+export class Bytes {
+  /** @param {Uint8Array} data */
+  constructor(data) {
+    this.data = data;
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -90,6 +97,7 @@ export function format(v) {
   if (v instanceof HashMap) return `#<hashmap ${v.map.size}>`;
   if (v instanceof Vector) return `#(${v.items.map(format).join(' ')})`;
   if (v instanceof Box) return v.mutable ? `#<box ${format(v.value)}>` : `#<box-immutable ${format(v.value)}>`;
+  if (v instanceof Bytes) return `#u(${v.data.join(' ')})`;
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

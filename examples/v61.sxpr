@@ -1,0 +1,25 @@
+; v61.sxpr — v0.61 feature tour (SPEC.md §v0.61)
+; Run: node bin/sxpr.js examples/v61.sxpr
+; Pinned expected stdout — exactly the 9 lines after this comment block
+; (the three define lines print nothing; every other line is a display form, so no §5 echo lines are emitted and nothing merges):
+; #u(97 98 99)
+; 3
+; 98
+; abc
+; #t
+; #t
+; #u(98 98 99)
+; #u(97 98 99 100)
+; #u(97 97)
+(define b (string->bytes "abc"))
+(display b)
+(display (bytes-length b))
+(display (bytes-ref b 1))
+(display (bytes->string b))
+(display (bytes? b))
+(define b2 (bytes-copy b))
+(display (bytes=? b b2))
+(display (bytes-set! b2 0 98))
+(define b3 (bytes-append b (string->bytes "d")))
+(display b3)
+(display (make-bytes 2 97))

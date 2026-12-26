@@ -13863,3 +13863,346 @@ Pinned expected stdout — exactly 4 lines (the three `define` lines print nothi
 - `test/hashext.test.js` + `test/hashiter.test.js` (the v0.16 batteries covering the four re-pinned builtins), `test/system.test.js` (v0.59), `test/liststar.test.js` (v0.58), `test/regexp.test.js` (v0.57), `test/bitwise.test.js` (v0.56), `test/output.test.js` + `test/numberpredicates2.test.js` (v0.55), `test/numden.test.js` + `test/constructors.test.js` (v0.54), `test/numberpredicates.test.js` + `test/removal.test.js` (v0.53), `test/mathaliases.test.js` (v0.52), `test/aliases.test.js` (v0.51), `test/box.test.js` (v0.50), `test/port.test.js` (v0.49), `test/finalnames.test.js` (v0.48), `test/void.test.js` (v0.47): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.60 → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains `hash-set*!` in sorted position, typed `builtin` (the §v0.12–§v0.59 precedent).
 - Full-suite verification this session: the v0.60 change (the one const + one table entry) was applied to a copy of the shipped tree and `node --test` ran **1271 tests — 1271 pass, 0 fail** (the count taken from the actual run per the standing count rule — the shipped tree's current count is 1271: the v0.59 spec recorded 1267 before `test/system.test.js` landed, and that file's four `test()` blocks bring it to 1271, verified by a direct run of the unpatched tree this session; the new v0.60 test file adds its blocks on top when the coder lands them) — every v0.1–v0.59 test passes unchanged, so the single addition breaks nothing.
+
+## v0.61 — bytes family (Bytes value class + ten builtins)
+
+**Scope.** v0.61's feature set is FIXED by the brief at ten Racket bytes-family names — `bytes?`, `make-bytes`, `bytes-ref`, `bytes-set!`, `bytes-length`, `bytes-copy`, `bytes=?`, `string->bytes`, `bytes->string`, `bytes-append` — "all new logic (no aliases)", and the headline is true this time (the v0.60 lesson applied): all ten names are free table keys and all ten fixed const names are free (the name-collision check below — verified against the live module by execution this session, not from prose). The value model gains one class: `src/ast.js` adds a `Bytes` class wrapping a `Uint8Array`, mirroring the shipped `Vector` (lines 62–67) and `Box` (lines 69–75) class structure, and `format()` gains a `Bytes` branch rendering `#u(97 98 99)` — space-separated decimal byte values, `#u()` when empty — mirroring the existing `Vector` branch (line 91, `#(a b)`) and `Box` branch (line 92, `#<box 5>`). `src/builtins.js`'s `ast.js` import line (line 2) gains `Bytes`; ten new consts and ten new quoted `BUILTIN_TABLE` entries take the table from 281 → 291; `deepEqual` gains a `Bytes` branch (the §v0.61.8 `equal?` decision). The brief's note that the table's `number->binary`/`binary->number`/`hex->number`/`number->hex`/`number->octal`/`octal->number` keys "are number-to-string conversions, NOT bytes values — they do not cover this family" is confirmed against the shipped bodies (the v0.22-era radix converters). `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.60 — the barrel exports no `Bytes` and needs none (it exports no `Vector`/`HashMap` either; the new test builds every value via `env.get`/`runSource`, the §v0.60 test precedent), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the ten new names with no `bin` change (the §v0.13–§v0.60 precedent).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.60 correction-history precedent).** One correction this session (v0.44's cdddr row and v0.53's `Number.isInfinite` row remain the other corrected launches; v0.45–v0.52 and v0.54–v0.59 shipped zero; v0.60's was the four-name collision). **The brief's `bytes-ref` test-battery row spells the non-bytes-receiver message `got "x"` (quoted); the shipped `format()` renders strings raw.** The brief's own contract line pins `format(b)` and its own parenthetical says "format renders strings RAW" — and the shipped `format()` (`src/ast.js` line 82, `if (typeof v === 'string') return v;`) plus the shipped test precedent (`test/aliases.test.js` line 100 pins `'builtin: andmap expects a function, got x'` for the JS string `'x'`; `test/casing.test.js` lines 21–23 pin the same raw rendering) give `bytes-ref expects bytes, got x` — no quotes. The codebase wins: every v0.61 error row that embeds a string value is pinned raw (`got x`, `got a`, never `got "x"`/`got "a"`); §v0.61.13 records the corrected row. Everything else in the brief verified clean this session: the table count (the v0.51 count lesson — `Object.keys(BUILTIN_TABLE).length` via node → **281**, matching the pasted list exactly), the ten-name collision check (below), the line citations (`vectorRefFn` line 244 — the inline 2-arg arity line itself, the v0.57–v0.59 citation precedent ✓; `checkString` line 106 ✓; `appendFn` line 360 ✓; the `predicateQ` area line 511 — line 511 is the factory's comment line, the factory is line 512, the "area" wording covers it ✓; the shipped `string=?` — table line 2862 `'string=?': strCompare('string=?', (a, b) => a === b)` with the `strCompare` factory at lines 177–186 ✓), and the JS API claims (the v0.53 lesson — `Uint8Array` / `Buffer.from(s, 'utf8')` / `toString('utf8')` / `Uint8Array.from` / `TypedArray#join` / `TypedArray#every` / `TypedArray#fill` / `TypedArray#set` are ES-standard and every exact expression was exercised this session: `new Uint8Array([97,98,99]).join(' ')` → `97 98 99`, `Buffer.from('é','utf8').join(' ')` → `195 169`, `new Uint8Array(2).fill(97).join(' ')` → `97 97`, `Buffer.from(new Uint8Array([97,98,99])).toString('utf8')` → `abc`).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief pastes the full sorted 281-key `BUILTIN_TABLE` extraction and claims none of the ten v0.61 names is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node) gives **COUNT 281** — matching the pasted list — and membership for all ten names is **free**: `bytes?` → false, `make-bytes` → false, `bytes-ref` → false, `bytes-set!` → false, `bytes-length` → false, `bytes-copy` → false, `bytes=?` → false, `string->bytes` → false, `bytes->string` → false, `bytes-append` → false. The const names are likewise free — `bytesQFn`, `makeBytesFn`, `bytesRefFn`, `bytesSetFn`, `bytesLengthFn`, `bytesCopyFn`, `bytesEqualFn`, `stringToBytesFn`, `bytesToStringFn`, `bytesAppendFn` — 0 occurrences each in `src/builtins.js`. Unlike v0.60 (four of five claimed names already existed and the brief's cited extraction was stale), v0.61's headline holds in full: ten new names → ten new consts → ten new entries, 281 → 291. The table's `number->binary`/`binary->number`/`hex->number`/`number->hex`/`number->octal`/`octal->number` keys are number-to-string conversions (confirmed against the shipped bodies), not bytes values — they do not cover this family.
+
+**Files touched by v0.61** (every other path in the tree stays byte-identical to v0.60):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Bytes` class (appended after `Box`, lines 69–75, before `export class Void {}` line 77 — the v0.50 `Box` insertion precedent: new value classes land after the last non-`Void` class) + the `format()` `Bytes` branch (appended after the `Box` branch line 92, before the `Void` branch line 93); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box` precedent — `Box` is absent from the typedef, so `Bytes` is not added to it either; the brief pins "the Bytes class + format() branch ONLY"); §v0.61.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Bytes`; ten new consts appended after `hashSetStarFn` (line 2710) and before the `// BUILTIN_TABLE entries:` comment (line 2719), per the §v0.19–§v0.60 named-const precedent; the `deepEqual` `Bytes` branch (the §v0.61.8 `equal?` decision — the brief's "Also" clause); ten quoted entries appended to `BUILTIN_TABLE` after `'hash-set*!': hashSetStarFn,` (line 3145 — the table's last entry; 281 → 291, §v0.61.12); every other existing builtin, const and module helper byte-for-byte |
+| `test/bytes.test.js` | create — the §v0.61.2–§v0.61.11 battery (full row list in the workItems brief and the §v0.61.13 table); the v0.60 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase === 'builtin'` and the exact message (strings raw — this session's correction) |
+| `examples/v61.sxpr` | create — the §v0.61.14 program (FIXED by the brief); header comment pins the 9-line expected stdout (the `;`-comment style of `examples/v60.sxpr`) |
+| `src/index.js`, `src/eval.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.60 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the ten new names are auto-defined with no `bin` change (the §v0.13–§v0.60 precedent); the barrel exports no `Bytes` and needs none (the test builds values via `env.get`/`runSource`) |
+
+### v0.61.1 The `Bytes` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Box` (lines 69–75) and before `export class Void {}` (line 77). The constructor mirrors `Vector`'s shape exactly (single stored field, JSDoc `@param`, no validation — `Vector` line 63 `/** @param {Value[]} items */` / `constructor(items) { this.items = items; }`; `Box` lines 70–74 likewise):
+
+```js
+export class Bytes {
+  /** @param {Uint8Array} data */
+  constructor(data) {
+    this.data = data;
+  }
+}
+```
+
+`format()` gains one branch, appended after the `Box` branch (line 92) and before the `Void` branch (line 93), mirroring the `Vector` branch's template style (line 91 `` return `#(${v.items.map(format).join(' ')})` ``):
+
+```js
+  if (v instanceof Bytes) return `#u(${v.data.join(' ')})`; // space-separated decimal byte values — Uint8Array#join; empty data → `#u()`
+```
+
+Pinned renderings (verified by execution this session): `new Bytes(new Uint8Array([97, 98, 99]))` → `#u(97 98 99)`; `new Bytes(new Uint8Array(0))` → `#u()` (`[].join(' ')` → `''`); `new Bytes(Buffer.from('é', 'utf8'))` → `#u(195 169)` (a `Buffer` IS a `Uint8Array` subclass — `Buffer.from(s, 'utf8')` stores directly into `data`, exactly as the no-validation `Vector` constructor accepts a given array). The `@typedef` on line 2 stays byte-identical — `Box` is absent from it (the v0.50 precedent: the typedef is not exhaustive), so `Bytes` is not added to it either; the brief pins "the Bytes class + format() branch ONLY".
+
+### v0.61.2 `bytes?` — const `bytesQFn` (the predicateQ factory form, per the shipped convention)
+
+The shipped codebase has **two** predicate forms: the inline `if (args.length !== 1) throw …` + `return args[0] instanceof X` shape (`vectorQFn` line 278, `boxQFn` line 2143) and the v0.14 `predicateQ(name, test)` factory (line 512 — `hashQFn` line 525 and the lines 518–528 family). The brief pins the `predicateQ` form ("the predicateQ area at line 511 — copy it exactly"), and the fixed const name `bytesQFn` matches the shipped Q-suffix naming convention (`vectorQFn`/`hashQFn`/`boxQFn` — the brief's "if the shipped code names the ?-predicates differently … the codebase wins" clause: it does not, `bytesQFn` is the shipped shape):
+
+```js
+// v0.61 — bytes? (Racket's bytes? — true iff v is a Bytes). The v0.14 predicateQ factory
+// (line 512), name-applied — the hashQFn (line 525) form, per the brief's pinned convention.
+const bytesQFn = predicateQ('bytes?', (v) => v instanceof Bytes);
+```
+
+Check stack: `predicateQ`'s inline 1-arg arity (`` `${name} expects 1 argument, got ${args.length}` `` → `bytes? expects 1 argument, got 0` / `got 2`) + `test(args[0])`. Racket rows: `(bytes? b)` → `#t`; `(bytes? "a")` / `(bytes? 5)` / `(bytes? (quote ()))` / `(bytes? (vector 1 2))` → `#f` (a Vector is not a Bytes — the `list?`/`vector?` cross-type precedent).
+
+### v0.61.3 `make-bytes` — const `makeBytesFn` (the at-least/at-most arity pair + the two range checks)
+
+```js
+// v0.61 — make-bytes (Racket's make-bytes). The at-least-1 arity (the formatFn template
+// line 1892 / hashSetStarFn line 2711 shape, name-applied) + the at-most-2 arity (the
+// randomFn at-most template line 2676 / gensym line 2868 shape, name-applied) + the
+// non-negative-integer length check + the 0..255 fill check (fill defaults to 0).
+const makeBytesFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'make-bytes expects at least 1 argument, got 0'); // the at-least-N literal shape (line 1892), name-applied
+  if (args.length > 2) throw new SxprError('builtin', `make-bytes expects at most 2 arguments, got ${args.length}`); // the at-most shape (the randomFn line 2676 template), name-applied
+  const [n, fill = 0] = args; // fill defaults to 0 — Racket's (make-bytes n) → n zero bytes
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-bytes expects a non-negative integer length, got ${format(n)}`); // exact non-negative integer (the checkIntegerB line 303 + takeDrop line 375 n<0 checks fused into the brief's pinned wording)
+  if (!Number.isInteger(fill) || fill < 0 || fill > 255) throw new SxprError('builtin', `make-bytes expects a byte value 0-255, got ${format(fill)}`); // the brief's pinned byte-value wording
+  return new Bytes(new Uint8Array(n).fill(fill)); // n copies of fill
+};
+```
+
+Check order pinned: at-least → at-most → length → fill → construct. Racket rows (verified by execution this session): `(make-bytes 3)` → `#u(0 0 0)`; `(make-bytes 2 97)` → `#u(97 97)`; `(make-bytes 0)` → `#u()` (n=0 is a valid non-negative integer → empty Bytes). `NaN`/`Infinity`/`1.5`/`-1`/`"a"` as `n` all fail `Number.isInteger` → the length message (strings render raw — `got a`).
+
+### v0.61.4 `bytes-ref` — const `bytesRefFn` (the vectorRefFn form at line 244, name-applied)
+
+```js
+// v0.61 — bytes-ref (Racket's bytes-ref). The vectorRefFn inline 2-arg arity (line 244),
+// name-applied + the checkVectorArg wording shape (line 197) with 'a vector' → 'bytes' +
+// the checkVectorIndex (line 198) and checkVectorRange (line 199) wording, name-applied.
+const bytesRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `bytes-ref expects 2 arguments, got ${args.length}`); // the vectorRefFn inline 2-arg form (line 244), name-applied
+  const [b, i] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-ref expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197) — 'bytes' for 'a vector'; the helper itself is vector-scoped, so the check is inline (the brief's pinned wording)
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `bytes-ref expects an integer index, got ${format(i)}`); // the checkVectorIndex wording (line 198), name-applied
+  if (i < 0 || i >= b.data.length) throw new SxprError('builtin', `bytes-ref: index out of range: ${format(i)}`); // the checkVectorRange wording (line 199), name-applied — negative included
+  return b.data[i]; // a JS number 0..255
+};
+```
+
+Racket rows: `(bytes-ref (string->bytes "abc") 1)` → `98`; `(bytes-ref "x" 0)` → `builtin: bytes-ref expects bytes, got x` (raw — this session's correction; the brief's row spells it `got "x"`, the shipped `format()` line 82 gives `got x`).
+
+### v0.61.5 `bytes-set!` — const `bytesSetFn` (the vectorSetFn stack, name-applied; returns b)
+
+```js
+// v0.61 — bytes-set! (Racket's bytes-set! — returns b; the vectorSetFn line 251 / setBoxFn
+// line 2133 return contract). The vectorSetFn inline 3-arg arity (line 252), name-applied +
+// the receiver → index → value check order (the vectorSetFn order) + the 0..255 byte check.
+const bytesSetFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `bytes-set! expects 3 arguments, got ${args.length}`); // the vectorSetFn inline 3-arg form (line 252), name-applied
+  const [b, i, v] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-set! expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `bytes-set! expects an integer index, got ${format(i)}`); // the checkVectorIndex wording (line 198), name-applied
+  if (i < 0 || i >= b.data.length) throw new SxprError('builtin', `bytes-set!: index out of range: ${format(i)}`); // the checkVectorRange wording (line 199), name-applied
+  if (!Number.isInteger(v) || v < 0 || v > 255) throw new SxprError('builtin', `bytes-set! expects a byte value 0-255, got ${format(v)}`); // the brief's pinned byte-value wording — checked AFTER the index (the vectorSetFn value-before-mutation order)
+  b.data[i] = v; // Uint8Array assignment; the 0..255 check precedes it, so no truncation is observable
+  return b; // Racket's (bytes-set! b i v) → b — the same reference (the vectorSetFn/setBoxFn/hashSetFn return contract)
+};
+```
+
+Racket rows: `(bytes-set! b2 0 98)` → `b2` (`strictEqual`); reading back `(bytes-ref b2 0)` → `98`; example line 9 pins `#u(98 98 99)` (b2 — the copy of `#u(97 98 99)` — with byte 0 set to 98).
+
+### v0.61.6 `bytes-length` — const `bytesLengthFn`
+
+```js
+// v0.61 — bytes-length (Racket's bytes-length). The vectorLengthFn inline 1-arg arity
+// (line 261), name-applied + the checkVectorArg wording shape (line 197), 'bytes' for
+// 'a vector' + return b.data.length.
+const bytesLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bytes-length expects 1 argument, got ${args.length}`); // the vectorLengthFn inline 1-arg form (line 261), name-applied
+  const [b] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-length expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  return b.data.length;
+};
+```
+
+Racket rows: `(bytes-length (make-bytes 0))` → `0`; `(bytes-length (string->bytes "abc"))` → `3`.
+
+### v0.61.7 `bytes-copy` — const `bytesCopyFn`
+
+```js
+// v0.61 — bytes-copy (Racket's bytes-copy). The hashCopyFn inline 1-arg arity shape
+// (line 661), name-applied + the shallow-copy precedent (listCopyFn line 619 `.slice()` /
+// hashCopyFn line 664 `new Map(h.map)`) applied to the Uint8Array: Uint8Array.from(b.data).
+const bytesCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bytes-copy expects 1 argument, got ${args.length}`); // the inline 1-arg form (the vectorLengthFn line 261 / hashCopyFn line 661 shape), name-applied
+  const [b] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-copy expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  return new Bytes(Uint8Array.from(b.data)); // a NEW Uint8Array — mutating the copy never touches b (the brief's pinned copy contract; the two objects share nothing)
+};
+```
+
+Racket rows: `(bytes-copy b)` → a new `Bytes` with equal content; `(bytes-set! copy 0 98)` leaves `(bytes-ref b 0)` at `97` (mutation independence — the `hash-copy` pair-array-sharing precedent, stronger here: the bytes themselves are copied).
+
+### v0.61.8 `bytes=?` — const `bytesEqualFn` + the `equal?`/`deepEqual` decision
+
+The shipped `string=?` form (table line 2862 — `'string=?': strCompare('string=?', (a, b) => a === b)`, factory lines 177–186): inline 2-arg arity (line 179 `` `${name} expects 2 arguments, got ${args.length}` ``) + the per-arg type check (line 181 — `a` checked before `b`; the message names the first offending value). The factory's message wording is `` `${name} expects two strings, got …` `` — the words "two strings" are type-specific and do not transfer to Bytes, so `bytesEqualFn` cannot call `strCompare`; it copies the factory's **arity form and a-before-b check order** with the brief's pinned wording (the `exptFn` line 330 "a before b — pinned" precedent):
+
+```js
+// v0.61 — bytes=? (Racket's bytes=?). The strCompare('string=?') inline 2-arg arity form
+// (line 179), name-applied + the a-before-b check order (line 181 / exptFn line 330) with
+// the brief's pinned 'bytes=? expects bytes, got <format(v)>' wording (NOT strCompare's
+// 'two strings' wording — the type word is type-specific) + the byte-wise compare.
+const bytesEqualFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `bytes=? expects 2 arguments, got ${args.length}`); // the strCompare inline 2-arg form (line 179), name-applied
+  const [a, b] = args;
+  if (!(a instanceof Bytes)) throw new SxprError('builtin', `bytes=? expects bytes, got ${format(a)}`); // a checked BEFORE b — the strCompare line 181 / exptFn line 330 order
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes=? expects bytes, got ${format(b)}`);
+  if (a.data.length !== b.data.length) return false; // length mismatch → #f before any byte compare
+  for (let i = 0; i < a.data.length; i++) { if (a.data[i] !== b.data[i]) return false; } // first differing byte → #f
+  return true; // same length + every byte equal → #t
+};
+```
+
+Racket rows: `(bytes=? b b2)` → `#t` (example line 8 — b2 is the copy); one-byte difference → `#f`; length mismatch (`#u(97)` vs `#u(97 98)`) → `#f`; `(bytes=? "a" b)` → `builtin: bytes=? expects bytes, got a` (a's check wins); `(bytes=? b "a")` → `builtin: bytes=? expects bytes, got a`.
+
+**The `equal?` decision (the brief's "Also" clause — the codebase wins).** The shipped `equal?` is `equalFn` (lines 238–241: inline 2-arg arity + `return deepEqual(args[0], args[1])`). The shipped `deepEqual` (lines 165–175) **structurally dispatches on three value classes** — `Sym` (by name), `Array` (element-wise) and `Vector` (element-wise) — while `Box` and `HashMap` fall through to `a === b` (reference identity; `deepEqual` has no `Box`/`HashMap` branch — that is the shipped truth, and `eqValues` line 669 documents the reference rule for those classes). The brief's rule — "if it structurally dispatches on value classes (Vector/Box/HashMap), add a Bytes branch" — fires its first branch (structural dispatch on value classes exists: `Vector`), so v0.61 **adds a `Bytes` branch to `deepEqual`**, appended after the `Vector` branch and mirroring its shape:
+
+```js
+  if (a instanceof Bytes && b instanceof Bytes) {
+    return a.data.length === b.data.length && a.data.every((byte, i) => byte === b.data[i]); // mirrors the Vector branch's length+every shape (line 172)
+  }
+```
+
+Result: `(equal? (string->bytes "a") (string->bytes "a"))` → `#t` (two distinct `Bytes` instances, structurally equal). `equalFn` itself (its arity line) and the `Sym`/`Array`/`Vector` branches stay byte-identical; `Box`/`HashMap` keep their shipped reference behavior (v0.61 adds no `Box`/`HashMap` branches — the brief's scope is the bytes family). `eq?` (`eqValues`, line 669) stays byte-identical: a `Bytes` falls into its `return a === b` reference branch — two distinct `Bytes` are never `eq?` (correct Racket semantics; `bytes=?`/`equal?` are the structural checks). `type-of` (`typeOfFn`, line 422) stays byte-identical: a `Bytes` value throws `type-of: unknown value: #u(...)` — the `Box` precedent (`Box` also throws; the brief pins the builtins.js change set to the import line + ten consts + ten entries + this `deepEqual` branch).
+
+### v0.61.9 `string->bytes` — const `stringToBytesFn` (the checkString pattern at line 106, name-applied)
+
+```js
+// v0.61 — string->bytes (Racket's string->bytes — the UTF-8 encoder). The inline 1-arg
+// arity (the exactFn line 2062 / fileSizeFn line 2701 shape), name-applied + checkString
+// (line 106, name-applied — the fileSizeFn line 2702 call precedent) + Buffer.from(s, 'utf8')
+// (a Buffer IS a Uint8Array — the Bytes constructor stores it directly).
+const stringToBytesFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `string->bytes expects 1 argument, got ${args.length}`); // the inline 1-arg form, name-applied
+  checkString('string->bytes', args[0]); // `string->bytes expects a string, got <format(v)>` — the v0.1 helper (line 106), name-applied
+  return new Bytes(Buffer.from(args[0], 'utf8')); // UTF-8 encoding
+};
+```
+
+The brief writes the message as `got <renderArg(s)>`; `checkString` uses `format(v)` (line 108) — for a **non-string** `s` (the only case the check can fire) `renderArg(s) === format(s)` (`renderArg` line 125 quotes only strings), so the two spellings produce the identical message; the shipped helper call is pinned. Racket rows (verified by execution this session): `(string->bytes "abc")` → `#u(97 98 99)`; `(string->bytes "é")` → `#u(195 169)` (two-byte UTF-8 encoding); `(string->bytes "")` → `#u()` (empty Buffer → `#u()`).
+
+### v0.61.10 `bytes->string` — const `bytesToStringFn`
+
+```js
+// v0.61 — bytes->string (Racket's bytes->string/utf-8 — the §v0.61.9 inverse). The inline
+// 1-arg arity, name-applied + the checkVectorArg wording shape (line 197), 'bytes' for
+// 'a vector' + Buffer.from(b.data).toString('utf8').
+const bytesToStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bytes->string expects 1 argument, got ${args.length}`); // the inline 1-arg form, name-applied
+  const [b] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes->string expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  return Buffer.from(b.data).toString('utf8'); // decodes the UTF-8 bytes; display renders the result RAW (never quoted — the v0.40 lesson)
+};
+```
+
+Racket rows: `(bytes->string (string->bytes "abc"))` → `abc` (display renders strings raw — `abc`, never `"abc"`); `(bytes->string (make-bytes 0))` → the empty string (display prints a bare newline).
+
+### v0.61.11 `bytes-append` — const `bytesAppendFn` (the appendFn variadic wording at line 360, name-applied)
+
+```js
+// v0.61 — bytes-append (Racket's bytes-append). The appendFn variadic type-check loop
+// (lines 360–363), name-applied — `append expects lists, got <format(v)>` with 'lists' →
+// 'bytes' (the zipFn lines 400–401 per-arg wording precedent) — + Uint8Array concatenation.
+const bytesAppendFn = (args) => {
+  for (const v of args) {
+    if (!(v instanceof Bytes)) throw new SxprError('builtin', `bytes-append expects bytes, got ${format(v)}`); // the appendFn wording (line 362), 'bytes' for 'lists', name-applied
+  }
+  const total = args.reduce((n, b) => n + b.data.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const b of args) { out.set(b.data, off); off += b.data.length; }
+  return new Bytes(out); // zero args → total 0 → #u() — the v0.58 append* zero-arg precedent
+};
+```
+
+Variadic — no arity error exists (the `appendFn`/`append*` shape: any count, including zero). Racket rows: `(bytes-append b (string->bytes "d"))` → `#u(97 98 99 100)` (example line 11); `(bytes-append)` → `#u()` (the v0.58 `append*` zero-arg → `()` precedent); `(bytes-append b 5)` → `builtin: bytes-append expects bytes, got 5` (the loop checks args in order — the second arg offends).
+
+### v0.61.12 Table entries (281 → 291)
+
+Ten quoted keys appended after `'hash-set*!': hashSetStarFn,` (line 3145 — the table's last entry; the v0.34–v0.60 quoted-key table style), in the brief's fixed order:
+
+```js
+  'bytes?': bytesQFn,
+  'make-bytes': makeBytesFn,
+  'bytes-ref': bytesRefFn,
+  'bytes-set!': bytesSetFn,
+  'bytes-length': bytesLengthFn,
+  'bytes-copy': bytesCopyFn,
+  'bytes=?': bytesEqualFn,
+  'string->bytes': stringToBytesFn,
+  'bytes->string': bytesToStringFn,
+  'bytes-append': bytesAppendFn,
+```
+
+Table count: 281 → 291 (ten new keys — unlike v0.60's one-real-gain headline, the count is exact; the extraction was re-run this session and matches the pasted list).
+
+### v0.61.13 Exact-errors table (every v0.61 error case)
+
+| builtin | call | message |
+|---|---|---|
+| `bytes?` | `(bytes?)` | `builtin: bytes? expects 1 argument, got 0` |
+| `bytes?` | `(bytes? 5 6)` | `builtin: bytes? expects 1 argument, got 2` |
+| `make-bytes` | `(make-bytes)` | `builtin: make-bytes expects at least 1 argument, got 0` |
+| `make-bytes` | `(make-bytes 1 2 3)` | `builtin: make-bytes expects at most 2 arguments, got 3` |
+| `make-bytes` | `(make-bytes -1)` | `builtin: make-bytes expects a non-negative integer length, got -1` |
+| `make-bytes` | `(make-bytes 1.5)` | `builtin: make-bytes expects a non-negative integer length, got 1.5` |
+| `make-bytes` | `(make-bytes "a")` | `builtin: make-bytes expects a non-negative integer length, got a` |
+| `make-bytes` | `(make-bytes 2 256)` | `builtin: make-bytes expects a byte value 0-255, got 256` |
+| `make-bytes` | `(make-bytes 2 -1)` | `builtin: make-bytes expects a byte value 0-255, got -1` |
+| `make-bytes` | `(make-bytes 2 "a")` | `builtin: make-bytes expects a byte value 0-255, got a` |
+| `bytes-ref` | `(bytes-ref)` | `builtin: bytes-ref expects 2 arguments, got 0` |
+| `bytes-ref` | `(bytes-ref b)` | `builtin: bytes-ref expects 2 arguments, got 1` |
+| `bytes-ref` | `(bytes-ref b 0 9)` | `builtin: bytes-ref expects 2 arguments, got 3` |
+| `bytes-ref` | `(bytes-ref "x" 0)` | `builtin: bytes-ref expects bytes, got x` — raw (this session's correction; the brief's row spells `got "x"`) |
+| `bytes-ref` | `(bytes-ref b 1.5)` | `builtin: bytes-ref expects an integer index, got 1.5` |
+| `bytes-ref` | `(bytes-ref b 3)` (b = `#u(97 98 99)`) | `builtin: bytes-ref: index out of range: 3` |
+| `bytes-ref` | `(bytes-ref b -1)` | `builtin: bytes-ref: index out of range: -1` |
+| `bytes-set!` | `(bytes-set!)` | `builtin: bytes-set! expects 3 arguments, got 0` |
+| `bytes-set!` | `(bytes-set! b 0)` | `builtin: bytes-set! expects 3 arguments, got 2` |
+| `bytes-set!` | `(bytes-set! b 0 97 98)` | `builtin: bytes-set! expects 3 arguments, got 4` |
+| `bytes-set!` | `(bytes-set! "x" 0 97)` | `builtin: bytes-set! expects bytes, got x` |
+| `bytes-set!` | `(bytes-set! b 1.5 97)` | `builtin: bytes-set! expects an integer index, got 1.5` |
+| `bytes-set!` | `(bytes-set! b 3 97)` (b length 3) | `builtin: bytes-set!: index out of range: 3` |
+| `bytes-set!` | `(bytes-set! b -1 97)` | `builtin: bytes-set!: index out of range: -1` |
+| `bytes-set!` | `(bytes-set! b 0 256)` | `builtin: bytes-set! expects a byte value 0-255, got 256` |
+| `bytes-set!` | `(bytes-set! b 0 -1)` | `builtin: bytes-set! expects a byte value 0-255, got -1` |
+| `bytes-set!` | `(bytes-set! b 0 "a")` | `builtin: bytes-set! expects a byte value 0-255, got a` |
+| `bytes-set!` | `(bytes-set! b 0 1.5)` | `builtin: bytes-set! expects a byte value 0-255, got 1.5` |
+| `bytes-length` | `(bytes-length)` | `builtin: bytes-length expects 1 argument, got 0` |
+| `bytes-length` | `(bytes-length b b)` | `builtin: bytes-length expects 1 argument, got 2` |
+| `bytes-length` | `(bytes-length 5)` | `builtin: bytes-length expects bytes, got 5` |
+| `bytes-length` | `(bytes-length "abc")` | `builtin: bytes-length expects bytes, got abc` |
+| `bytes-copy` | `(bytes-copy)` | `builtin: bytes-copy expects 1 argument, got 0` |
+| `bytes-copy` | `(bytes-copy b b)` | `builtin: bytes-copy expects 1 argument, got 2` |
+| `bytes-copy` | `(bytes-copy 5)` | `builtin: bytes-copy expects bytes, got 5` |
+| `bytes=?` | `(bytes=?)` | `builtin: bytes=? expects 2 arguments, got 0` |
+| `bytes=?` | `(bytes=? b)` | `builtin: bytes=? expects 2 arguments, got 1` |
+| `bytes=?` | `(bytes=? b b b)` | `builtin: bytes=? expects 2 arguments, got 3` |
+| `bytes=?` | `(bytes=? "a" b)` | `builtin: bytes=? expects bytes, got a` — a's check precedes b's |
+| `bytes=?` | `(bytes=? b "a")` | `builtin: bytes=? expects bytes, got a` |
+| `string->bytes` | `(string->bytes)` | `builtin: string->bytes expects 1 argument, got 0` |
+| `string->bytes` | `(string->bytes "a" "b")` | `builtin: string->bytes expects 1 argument, got 2` |
+| `string->bytes` | `(string->bytes 5)` | `builtin: string->bytes expects a string, got 5` |
+| `bytes->string` | `(bytes->string)` | `builtin: bytes->string expects 1 argument, got 0` |
+| `bytes->string` | `(bytes->string b b)` | `builtin: bytes->string expects 1 argument, got 2` |
+| `bytes->string` | `(bytes->string 5)` | `builtin: bytes->string expects bytes, got 5` |
+| `bytes->string` | `(bytes->string "abc")` | `builtin: bytes->string expects bytes, got abc` |
+| `bytes-append` | `(bytes-append 5)` | `builtin: bytes-append expects bytes, got 5` |
+| `bytes-append` | `(bytes-append b 5)` | `builtin: bytes-append expects bytes, got 5` — the loop checks args in order |
+| `bytes-append` | `(bytes-append "a")` | `builtin: bytes-append expects bytes, got a` |
+
+All rows are phase `'builtin'` (the v0.12+ convention — every v0.61 check is an inline `SxprError('builtin', …)` template or the `predicateQ`/`checkString` helpers, which are builtin-phase). `bytes-append` has no arity row (variadic — zero args is the valid `#u()` row). String values render raw in every message (ast.js line 82 — this session's correction).
+
+### v0.61.14 `examples/v61.sxpr` — feature tour with pinned stdout
+
+The program is FIXED by the brief — exactly these twelve lines (the §5 echo rule echoes every top-level form except `define` and `display`; every non-`define` line is a `display` form — including the `bytes-set!` line, wrapped in a `display` so its return value renders and no echo lands; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define b (string->bytes "abc"))
+(display b)
+(display (bytes-length b))
+(display (bytes-ref b 1))
+(display (bytes->string b))
+(display (bytes? b))
+(define b2 (bytes-copy b))
+(display (bytes=? b b2))
+(display (bytes-set! b2 0 98))
+(define b3 (bytes-append b (string->bytes "d")))
+(display b3)
+(display (make-bytes 2 97))
+```
+
+Pinned expected stdout — exactly 9 lines (the three `define` lines print nothing):
+
+```
+#u(97 98 99)
+3
+98
+abc
+#t
+#t
+#u(98 98 99)
+#u(97 98 99 100)
+#u(97 97)
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line: line 1 `(define b (stringToBytesFn(['abc'])))` → `new Bytes(Buffer.from('abc','utf8'))` → data `[97,98,99]`, `define` silent; line 2 `format(b)` → `#u(97 98 99)` (the §v0.61.1 branch); line 3 `bytesLengthFn([b])` → `3`; line 4 `bytesRefFn([b, 1])` → `98` (a JS number, rendered `98`); line 5 `bytesToStringFn([b])` → `'abc'` → `format` renders strings raw → `abc` (never `"abc"`); line 6 `bytesQFn([b])` → `true` → `#t`; line 7 `(define b2 (bytesCopyFn([b])))` → a new `Bytes` over `Uint8Array.from([97,98,99])`, `define` silent; line 8 `bytesEqualFn([b, b2])` → same length, every byte equal → `#t`; line 9 `bytesSetFn([b2, 0, 98])` → mutates `b2.data[0]` to `98`, returns `b2` → `format(b2)` → `#u(98 98 99)` (the `display` wrapper renders the return value; no echo lands — the §5 rule); line 10 `(define b3 (bytesAppendFn([b, stringToBytesFn(['d'])])))` → `new Uint8Array([97,98,99,100])`, `define` silent; line 11 `format(b3)` → `#u(97 98 99 100)`; line 12 `makeBytesFn([2, 97])` → `new Uint8Array(2).fill(97)` → `#u(97 97)`. Confirmed by execution this session: the algorithm above was run on all twelve lines and the captured stdout is `#u(97 98 99)\n3\n98\nabc\n#t\n#t\n#u(98 98 99)\n#u(97 98 99 100)\n#u(97 97)\n` — exactly the nine pinned lines. The v0.55 merge lesson (§v0.55.10) does not apply here: every line is a `define` or `display` form, which the §5 echo rule (`bin/sxpr.js` line 62) skips, so each `display` contributes exactly its own `format(v) + '\n'` and nothing merges.
+
+### v0.61.15 v0.1–v0.60 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending ten keys cannot break it (the §v0.13–§v0.60 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/bytes.test.js`: created in v0.61 — the §v0.61.2–§v0.61.11 battery (full row list in the workItems brief and the §v0.61.13 table); the v0.60 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase === 'builtin'` and the exact message — strings raw, this session's correction).
+- Every other v0.1–v0.60 test (`test/hashfamily.test.js` v0.60, `test/system.test.js` v0.59, `test/liststar.test.js` v0.58, `test/regexp.test.js` v0.57, `test/bitwise.test.js` v0.56, `test/output.test.js` + `test/numberpredicates2.test.js` v0.55, `test/numden.test.js` + `test/constructors.test.js` v0.54, `test/numberpredicates.test.js` + `test/removal.test.js` v0.53, `test/mathaliases.test.js` v0.52, `test/aliases.test.js` v0.51, `test/box.test.js` v0.50, `test/port.test.js` v0.49, `test/finalnames.test.js` v0.48, `test/void.test.js` v0.47 and the rest): their consts stay byte-identical → pass. The `deepEqual` `Bytes` branch (§v0.61.8) is additive — it fires only when BOTH operands are `Bytes`, a class no existing test constructs — so `equal?`/`member?`/`member`/`assp` rows for existing types are unaffected.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.61 → pass (the barrel exports no `Bytes`; the new test builds values via `env.get`/`runSource`). `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the ten new names in sorted position, typed `builtin` (the §v0.12–§v0.60 precedent).
+- Full-suite verification this session: a direct `node --test` run of the unpatched v0.60 tree gives **1276 tests — 1276 pass, 0 fail** (the count taken from the actual run per the standing count rule — the §v0.60.9 prose recorded 1271; the live run gives 1276 and the v0.51 lesson says the run wins; `test/bytes.test.js` adds its blocks on top when the coder lands them).

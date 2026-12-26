@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -170,6 +170,9 @@ export function deepEqual(a, b) {
   }
   if (a instanceof Vector && b instanceof Vector) {
     return a.items.length === b.items.length && a.items.every((el, i) => deepEqual(el, b.items[i]));
+  }
+  if (a instanceof Bytes && b instanceof Bytes) {
+    return a.data.length === b.data.length && a.data.every((byte, i) => byte === b.data[i]); // mirrors the Vector branch's length+every shape (line 172)
   }
   return false;
 }
@@ -2716,6 +2719,117 @@ const hashSetStarFn = (args) => {
   return h; // Racket's (hash-set*! h k v ...) → h
 };
 
+// v0.61 — bytes? (Racket's bytes? — true iff v is a Bytes). The v0.14 predicateQ factory
+// (line 512), name-applied — the hashQFn (line 525) form, per the brief's pinned convention.
+const bytesQFn = predicateQ('bytes?', (v) => v instanceof Bytes);
+
+// v0.61 — make-bytes (Racket's make-bytes). The at-least-1 arity (the formatFn template
+// line 1892 / hashSetStarFn line 2711 shape, name-applied) + the at-most-2 arity (the
+// randomFn at-most template line 2676 / gensym line 2868 shape, name-applied) + the
+// non-negative-integer length check + the 0..255 fill check (fill defaults to 0).
+const makeBytesFn = (args) => {
+  if (args.length === 0) throw new SxprError('builtin', 'make-bytes expects at least 1 argument, got 0'); // the at-least-N literal shape (line 1892), name-applied
+  if (args.length > 2) throw new SxprError('builtin', `make-bytes expects at most 2 arguments, got ${args.length}`); // the at-most shape (the randomFn line 2676 template), name-applied
+  const [n, fill = 0] = args; // fill defaults to 0 — Racket's (make-bytes n) → n zero bytes
+  if (!Number.isInteger(n) || n < 0) throw new SxprError('builtin', `make-bytes expects a non-negative integer length, got ${format(n)}`); // exact non-negative integer (the checkIntegerB line 303 + takeDrop line 375 n<0 checks fused into the brief's pinned wording)
+  if (!Number.isInteger(fill) || fill < 0 || fill > 255) throw new SxprError('builtin', `make-bytes expects a byte value 0-255, got ${format(fill)}`); // the brief's pinned byte-value wording
+  return new Bytes(new Uint8Array(n).fill(fill)); // n copies of fill
+};
+
+// v0.61 — bytes-ref (Racket's bytes-ref). The vectorRefFn inline 2-arg arity (line 244),
+// name-applied + the checkVectorArg wording shape (line 197) with 'a vector' → 'bytes' +
+// the checkVectorIndex (line 198) and checkVectorRange (line 199) wording, name-applied.
+const bytesRefFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `bytes-ref expects 2 arguments, got ${args.length}`); // the vectorRefFn inline 2-arg form (line 244), name-applied
+  const [b, i] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-ref expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197) — 'bytes' for 'a vector'; the helper itself is vector-scoped, so the check is inline (the brief's pinned wording)
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `bytes-ref expects an integer index, got ${format(i)}`); // the checkVectorIndex wording (line 198), name-applied
+  if (i < 0 || i >= b.data.length) throw new SxprError('builtin', `bytes-ref: index out of range: ${format(i)}`); // the checkVectorRange wording (line 199), name-applied — negative included
+  return b.data[i]; // a JS number 0..255
+};
+
+// v0.61 — bytes-set! (Racket's bytes-set! — returns b; the vectorSetFn line 251 / setBoxFn
+// line 2133 return contract). The vectorSetFn inline 3-arg arity (line 252), name-applied +
+// the receiver → index → value check order (the vectorSetFn order) + the 0..255 byte check.
+const bytesSetFn = (args) => {
+  if (args.length !== 3) throw new SxprError('builtin', `bytes-set! expects 3 arguments, got ${args.length}`); // the vectorSetFn inline 3-arg form (line 252), name-applied
+  const [b, i, v] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-set! expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  if (!Number.isInteger(i)) throw new SxprError('builtin', `bytes-set! expects an integer index, got ${format(i)}`); // the checkVectorIndex wording (line 198), name-applied
+  if (i < 0 || i >= b.data.length) throw new SxprError('builtin', `bytes-set!: index out of range: ${format(i)}`); // the checkVectorRange wording (line 199), name-applied
+  if (!Number.isInteger(v) || v < 0 || v > 255) throw new SxprError('builtin', `bytes-set! expects a byte value 0-255, got ${format(v)}`); // the brief's pinned byte-value wording — checked AFTER the index (the vectorSetFn value-before-mutation order)
+  b.data[i] = v; // Uint8Array assignment; the 0..255 check precedes it, so no truncation is observable
+  return b; // Racket's (bytes-set! b i v) → b — the same reference (the vectorSetFn/setBoxFn/hashSetFn return contract)
+};
+
+// v0.61 — bytes-length (Racket's bytes-length). The vectorLengthFn inline 1-arg arity
+// (line 261), name-applied + the checkVectorArg wording shape (line 197), 'bytes' for
+// 'a vector' + return b.data.length.
+const bytesLengthFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bytes-length expects 1 argument, got ${args.length}`); // the vectorLengthFn inline 1-arg form (line 261), name-applied
+  const [b] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-length expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  return b.data.length;
+};
+
+// v0.61 — bytes-copy (Racket's bytes-copy). The hashCopyFn inline 1-arg arity shape
+// (line 661), name-applied + the shallow-copy precedent (listCopyFn line 619 `.slice()` /
+// hashCopyFn line 664 `new Map(h.map)`) applied to the Uint8Array: Uint8Array.from(b.data).
+const bytesCopyFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bytes-copy expects 1 argument, got ${args.length}`); // the inline 1-arg form (the vectorLengthFn line 261 / hashCopyFn line 661 shape), name-applied
+  const [b] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes-copy expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  return new Bytes(Uint8Array.from(b.data)); // a NEW Uint8Array — mutating the copy never touches b (the brief's pinned copy contract; the two objects share nothing)
+};
+
+// v0.61 — bytes=? (Racket's bytes=?). The strCompare('string=?') inline 2-arg arity form
+// (line 179), name-applied + the a-before-b check order (line 181 / exptFn line 330) with
+// the brief's pinned 'bytes=? expects bytes, got <format(v)>' wording (NOT strCompare's
+// 'two strings' wording — the type word is type-specific) + the byte-wise compare.
+const bytesEqualFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `bytes=? expects 2 arguments, got ${args.length}`); // the strCompare inline 2-arg form (line 179), name-applied
+  const [a, b] = args;
+  if (!(a instanceof Bytes)) throw new SxprError('builtin', `bytes=? expects bytes, got ${format(a)}`); // a checked BEFORE b — the strCompare line 181 / exptFn line 330 order
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes=? expects bytes, got ${format(b)}`);
+  if (a.data.length !== b.data.length) return false; // length mismatch → #f before any byte compare
+  for (let i = 0; i < a.data.length; i++) { if (a.data[i] !== b.data[i]) return false; } // first differing byte → #f
+  return true; // same length + every byte equal → #t
+};
+
+// v0.61 — string->bytes (Racket's string->bytes — the UTF-8 encoder). The inline 1-arg
+// arity (the exactFn line 2062 / fileSizeFn line 2701 shape), name-applied + checkString
+// (line 106, name-applied — the fileSizeFn line 2702 call precedent) + Buffer.from(s, 'utf8')
+// (a Buffer IS a Uint8Array — the Bytes constructor stores it directly).
+const stringToBytesFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `string->bytes expects 1 argument, got ${args.length}`); // the inline 1-arg form, name-applied
+  checkString('string->bytes', args[0]); // `string->bytes expects a string, got <format(v)>` — the v0.1 helper (line 106), name-applied
+  return new Bytes(Buffer.from(args[0], 'utf8')); // UTF-8 encoding
+};
+
+// v0.61 — bytes->string (Racket's bytes->string/utf-8 — the §v0.61.9 inverse). The inline
+// 1-arg arity, name-applied + the checkVectorArg wording shape (line 197), 'bytes' for
+// 'a vector' + Buffer.from(b.data).toString('utf8').
+const bytesToStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `bytes->string expects 1 argument, got ${args.length}`); // the inline 1-arg form, name-applied
+  const [b] = args;
+  if (!(b instanceof Bytes)) throw new SxprError('builtin', `bytes->string expects bytes, got ${format(b)}`); // the checkVectorArg shape (line 197), name-applied
+  return Buffer.from(b.data).toString('utf8'); // decodes the UTF-8 bytes; display renders the result RAW (never quoted — the v0.40 lesson)
+};
+
+// v0.61 — bytes-append (Racket's bytes-append). The appendFn variadic type-check loop
+// (lines 360–363), name-applied — `append expects lists, got <format(v)>` with 'lists' →
+// 'bytes' (the zipFn lines 400–401 per-arg wording precedent) — + Uint8Array concatenation.
+const bytesAppendFn = (args) => {
+  for (const v of args) {
+    if (!(v instanceof Bytes)) throw new SxprError('builtin', `bytes-append expects bytes, got ${format(v)}`); // the appendFn wording (line 362), 'bytes' for 'lists', name-applied
+  }
+  const total = args.reduce((n, b) => n + b.data.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const b of args) { out.set(b.data, off); off += b.data.length; }
+  return new Bytes(out); // zero args → total 0 → #u() — the v0.58 append* zero-arg precedent
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -3143,6 +3257,16 @@ export const BUILTIN_TABLE = {
   'current-inexact-milliseconds': currentInexactMillisecondsFn,
   'file-size': fileSizeFn,
   'hash-set*!': hashSetStarFn,
+  'bytes?': bytesQFn,
+  'make-bytes': makeBytesFn,
+  'bytes-ref': bytesRefFn,
+  'bytes-set!': bytesSetFn,
+  'bytes-length': bytesLengthFn,
+  'bytes-copy': bytesCopyFn,
+  'bytes=?': bytesEqualFn,
+  'string->bytes': stringToBytesFn,
+  'bytes->string': bytesToStringFn,
+  'bytes-append': bytesAppendFn,
 };
 
 export function installGlobals(opts = {}) {
