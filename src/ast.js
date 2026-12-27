@@ -133,6 +133,14 @@ export class Values {
   }
 }
 
+export class Struct {
+  /** @param {string} name @param {Value[]} fields */
+  constructor(name, fields) {
+    this.name = name;     // the type name string — the dispatch tag every generated procedure checks
+    this.fields = fields; // the array of member values — the Values class's array field, paired with a name
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -156,6 +164,7 @@ export function format(v) {
   if (v instanceof Date) return '#<date ' + String(v.year) + '-' + String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0') + ' ' + String(v.hour).padStart(2, '0') + ':' + String(v.minute).padStart(2, '0') + ':' + String(v.second).padStart(2, '0') + '>'; // v0.68 — year renders as-is; month/day/hour/minute/second zero-pad to two digits; weekDay/yearDay/zoneOffset stored but NOT rendered
   if (v instanceof Exn) return '#<exn ' + format(v.message) + '>'; // v0.69 — the brief's pinned '#<exn ' + format(this.message) + '>' (this.message = the instance's message field — v.message in format's scope); the Box branch's raw-content rendering (`#<box hi>` via `format(v.value)`) applied to the message — strings render RAW (the v0.61 rule), so the message content IS the rendering between the brackets
   if (v instanceof Values) return v.values.length === 0 ? '#<values>' : '#<values ' + v.values.map(format).join(' ') + '>'; // v0.70 — the Stream branch's ternary shape name-applied: empty → '#<values>'; else '#<values ' + members joined by spaces + '>' — members rendered via format (strings RAW — the v0.61 rule)
+  if (v instanceof Struct) return v.fields.length === 0 ? '#<' + v.name + '>' : '#<' + v.name + ' ' + v.fields.map(format).join(' ') + '>'; // v0.72 — the Stream/Values branches' ternary shape name-applied: fieldless → '#<point>'; else '#<point ' + fields joined by spaces + '>' — fields rendered via format (strings RAW — the v0.61 rule)
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

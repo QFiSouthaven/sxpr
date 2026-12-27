@@ -1,0 +1,18 @@
+; v72.sxpr — v0.72 feature tour (SPEC.md §v0.72)
+; Run: node bin/sxpr.js examples/v72.sxpr
+; Pinned expected stdout — exactly the 6 lines after this comment block
+; (the struct line echoes #<builtin> — the form returns the constructor; the define line is silent; each display emits its own value)
+; #<builtin>
+; #<point 3 4>
+; 3
+; 4
+; #t
+; #f
+
+(struct point (x y))
+(define p (point 3 4))
+(display p)
+(display (point-x p))
+(display (point-y p))
+(display (point? p))
+(display (point? 5))

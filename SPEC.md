@@ -16597,3 +16597,242 @@ kaboom
 - `test/builtins.test.js`: fixed table — no key change (356 stays 356) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: no new table names → the heap dump is unchanged from v0.70.
 - `test/with-handlers.test.js`: created in v0.71 — the §v0.71.5 battery; the live tree is 120 `.test.js` files → 121 with this file (the v0.51 count lesson — count the files, not the prose; 120/1378 verified by execution this session).
 - `src/errors.js`: the value read only — every existing construction site (eval.js arity errors, builtin gates, the v0.69 raise, the lexer/parser opts calls) keeps its exact message → every existing error assertion passes.
+
+## v0.72 — struct part 1 (the Struct value type + the struct special form)
+
+**Scope.** v0.72's feature set is FIXED by the brief at one Racket form plus a new value type: "`src/ast.js` gains the `Struct` class and `src/eval.js` gains the `struct` special form (the third eval.js release; the v0.70/v0.71 precedent: the switch case delegates to a named function AND the evalGen mirror gains the matching case)". The names are FIXED by the orchestrator: `Struct` (ast.js class), `evalStruct` (eval.js function). This is **struct part 1** — definition + constructor + predicate + accessors; the mutators (`set-name-field!`…) and the struct-type descriptor are deferred to v0.73 (§v0.72.8). `src/builtins.js` is **NOT touched this version — the table stays 356 keys** (verified this session by execution: `Object.keys(BUILTIN_TABLE).length` → **356**, `includes('struct')` → **false**): the generated procedures (constructor / predicate / accessors) are defined in the frame by the form, like `define` does, not added to `BUILTIN_TABLE` (the v0.71 `with-handlers` precedent — a form, not a builtin; the apply path already handles JS-function callees — eval.js L698 `typeof operator === 'function'` → `operator(args)` and the `apply` export L1027, the BUILTIN_TABLE install precedent). `src/ast.js` changes in exactly two places — the `Struct` class (appended between `Values` and `Void` — the append-before-Void pattern set by `Bytes`, `Promise`, `Keyword`, `Stream`, `Date`, `Exn` and `Values`, the v0.61–v0.70 precedents) and the `format()` `Struct` branch (adjacent to the `Values` branch, the `Stream`/`Values` ternary shape the brief names) — every other class, the `@typedef` line and every other branch byte-for-byte. `src/eval.js`'s `SPECIAL_FORMS` array (line 50 — 30 entries, the v0.71 table of form names; verified this session it lacks `struct`) gains `'struct'`; the `runLoop` switch (line 177 — the brief's "L176", the v0.71 spec's own reconciliation of the same site; the `SPECIAL_FORMS` guard at line 178 / `switch` at line 180 in the current file) gains `case 'struct'` delegating to `evalStruct` below (the v0.70 `case 'define-values'`/`evalDefineValues` lift precedent at lines 640–646 / 789–808 — a case that delegates to a named function below the switch, in BOTH evaluators); the `evalGen` switch (line 1102 — the v0.71 spec cited line 1050 pre-patch; the current line verified this session) gains the matching one-line mirror case (the v0.70/v0.71 precedent — the one-line `case 'define-values': return evalDefineValues(expr, frame);` form at lines 1577–1579 that the v0.72 mirror copies); the `ast.js` import (line 24 — `import { Sym, Closure, format, Macro, Fiber, Values, Exn } from './ast.js';`) gains `Struct` (appended after `Exn` — the append pattern v0.70 set when it added `Values`; `evalStruct`'s `new Struct(...)` needs it); every existing case and helper byte-for-byte. `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json` and `web/` stay byte-identical to v0.71 — the barrel exports no `Struct` and needs none (the §v0.61–§v0.71 precedent: it exports no `Values`/`Exn` either; the new test imports `Struct` from `src/ast.js` directly), and the §5 echo rule (bin/sxpr.js L61) exempts only exact `define` and `display` heads — the example's seven lines are one echoing `struct` form + one silent `define` + five silent `display`s, so `bin` needs no change (the v0.70/v0.71 precedent). Racket's `struct` — a definition form generating constructor/predicate/accessor/mutator procedures — is represented from v0.72 by the `Struct` class (§v0.72.1) and `evalStruct` (§v0.72.3); Racket's transparent print `(point 3 4)` and the struct-type descriptor value are NOT copied (documented divergences, §v0.72.4).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.71 correction-history precedent).** **One correction this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63, v0.65, v0.66, v0.68, v0.69, v0.70 and v0.71 shipped zero spec corrections — v0.64 and v0.65 needed one fix round each but no spec correction):
+
+1. **The brief's "the Values class (the two-field class shape the Struct class mirrors — name + fields)" → the shipped `Values` class is single-field (the codebase-wins rule).** The shipped `Values` class (ast.js lines 129–134) is `constructor(values)` storing the single field `this.values` — the v0.70 spec documents it as "the shipped single-field class shape (`Exn` lines 122–127 … `Values` stores `this.values`, an array)". The two-field pair shape the brief means (`name` + `fields`) is the shipped `Box` (lines 69–75: `value` + `mutable`) / `Watcher` (lines 45–53: `path` + `handle`) precedent. The `Struct` class's contract is FIXED by the orchestrator and unaffected — `constructor(name, fields)` storing `this.name` (the type name string) and `this.fields` (an array of member values) — and it follows the shipped per-class style (JSDoc `@param` line, store the fields, no validation — the `Exn`/`Values`/`Box` precedent). The brief's other ast.js citations are exact: the `Stream`/`Values` format branches (lines 155/158) are the ternary shape the `Struct` branch copies, and the class slot between `Values` (129–134) and `Void` (136) is the append-before-Void slot.
+
+Every other brief claim was verified correct against the shipped files this session: the `BUILTIN_TABLE` at **356** keys ✓ (counted by execution this session — `Object.keys(BUILTIN_TABLE).length` → 356; `includes('struct')` → false — the v0.60 lesson: the live extraction, never a grep of quoted forms; `struct` is a SPECIAL FORM, not a table key); the `SPECIAL_FORMS` array at line 50 ✓ (**30** entries — the v0.71 table of form names, lacking `struct`, the array the name joins → 31); the v0.70 `case 'define-values'` + `evalDefineValues` precedent at lines 640–646 / 789–808 ✓ (the lift + mirror pattern `evalStruct` copies — a case that delegates to a named function below the switch, in BOTH evaluators); the `evalGen` mirror cases at lines 1577–1579 ✓ (the one-line `return evalDefineValues(expr, frame);` / `return evalLetValues(expr, frame);` / `return evalWithHandlers(expr, frame);` form the v0.72 mirror copies); the `runLoop` switch at line 177 ✓ (the v0.71 spec's own citation; the brief's "L176" is the same site); the `ast.js` import at line 24 ✓ (the line that gains `Struct`); the v0.69 `exnMessageFn` gate at lines 3486–3491 ✓ (`exn-message expects an exn, got ${format(v)}` — the gate wording the generated accessors copy name-applied); the v0.40 `quotientFn` inline template-literal arity at line 1697 / the v0.69 `keywordToStringFn` at line 3175 / the `strArity` helper at line 96 ✓ (`${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` — the plural rule the generated procedures use; the shipped 2-arg entries hardcode `arguments` and the 1-arg entries hardcode `argument`, and the generated procedures use the general expression because the field count varies). The v0.51 count lesson applied: the live test tree is **121** `.test.js` files / **1388** tests (counted AND executed this session — `npm test` green: `tests 1388, pass 1388, fail 0` — matching the brief's "the truth is now 121 test files / 1388 tests"), and `test/struct.test.js` takes it to **122**. The brief's JS claims (the table count, the `SPECIAL_FORMS` contents, the line numbers) were checked against the live files this session (the v0.53 lesson), and every pinned message plus the example's six stdout lines were reproduced by executing the spec's own class + branch + `evalStruct` body via node this session (the `.verify-v072.mjs` run printed `ALL PIN ROWS OK`; the run cleaned up its own scratch, the v0.71 precedent).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states `struct` is a SPECIAL FORM, not a table key, and requires the result stated here: `Object.keys(BUILTIN_TABLE)` from the shipped module via node → **356** keys (the v0.71 table — unchanged, since `src/builtins.js` is not touched this version), and `includes('struct')` → **false**. The eval.js `SPECIAL_FORMS` array at line 50 — 30 entries, verified this session to lack `struct` — is the authority for form names and it is the array the name joins (→ 31). The identifier `Struct` appears nowhere in `src/` as a class or binding (the only `Struct` occurrences are comments/JSDoc — verified this session), and no JS global named `Struct` exists, so adding the class shadows nothing (unlike v0.68's `Date`, which shadowed a JS global in use and forced the two `globalThis.Date.now()` rewrites). The word `struct` likewise appears in no existing test or example as a symbol (the only matches are substrings of `constructor`/`destructuring`/`destructive` — verified this session), so the new `SPECIAL_FORMS` entry shadows no existing variable (the §3.9 special-form precedence / v0.71 precedent check).
+
+**Files touched by v0.72** (every other path in the tree stays byte-identical to v0.71):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Struct` class (appended after `Values`, lines 129–134, before `export class Void {}` line 136 — the append-before-Void pattern set by `Bytes`, `Promise`, `Keyword`, `Stream`, `Date`, `Exn` and `Values`) + the `format()` `Struct` branch (appended after the `Values` branch line 158, before the `Void` branch line 159); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes`/`Promise`/`Keyword`/`Stream`/`Date`/`Exn`/`Values` precedent — all eight are absent from the typedef, so `Struct` is not added to it either; the brief pins "the Struct class and its format() branch ONLY"); §v0.72.1 |
+| `src/eval.js` | modify — the `SPECIAL_FORMS` array (line 50) gains `'struct'`; the `runLoop` switch (line 177) gains `case 'struct'` delegating to `evalStruct` below (the v0.70 `case 'define-values'`/`evalDefineValues` lift precedent); the `evalGen` switch (line 1102) gains the matching one-line mirror case (the v0.70/v0.71 precedent — every new form gets both switches); the `ast.js` import (line 24) gains `Struct` (appended after `Exn` — the append pattern v0.70 set when it added `Values`; `evalStruct`'s `new Struct(...)` needs it); every existing case and helper byte-for-byte. NOTE for the coder: the file is large — a clean Gemma roll is unlikely and a minimal Claude patch with fallback:true is the expected landing (the v0.70/v0.71 precedent); §v0.72.2, §v0.72.3 |
+| `test/struct.test.js` | create — the §v0.72.5 battery (full row list in the workItems brief and the §v0.72.5 table); the v0.64–v0.71 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'` + `import { Struct, Values, Exn, VOID, Sym } from '../src/ast.js'` (the `test/exn.test.js` precedent of importing value classes from `src/ast.js`); `const env = installGlobals({ write: () => {} })`; the form itself defines the bindings — tests run `(struct point (x y))` via `runSource` then `env.get('point')`/`env.get('point?')`/`env.get('point-x')`/`env.get('point-y')` and call the JS procedures directly with args arrays (the v0.29 lesson: state built via `runSource` (`define ...`) or direct API calls, never `env.set`); error rows assert `err.phase` and the exact composed message via the `throws(fn, message, phase)` helper (the `test/exn.test.js` line 9 shape) — the v0.53 lesson restated: never the bare body; the validation rows pass `phase = 'eval'`, the generated-procedure arity/gate rows `phase = 'builtin'`; the live tree is 121 `.test.js` files → 122 with this file (the v0.51 count lesson) |
+| `examples/v72.sxpr` | create — the §v0.72.6 program (FIXED by the brief — exactly the seven lines); header comment pins the 6-line expected stdout (the `;`-comment style of `examples/v71.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.71 spec intact |
+| `src/builtins.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.71 test and example | **unchanged** — `src/builtins.js` stays byte-identical to v0.71 (the table stays 356 keys — the generated procedures are defined in the frame by the form, like `define` does, not added to `BUILTIN_TABLE`; the v0.71 `with-handlers` precedent: a form, not a builtin); `bin/sxpr.js` L61's echo rule exempts only exact `define` and `display` heads, and the example's seven lines are one echoing `struct` form + one silent `define` + five silent `display`s, so the example needs no `bin` change (the §5 rule / v0.70–v0.71 precedent); the barrel exports no `Struct` and needs none (the §v0.61–§v0.71 precedent) |
+
+### v0.72.1 The `Struct` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Values` (lines 129–134) and before `export class Void {}` (line 136) — the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64), `Keyword` (v0.66), `Stream` (v0.67), `Date` (v0.68), `Exn` (v0.69) and `Values` (v0.70). The constructor follows the shipped per-class style (JSDoc `@param` line, store the fields, no validation — the `Exn`/`Values`/`Box` precedent; the brief's "the two-field class shape" is the `Box` (L69–75) / `Watcher` (L45–53) pair shape — the shipped `Values` class is single-field, Corrections row 1):
+
+```js
+export class Struct {
+  /** @param {string} name @param {Value[]} fields */
+  constructor(name, fields) {
+    this.name = name;     // the type name string — the dispatch tag every generated procedure checks
+    this.fields = fields; // the array of member values — the Values class's array field, paired with a name
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(name, fields)` stores the two arguments as `this.name` (the type name string) and `this.fields` (an array of member values); no validation in the constructor itself (the `Exn`/`Box`/`Keyword` no-validation precedent — the only gates live in `evalStruct` and the generated procedures). `this.name` is the type tag: the predicate and the accessor gates dispatch on it (`args[0] instanceof Struct && args[0].name === name`), so two distinct structs coexist and each value belongs to exactly one type (§v0.72.3). The `name + fields` pair is the dialect's stand-in for Racket's struct instance (Racket's instance carries a hidden struct-type descriptor; the dialect stores the type name inline — §v0.72.4).
+
+`format()` gains one branch, appended after the `Values` branch (line 158) and before the `Void` branch (line 159), using the `Stream`/`Values` branches' exact ternary shape (lines 155/158):
+
+```js
+  if (v instanceof Struct) return v.fields.length === 0 ? '#<' + v.name + '>' : '#<' + v.name + ' ' + v.fields.map(format).join(' ') + '>'; // v0.72 — the Stream/Values branches' ternary shape name-applied: fieldless → '#<point>'; else '#<point ' + fields joined by spaces + '>' — fields rendered via format (strings RAW — the v0.61 rule)
+```
+
+Pinned renderings (the brief's contract; executed this session via the spec's own class + branch — the `.verify-v072.mjs` run printed `ALL PIN ROWS OK`): `new Struct('point', [3, 4])` → `#<point 3 4>` (the example's line-3 write); `new Struct('void-type', [])` → `#<void-type>` (the fieldless row — `(struct void-type ())` → `(void-type)` → `Struct('void-type', [])`); `new Struct('p', ['x', 'hi'])` → `#<p x hi>` (strings inside render RAW — the v0.61 rule). The branch is the ternary + `.map(format).join(' ')` concat — the `Stream`/`Values` branches' exact shape, not a template literal. The `@typedef` on line 2 stays byte-identical — `Box`, `Bytes`, `Promise`, `Keyword`, `Stream`, `Date`, `Exn` and `Values` are absent from it (the v0.50–v0.71 precedent: the typedef is not exhaustive), so `Struct` is not added to it either; the brief pins "the Struct class and its format() branch ONLY".
+
+**Documented divergence (transparent print, FIXED by the brief).** Racket's transparent struct print renders an instance as a paren form — `(point 3 4)`; the dialect uses its `#<...>` convention like every other value type — `#<point 3 4>` (the `Stream`/`Values` ternary shape; the fieldless case renders `#<void-type>`, mirroring the `#<stream>`/`#<values>` empty renderings). The paren form would collide with list rendering: the dialect's `format` renders arrays as `(...)` (line 144), so a struct printed as `(point 3 4)` would be indistinguishable from a list datum.
+
+### v0.72.2 The `struct` special form — the SPECIAL_FORMS entry + the two case lines (src/eval.js — the v0.70 lift + mirror pattern)
+
+The `SPECIAL_FORMS` array at line 50 (30 entries — the v0.71 table: the v0.70 29 plus `with-handlers`; verified this session it lacks `struct`) gains `'struct'` appended after `'with-handlers'` (→ 31) — the append pattern v0.70 set when it added `define-values`/`let-values` and v0.71 set when it added `with-handlers`. The name in `SPECIAL_FORMS` means `struct` can no longer be shadowed as a plain symbol (the §3.9 special-form precedence) — no existing test or example uses it as a variable (verified this session; the Name-collision check above).
+
+The two case lines (the v0.70/v0.71 precedents verbatim in shape):
+
+```js
+// the runLoop case — appended after `case 'with-handlers'` (lines 652–658):
+        case 'struct': {
+          // (struct name (field …)) — v0.72: the body lives in evalStruct (below) —
+          // the case 'define-values'/evalDefineValues lift precedent (the v0.70
+          // release; the v0.16 tco.test.js regression). Returns the constructor
+          // directly (not TCO-looped), like evalDefineValues returns the expression's
+          // value (the define `return value` precedent — §v0.72.3).
+          return evalStruct(expr, frame);
+        }
+
+// the evalGen mirror case — appended after `case 'with-handlers': return evalWithHandlers(expr, frame);` (line 1579):
+        case 'struct': return evalStruct(expr, frame); // v0.72 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70/v0.71 mirrors)
+```
+
+### v0.72.3 `evalStruct(expr, frame)` — the pinned body + the form contract
+
+The function (the pinned body — the `case 'define-values'`/`evalDefineValues` lift precedent: the body lives in a named function below the switch, called by BOTH evaluators; executed this session via the spec's own body — the `.verify-v072.mjs` run printed `ALL PIN ROWS OK`):
+
+```js
+function evalStruct(expr, frame) {
+  // (struct name (field …)) — v0.72: Racket's struct definition, part 1 (the
+  // mutators set-name-field!… and the struct-type descriptor are deferred to
+  // v0.73 — §v0.72.8). The body lives here, not in runLoop's frame (the case
+  // 'define-values'/evalDefineValues lift precedent — the v0.70 release; the v0.16
+  // tco.test.js regression). Validate the shape, install the generated procedures in
+  // the CURRENT frame via frame.define (the `define` L195 mechanism — the brief's
+  // "L192", the v0.70-era line the evalDefineValues comment cites; the generated
+  // procedures are plain JS functions in the frame, like the BUILTIN_TABLE install;
+  // no BUILTIN_TABLE entry, no builtins.js const), and return the CONSTRUCTOR (the
+  // shipped define's `return value` L196 precedent — format renders a JS function
+  // '#<builtin>', so a top-level (struct point (x y)) echoes #<builtin>; documented
+  // divergence: Racket's struct form is a definition form whose value is a
+  // struct-type descriptor — §v0.72.4).
+  if (!(expr[1] instanceof Sym)) {
+    throw new SxprError('eval', `struct name must be a symbol, got ${format(expr[1])}`);
+  }
+  if (!Array.isArray(expr[2])) {
+    throw new SxprError('eval', `struct field list must be a list of symbols, got ${format(expr[2])}`);
+  }
+  for (const f of expr[2]) {
+    if (!(f instanceof Sym)) {
+      throw new SxprError('eval', `struct field must be a symbol, got ${format(f)}`);
+    }
+  }
+  const seen = new Set();
+  for (const f of expr[2]) {
+    if (seen.has(f.name)) throw new SxprError('eval', `struct field duplicated: ${f.name}`);
+    seen.add(f.name);
+  }
+  const name = expr[1].name;
+  const fields = expr[2].map((f) => f.name);
+  // 1. the constructor — the shipped inline template-literal arity (the v0.40
+  //    quotientFn form at builtins.js L1697 / the strArity helper L96:
+  //    `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`),
+  //    name-applied with the field count → new Struct(name, args.slice()) — the
+  //    Values constructor's array store, fed from the arguments.
+  const ctor = (args) => {
+    if (args.length !== fields.length) {
+      throw new SxprError('builtin', `${name} expects ${fields.length} argument${fields.length === 1 ? '' : 's'}, got ${args.length}`);
+    }
+    return new Struct(name, args.slice());
+  };
+  // 2. the predicate name? — the v0.69 exnQFn test shape (predicateQ('exn?', (v) =>
+  //    v instanceof Exn), builtins.js L3481), name-applied with the inline 1-arg
+  //    arity (the keywordToStringFn L3175 template): args[0] instanceof Struct &&
+  //    args[0].name === name — name dispatch by this.name, so a DIFFERENT struct's
+  //    value is #f.
+  const predicate = (args) => {
+    if (args.length !== 1) {
+      throw new SxprError('builtin', `${name}? expects 1 argument, got ${args.length}`);
+    }
+    return args[0] instanceof Struct && args[0].name === name;
+  };
+  // 3. one accessor name-field per field — the v0.69 exnMessageFn shape (L3486–3491:
+  //    inline 1-arg arity + the type gate + the stored-field read), name-applied:
+  //    the gate wording `point-x expects a point, got <format(v)>` (the v0.69
+  //    `exn-message expects an exn, got …` gate with the type slot filled by the
+  //    struct name — the article is the literal `a`, §v0.72.4) → returns v.fields[i].
+  frame.define(name, ctor);
+  frame.define(`${name}?`, predicate);
+  fields.forEach((field, i) => {
+    const accessorName = `${name}-${field}`;
+    frame.define(accessorName, (args) => {
+      if (args.length !== 1) {
+        throw new SxprError('builtin', `${accessorName} expects 1 argument, got ${args.length}`);
+      }
+      const v = args[0];
+      if (!(v instanceof Struct) || v.name !== name) {
+        throw new SxprError('builtin', `${accessorName} expects a ${name}, got ${format(v)}`);
+      }
+      return v.fields[i];
+    });
+  });
+  return ctor; // the shipped define's `return value` (L196) — format renders it '#<builtin>'
+}
+```
+
+The form contract (FIXED by the brief):
+
+- **(a) validation rows** — all phase `eval`, checked in this order: `expr[1]` must be a `Sym` (else `eval: struct name must be a symbol, got <format(expr[1])>` — the `macro name must be a symbol` L346 template, name-applied); `expr[2]` must be an array (else `eval: struct field list must be a list of symbols, got <format(expr[2])>` — the `macro parameter list must be a list` L349 template generalized to the `define-values bindings must be a list of symbols` L796 wording); every field must be a `Sym` (else `eval: struct field must be a symbol, got <format(f)>` — the `checkParams` L87 / `macro parameter must be a symbol` L353 template, name-applied); duplicate fields rejected (else `eval: struct field duplicated: <name>` — the dialect's first duplicate-name wording; the Set-based check runs after the Sym checks). Validation runs before any install (the validation-first precedent of the `let`/`define-values`/`with-handlers` cases).
+- **(b) the three kinds of generated procedures** — all plain JS functions installed in the CURRENT frame via `frame.define` (the `define` L195 mechanism, env.js L9–11 `bindings.set`; the apply path already handles JS-function callees — eval.js L698 / `apply` L1027, the BUILTIN_TABLE install precedent; NO new BUILTIN_TABLE entries, NO new builtins.js consts):
+  1. **the constructor `name`** — `(args) =>` the shipped inline template-literal arity name-applied with the field count (`${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}` — the v0.40 `quotientFn` L1697 / `strArity` L96 template; the shipped 2-arg entries hardcode `arguments`, the 1-arg entries hardcode `argument`, and the generated procedures use the general expression because the field count varies) → `new Struct(name, args.slice())` — e.g. `(point 3 4)`; arity errors `builtin: point expects 2 arguments, got 3` / `got 0`; the fieldless `(void-type)` arity is 0 → `(void-type 1)` → `builtin: void-type expects 0 arguments, got 1` (the `n === 1 ? '' : 's'` rule gives `s` for n = 0).
+  2. **the predicate `name?`** — arity 1 (`builtin: point? expects 1 argument, got 0` / `got 2` — the `keywordToStringFn` L3175 inline 1-arg template, name-applied) → `args[0] instanceof Struct && args[0].name === name` — the v0.69 `exnQFn` test shape (L3481), name dispatch by `this.name`: `(point? 5)` → `#f`, a DIFFERENT struct's value → `#f`.
+  3. **one accessor `name-field` per field** — the v0.69 `exnMessageFn` shape (L3486–3491: inline 1-arg arity + the type gate + the stored-field read), name-applied: arity 1 (`builtin: point-x expects 1 argument, got 0` / `got 2`) + the struct check (`builtin: point-x expects a point, got <format(v)>` — the v0.69 `exn-message expects an exn, got …` gate shape name-applied; the article is the literal `a` before the struct name — §v0.72.4) → returns `v.fields[i]`; the gate fires for a non-Struct value (`got 5`) and for a different struct's value (`got #<color 1 2 3>` — rendered via the new format branch).
+- **(c) the return-the-constructor rule** — the form returns the constructor function (the shipped `define`'s `return value` L196 precedent — `format` renders a JS function `#<builtin>`, so a top-level `(struct point (x y))` echoes `#<builtin>` per §5; documented divergence: Racket's `struct` is a definition form whose value is a struct-type descriptor — §v0.72.4).
+- **(d) redefinition** — a second `(struct point ...)` overwrites the frame's bindings (`frame.define` overwrite — the `set!`/`define` mechanism, env.js L9–11 `bindings.set`): all four bindings (`point`, `point?`, `point-x`, `point-y` → now `point`, `point?`, `point-a`, `point-b`) are replaced; the old value still passes the new definition's name gate (`this.name` is still `'point'`), so after redefining `(struct point (a b))`, `(point-x (point 1 2))` returns the new field `a`'s value — the old `point-x` binding is gone, replaced by the new definition's field-`a` accessor.
+- **(e) multi-struct coexistence** — two distinct structs installed in the same frame dispatch by name: `(point? (color 1 2 3))` → `#f`, `(color? (point 3 4))` → `#f`, each accessor gates on its own type name.
+
+### v0.72.4 Documented divergences (FIXED by the brief)
+
+- **Transparent print.** Racket's transparent struct print renders an instance as a paren form — `(point 3 4)`; the dialect uses its `#<...>` convention like every other value type — `#<point 3 4>` (the `Stream`/`Values` ternary shape; the fieldless case renders `#<void-type>`, mirroring `#<stream>`/`#<values>`). The paren form would collide with the dialect's array rendering (`format` line 144 renders lists as `(...)`).
+- **The form's value.** Racket's `struct` form is a definition form whose value is a struct-type descriptor object (consumed by `struct-info`, `struct-accessor-procedures`, etc.); the dialect returns the CONSTRUCTOR function (the shipped `define`'s `return value` precedent — `#<builtin>`), and the struct-type descriptor itself is deferred to v0.73 (§v0.72.8).
+- **The type tag is a string, not a descriptor object.** Racket's instance carries a hidden reference to its struct-type descriptor; the dialect stores the type name string in `this.name` and dispatches on it (the v0.69 `Exn.message` single-field precedent generalized to name + fields). Two structs with the same name in different frames are indistinguishable (name equality is the only identity — the frame-overwrite row §v0.72.3(d)).
+- **The accessor gate article.** The generated gate wording is `expects a ${name}, got …` with the literal article `a` (the v0.69 `an exn` article was hand-tuned to the word `exn`; the generated template cannot re-tune per name, so an `a exn`-style name renders with `a` — documented).
+- **No `#:mutable` field option, no inspector, no transparent/opaque switch, no super-type, no `struct-type-case-lambda`** — Racket's `(struct name ([field #:mutable …]) #:super …)` options collapse to the fixed `(struct name (field …))` shape (the v0.69 `Exn` single-type precedent and the §v0.71.4 sibling: the dialect approximates Racket's struct tower).
+
+### v0.72.5 Exact-errors table + the test battery (every v0.72 row — all reproduced by execution this session, `.verify-v072.mjs` → `ALL PIN ROWS OK`)
+
+| form | call | message / result |
+|---|---|---|
+| `struct` | `(struct 5 (x))` | `eval: struct name must be a symbol, got 5` (non-Sym name) |
+| `struct` | `(struct point 5)` | `eval: struct field list must be a list of symbols, got 5` (non-array field list) |
+| `struct` | `(struct point (x 5))` | `eval: struct field must be a symbol, got 5` (non-Sym field) |
+| `struct` | `(struct point (x x))` | `eval: struct field duplicated: x` (duplicate field) |
+| `struct` | `(struct point (x y))` | no error — the constructor; `format` → `#<builtin>` (the form's return value — the define `return value` precedent; the example's line-1 echo) |
+| `point` | `(point 3 4)` | no error — `Struct` instance, `name` `'point'`, `fields` `[3, 4]`; `format` → `#<point 3 4>` (the example's line 3) |
+| `point` | `(point)` | `builtin: point expects 2 arguments, got 0` |
+| `point` | `(point 1 2 3)` | `builtin: point expects 2 arguments, got 3` |
+| `void-type` | `(struct void-type ())` + `(void-type)` | no error — `format` → `#<void-type>` (the fieldless row); `(void-type 1)` → `builtin: void-type expects 0 arguments, got 1` |
+| `point?` | `(point? (point 3 4))` | no error — `#t` |
+| `point?` | `(point? 5)` / `(point? (quote x))` / VOID / a `Values` / an `Exn` | `#f` (the v0.69 `exnQFn` test shape, name-applied) |
+| `point?` | a DIFFERENT struct's value, e.g. `(point? (color 1 2 3))` | `#f` (name dispatch by `this.name`) |
+| `point?` | `(point?)` / `(point? p p)` | `builtin: point? expects 1 argument, got 0` / `got 2` |
+| `point-x` | `(point-x (point 3 4))` | no error — `3` (the example's line 4) |
+| `point-y` | `(point-y (point 3 4))` | no error — `4` (the example's line 5) |
+| `point-x` | `(point-x 5)` | `builtin: point-x expects a point, got 5` (the v0.69 `exnMessageFn` gate shape name-applied) |
+| `point-x` | `(point-x (color 1 2 3))` | `builtin: point-x expects a point, got #<color 1 2 3>` (the other-struct gate — rendered via the new format branch) |
+| `point-x` | `(point-x)` / `(point-x p p)` | `builtin: point-x expects 1 argument, got 0` / `got 2` |
+| `struct` (redefinition) | `(struct point (x y))` then `(struct point (a b))` | no error — `frame.define` overwrite replaces all four bindings; `(point 1 2)` then `(point-a (point 1 2))` → `1`; `(point-x (point 1 2))` → `1` (the old `point-x` binding now resolves to the NEW definition's field `a`) |
+| `struct` (coexistence) | `(struct point (x y))` + `(struct color (r g b))` | each dispatches by name — `(point? (color 1 2 3))` → `#f`, `(color-r (color 1 2 3))` → `1` |
+
+The four validation rows are phase `'eval'` (the special-form validation — the `SxprError('eval', …)` family of the `define`/`macro`/`define-values` cases); every generated-procedure arity/gate row is phase `'builtin'` (the procedures are plain JS functions raising like builtins — the `SxprError('builtin', …)` family of the `keywordToStringFn`/`exnMessageFn` templates). The battery rows above are the full `test/struct.test.js` row list (the workItems brief and this table agree; every row was executed this session against the spec's own bodies).
+
+### v0.72.6 `examples/v72.sxpr` — the program with pinned stdout
+
+The program is FIXED by the brief — exactly these seven lines (the §5 echo rule — bin/sxpr.js L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is one echoing `struct` form + one silent `define` + five silent `display`s, so the only stdout is the struct echo plus the five `display` writes; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(struct point (x y))
+(define p (point 3 4))
+(display p)
+(display (point-x p))
+(display (point-y p))
+(display (point? p))
+(display (point? 5))
+```
+
+Pinned expected stdout — exactly 6 lines (the struct line echoes `#<builtin>` per §5; the define line is silent; each display emits its own value):
+
+```
+#<builtin>
+#<point 3 4>
+3
+4
+#t
+#f
+```
+
+**Pin derivation (the v0.55.10/v0.70/v0.71 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the spec's new class + branch + `evalStruct` body, via node — the `.verify-v072.mjs` run printed `ALL PIN ROWS OK`): line 1 `(struct point (x y))` — head is `struct`, not `define`/`display` → echoes; `evalStruct` returns the constructor and `format` renders a JS function as `#<builtin>` → `#<builtin>\n` (the define precedent — the form's value is the constructor). Line 2 `(define p (point 3 4))` — head is `define` → silent; the constructor call yields `Struct('point', [3, 4])` and `frame.define('p', …)` stores it. Line 3 `(display p)` → `#<point 3 4>\n` (the new format branch). Line 4 `(display (point-x p))` → the accessor returns `fields[0]` = `3` → `3\n`. Line 5 `(display (point-y p))` → `fields[1]` = `4` → `4\n`. Line 6 `(display (point? p))` → `#t` → `#t\n`. Line 7 `(display (point? 5))` → `#f` → `#f\n`. (The shipped `display` returns its ARGUMENT — not VOID; `displayln` returns VOID — the v0.70 pin correction; the `display` heads are silent, so the return value never echoes.)
+
+### v0.72.7 v0.1–v0.71 compatibility matrix
+
+- `format` consumers (`test/builtins.test.js` format rows, `test/exn.test.js`, `test/values.test.js`, `test/stream.test.js`, `test/date.test.js`, `test/bytes.test.js`, `test/box.test.js`, `test/promise.test.js`, `test/keyword.test.js`): every existing class and branch byte-for-byte; the new branch is inserted between the `Values` and `Void` branches and only fires for `Struct` instances → pass untouched.
+- `test/eval.test.js`, `test/tco.test.js`, `test/fiber.test.js`, `test/do.test.js`, `test/case.test.js`, `test/control.test.js`, the `test/values.test.js` form rows, `test/with-handlers.test.js` and every other eval.js consumer: every existing case and helper byte-for-byte → pass. The new name in `SPECIAL_FORMS` means `struct` can no longer be shadowed as a plain symbol (the §3.9 special-form precedence) — no existing test or example uses it as a variable (verified this session: the word `struct` appears only as a substring of `constructor`/`destructuring`/`destructive`).
+- `test/builtins.test.js`: fixed table — no key change (356 stays 356) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: no new table names → the heap dump is unchanged from v0.71.
+- `test/struct.test.js`: created in v0.72 — the §v0.72.5 battery; the live tree is 121 `.test.js` files → 122 with this file (the v0.51 count lesson — count the files, not the prose; 121 files / 1388 tests verified by execution this session).
+- `src/builtins.js`: byte-identical to v0.71 → every builtin error-message assertion passes untouched.
+
+### v0.72.8 Deferred to v0.73 (documented)
+
+- **The mutators `set-name-field!`…** — Racket's `(struct point (x y))` also generates `set-point-x!` / `set-point-y!`; v0.72 part 1 ships definition + constructor + predicate + accessors only. The mutators (and the `#:mutable` field option) land in v0.73 as additional generated procedures installed in the same frame by the same form (the `set!`/Box-mutability precedent).
+- **Struct-type descriptors** — Racket's struct form produces a descriptor object (the value of the form, consumed by `struct-info` etc.); v0.72 returns the constructor instead (§v0.72.4); the descriptor object lands in v0.73 alongside the mutators.

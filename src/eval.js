@@ -21,7 +21,7 @@
  * Updated for v0.16: let*\/letrec scoping forms (SPEC.md §v0.16)
  */
 import { SxprError } from './errors.js';
-import { Sym, Closure, format, Macro, Fiber, Values, Exn } from './ast.js';
+import { Sym, Closure, format, Macro, Fiber, Values, Exn, Struct } from './ast.js';
 import { Environment } from './env.js';
 import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink, HANDLERS } from './builtins.js';
 import { readFileSync } from 'node:fs';
@@ -78,6 +78,7 @@ const SPECIAL_FORMS = [
   'define-values',
   'let-values',
   'with-handlers',
+  'struct',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -656,6 +657,14 @@ function runLoop(exp, env) {
           // directly (not TCO-looped), like evalDefineValues.
           return evalWithHandlers(expr, frame);
         }
+        case 'struct': {
+          // (struct name (field …)) — v0.72: the body lives in evalStruct (below) —
+          // the case 'define-values'/evalDefineValues lift precedent (the v0.70
+          // release; the v0.16 tco.test.js regression). Returns the constructor
+          // directly (not TCO-looped), like evalDefineValues returns the expression's
+          // value (the define `return value` precedent — §v0.72.3).
+          return evalStruct(expr, frame);
+        }
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;
@@ -883,6 +892,83 @@ function evalWithHandlers(expr, frame) {
     throw err; // no clause matched — rethrow the original SxprError unchanged
   }
   return bodyValue; // no error → the body's value is returned
+}
+
+function evalStruct(expr, frame) {
+  // (struct name (field …)) — v0.72: Racket's struct definition, part 1 (the
+  // mutators set-name-field!… and the struct-type descriptor are deferred to
+  // v0.73 — §v0.72.8). The body lives here, not in runLoop's frame (the case
+  // 'define-values'/evalDefineValues lift precedent — the v0.70 release; the v0.16
+  // tco.test.js regression). Validate the shape, install the generated procedures in
+  // the CURRENT frame via frame.define (the `define` L195 mechanism — the brief's
+  // "L192", the v0.70-era line the evalDefineValues comment cites; the generated
+  // procedures are plain JS functions in the frame, like the BUILTIN_TABLE install;
+  // no BUILTIN_TABLE entry, no builtins.js const), and return the CONSTRUCTOR (the
+  // shipped define's `return value` L196 precedent — format renders a JS function
+  // '#<builtin>', so a top-level (struct point (x y)) echoes #<builtin>; documented
+  // divergence: Racket's struct form is a definition form whose value is a
+  // struct-type descriptor — §v0.72.4).
+  if (!(expr[1] instanceof Sym)) {
+    throw new SxprError('eval', `struct name must be a symbol, got ${format(expr[1])}`);
+  }
+  if (!Array.isArray(expr[2])) {
+    throw new SxprError('eval', `struct field list must be a list of symbols, got ${format(expr[2])}`);
+  }
+  for (const f of expr[2]) {
+    if (!(f instanceof Sym)) {
+      throw new SxprError('eval', `struct field must be a symbol, got ${format(f)}`);
+    }
+  }
+  const seen = new Set();
+  for (const f of expr[2]) {
+    if (seen.has(f.name)) throw new SxprError('eval', `struct field duplicated: ${f.name}`);
+    seen.add(f.name);
+  }
+  const name = expr[1].name;
+  const fields = expr[2].map((f) => f.name);
+  // 1. the constructor — the shipped inline template-literal arity (the v0.40
+  //    quotientFn form at builtins.js L1697 / the strArity helper L96:
+  //    `${name} expects ${n} argument${n === 1 ? '' : 's'}, got ${args.length}`),
+  //    name-applied with the field count → new Struct(name, args.slice()) — the
+  //    Values constructor's array store, fed from the arguments.
+  const ctor = (args) => {
+    if (args.length !== fields.length) {
+      throw new SxprError('builtin', `${name} expects ${fields.length} argument${fields.length === 1 ? '' : 's'}, got ${args.length}`);
+    }
+    return new Struct(name, args.slice());
+  };
+  // 2. the predicate name? — the v0.69 exnQFn test shape (predicateQ('exn?', (v) =>
+  //    v instanceof Exn), builtins.js L3481), name-applied with the inline 1-arg
+  //    arity (the keywordToStringFn L3175 template): args[0] instanceof Struct &&
+  //    args[0].name === name — name dispatch by this.name, so a DIFFERENT struct's
+  //    value is #f.
+  const predicate = (args) => {
+    if (args.length !== 1) {
+      throw new SxprError('builtin', `${name}? expects 1 argument, got ${args.length}`);
+    }
+    return args[0] instanceof Struct && args[0].name === name;
+  };
+  // 3. one accessor name-field per field — the v0.69 exnMessageFn shape (L3486–3491:
+  //    inline 1-arg arity + the type gate + the stored-field read), name-applied:
+  //    the gate wording `point-x expects a point, got <format(v)>` (the v0.69
+  //    `exn-message expects an exn, got …` gate with the type slot filled by the
+  //    struct name — the article is the literal `a`, §v0.72.4) → returns v.fields[i].
+  frame.define(name, ctor);
+  frame.define(`${name}?`, predicate);
+  fields.forEach((field, i) => {
+    const accessorName = `${name}-${field}`;
+    frame.define(accessorName, (args) => {
+      if (args.length !== 1) {
+        throw new SxprError('builtin', `${accessorName} expects 1 argument, got ${args.length}`);
+      }
+      const v = args[0];
+      if (!(v instanceof Struct) || v.name !== name) {
+        throw new SxprError('builtin', `${accessorName} expects a ${name}, got ${format(v)}`);
+      }
+      return v.fields[i];
+    });
+  });
+  return ctor; // the shipped define's `return value` (L196) — format renders it '#<builtin>'
 }
 
 /**
@@ -1577,6 +1663,7 @@ function* evalGen(exp, env) {
         case 'define-values': return evalDefineValues(expr, frame); // v0.70 mirror — plain function (a yield inside throws `eval: yield outside of fiber`)
         case 'let-values': return evalLetValues(expr, frame); // v0.70 mirror — plain function
         case 'with-handlers': return evalWithHandlers(expr, frame); // v0.71 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70 mirrors)
+        case 'struct': return evalStruct(expr, frame); // v0.72 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70/v0.71 mirrors)
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;
