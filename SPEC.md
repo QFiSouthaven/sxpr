@@ -16966,3 +16966,180 @@ Pinned expected stdout — exactly 4 lines (the struct line echoes `#<builtin>` 
 
 - **Struct-type descriptors** — the other half of §v0.72.8's deferral. §v0.72.8 paired it with the mutators ("the descriptor object lands in v0.73 alongside the mutators"), but the v0.73 brief's feature set is FIXED at the mutators only, so the descriptor is NOT taken this version and remains deferred — it lands when a future brief takes it (the form's return value stays the constructor, §v0.72.4, until then).
 - **Racket's `#:mutable` field option** — not a deferral but a permanent documented divergence (§v0.73.2): the dialect has no struct options and always provides mutators.
+
+## v0.74 — the date utility pair (date->string + string->date)
+
+**Scope.** v0.74's feature set is FIXED by the brief at TWO builtins — the date utility pair the v0.68 `Date` class always lacked (the roadmap `date*` slot): `date->string` and `string->date`. This is a **builtins-only release**: `src/builtins.js` gains two consts and two `BUILTIN_TABLE` entries (**356 → 358**); `src/ast.js`, `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json` and `web/` stay byte-identical to v0.73 (the v0.61/v0.64/v0.66/v0.67/v0.68 two-file-scale precedent shrunk to one source file — no new value type, no new special form, no `format()` change). The const names are FIXED by the orchestrator: `dateToStringFn` and `stringToDateFn`. The v0.68 date family is the foundation: `dateToStringFn` copies the `dateYearFn` gate shape (L3384) name-applied and reproduces the `format()` `Date` branch's (ast.js L164) exact padding; `stringToDateFn` reuses the shipped `dateFn` construction path (L3366–3370) and the v0.45 `formatFn` directive-engine scan shape (L1894–1921) restricted to the date-directive set. `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the two new names with no `bin` change (the §v0.13–§v0.73 precedent); the barrel exports no new const (the consts are module-scope, reached through the table — the `dateFn` precedent).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.73 correction-history precedent).** **Two corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision, v0.65's three version tags, v0.72's `Values`-class row and v0.73's `set!`-return row remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63 and v0.65–v0.71 shipped zero further spec corrections):
+
+1. **The unknown-directive wording (the codebase wins; the v0.70/v0.73 codebase-wins line extends).** The brief pins `builtin: date->string: unknown format directive ~q` and instructs "if the shipped format engine uses a different unknown-directive wording, the codebase wins and the spec documents it". The shipped `formatFn` (L1916) throws `` `format: unknown directive ~${d}` `` — the message body is `unknown directive ~q`; the word `format` is the *name prefix*, not a noun in the body. Name-applied, the dialect wording is `date->string: unknown directive ~q` (and `string->date: unknown directive ~q`); the brief's `unknown format directive ~q` is corrected to the shipped shape. The trailing-`~` row follows the same engine: the shipped `formatFn` L1904 throws `format: incomplete directive` — name-applied `date->string: incomplete directive` / `string->date: incomplete directive` (the brief pins no trailing-`~` row; the scan needs one and the shipped style supplies it).
+2. **The `dateFn`-reuse rule (the codebase wins).** The brief describes `dateFn` as "derives week-day/year-day/zone-offset and holds the v0.68 `globalThis.Date.now()` fix" and suggests `dateFn([year, month, day, hour, minute, second])`. The truth (read this session): `dateFn` (L3366–3370) derives NOTHING — it requires exactly 9 numeric args (a 6-arg call throws `date expects 9 arguments, got 6`) and the ast.js `Date` constructor (L109–119) stores the nine given args verbatim (§v0.68.1); the `globalThis.Date.now()` fix lives at the two clock consts L2693/L2919 (§v0.68.13), not in `dateFn`. The example's date `d` passes `weekDay=1`/`yearDay=15` explicitly — the CALLER derives them. So `stringToDateFn` computes the two derived fields itself (`globalThis.Date` UTC math — the v0.68 globalThis pattern, since the module-scope `Date` binding is the ast.js class) and calls `dateFn` with all nine fields: `dateFn([year, month, day, hour, minute, second, weekDay, yearDay, 0])` — the shipped construction path, its arity + per-arg `checkNumberB` loop + nine-field constructor all running. `zoneOffset` is `0` (the parsed string carries no zone; Racket fills the current zone — documented divergence).
+
+**Documentation note (not a correction) — the `date->string` arity template.** The brief fixes the single string `date->string expects 1 or 2 arguments, got N`. The shipped 1-or-2 builtins use the at-least-1/at-most-2 pair (`atanFn` L3007–3008, `logFn` L3020–3021, `makeBytesFn` L2731–2732) and the range form (`rangeFn` L386 `1 to 3`, `stringPadFn` L1065 `2 to 3`); no shipped `date->string` exists to contradict the brief, so the brief's fixed string is adopted verbatim (both arity rows — `got 0` and `got 3` — assert it). The `date->string` **fmt string gate** (when a second arg is supplied it must be a string: `date->string expects a string, got <format(v)>`, the v0.13 `checkString` helper L106 name-applied — the `formatFn` L1896 format-arg check precedent) is likewise derived, not brief-pinned: without it a numeric fmt would scan to `''` silently.
+
+Every other brief claim was verified correct against the shipped files this session: `dateFn` at L3366–3370 ✓ (the exact-9 arity + the v0.63 `hypotFn` per-arg `checkNumberB` loop + the nine-field constructor — the construction path §v0.74.2 reuses); `dateYearFn` at L3381–3386 ✓ (the gate shape `dateToStringFn` copies name-applied); the `format`/~a engine at L1894–1921 ✓ (the at-least-1 arity template L1895, the `incomplete directive` wording L1904, the `unknown directive ~${d}` wording L1916 — the style the new directives match); the ast.js `Date` format branch at L164 ✓ (`String(v.year)` as-is + `padStart(2, '0')` on month/day/hour/minute/second — the default format `'~Y-~m-~d ~H:~M:~S'` reproduces the `#<date ...>` inner text exactly; the brief's pin `2024-01-15 10:30:00` holds uncorrected); the shipped 2-arg arity template (`regexpMatchFn` L2543) ✓; `checkString` at L106 and the `string->symbol` gate at L3689–3692 ✓ (the string-gate shape `stringToDateFn` copies); `BUILTIN_TABLE` at **356** keys ✓ (counted by execution this session). The v0.51 count lesson applied: the live test tree is **123** `.test.js` files (counted this session — the v0.73 truth; `test/date-string.test.js` takes it to **124**), and every pinned message plus the example's four stdout lines were reproduced by executing the spec's own algorithm this session (the live v0.73 runtime with the §v0.74.1/§v0.74.2 const bodies spliced into `BUILTIN_TABLE`, via node — the run printed `ALL PIN ROWS OK`; the checker was written to temp, leaving no new repo dotfiles — the v0.73 precedent).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** `Object.keys(BUILTIN_TABLE)` from the shipped module via node → **COUNT 356**, and the date family is exactly `date`, `date?`, `date-year`, `date-month`, `date-day`, `date-hour`, `date-minute`, `date-second`, `date-week-day`, `date-year-day`, `date-zone-offset` — with **no** `date->string` and **no** `string->date` (the extraction, never a grep of quoted forms). The two FIXED const names are likewise free — `dateToStringFn`, `stringToDateFn` — 0 occurrences each in `src/builtins.js` (grep this session). Two new consts → two new entries, 356 → 358.
+
+**Files touched by v0.74** (every other path in the tree stays byte-identical to v0.73):
+
+| path | change |
+|---|---|
+| `src/builtins.js` | modify — the two consts `dateToStringFn` (§v0.74.1) and `stringToDateFn` (§v0.74.2) appended after `quotientRemainderFn` (L3525) and before the `// BUILTIN_TABLE entries:` comment (L3527); the two quoted entries `'date->string': dateToStringFn,` / `'string->date': stringToDateFn,` appended after `'quotient/remainder': quotientRemainderFn,` (L4028 — the table's last entry; 356 → 358); every other const, entry and module helper byte-for-byte. NOTE for the coder: the file is large — a clean Gemma roll is unlikely and a minimal Claude patch with `fallback:true` is the expected landing (the v0.63–v0.71 precedent) |
+| `test/date-string.test.js` | create — the §v0.74.3 battery (full row list in the workItems brief and the §v0.74.3 table); the `test/date.test.js` harness shape (`installGlobals({ write: () => {} })` + `run()` + the `throws(fn, message, phase)` helper; the v0.29 lesson — state built via `runSource` (`define …`) or direct API calls, never `env.set`); the live tree is 123 `.test.js` files → 124 with this file (the v0.51 count lesson) |
+| `examples/v74.sxpr` | create — the §v0.74.4 program (FIXED by the brief — exactly the six lines); header comment pins the 4-line expected stdout (the `;`-comment style of `examples/v73.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.73 spec intact |
+| `src/ast.js`, `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.73 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no `bin` change (the §v0.13–§v0.73 precedent); the barrel exports no new const (the consts are module-scope, reached through the table — the `dateFn` precedent); `bin/sxpr.js` L61's echo rule exempts exact `define` and `display` heads, and the example's six lines are two silent `define`s + four silent `display`s, so the example needs no `bin` change (the §5 rule / v0.70–v0.73 precedent) |
+
+### v0.74.1 `date->string` — const `dateToStringFn` (the v0.68 `dateYearFn` gate at L3384 name-applied + the v0.45 `formatFn` scan at L1901–1918 restricted to the date-directive set)
+
+```js
+// v0.74 — date->string (Racket's date->string — the v0.68 Date class's missing formatter).
+// The v0.68 dateYearFn gate (L3384), name-applied, over the v0.45 formatFn scan shape
+// (L1901–1918) restricted to the six date directives + ~~; the default format reproduces
+// the ast.js L164 Date branch's inner text exactly (Corrections rows 1–3 apply to this const).
+const dateToStringFn = (args) => {
+  if (args.length < 1 || args.length > 2) throw new SxprError('builtin', `date->string expects 1 or 2 arguments, got ${args.length}`); // the brief's fixed 1-or-2 form (Documentation note) — arity checked FIRST (the shipped gate order, arity before type)
+  const [v] = args; // the dateYearFn destructure (L3383), name-applied
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date->string expects a date, got ${format(v)}`); // the v0.68 dateYearFn gate (L3384), name-applied — strings raw (the v0.61 rule); a JS-global Date is NOT a dialect Date (§v0.68.13)
+  const fmt = args.length === 2 ? args[1] : '~Y-~m-~d ~H:~M:~S'; // the default format — the six numeric directives laid out exactly as the ast.js L164 branch renders them (the #<date ...> inner text)
+  if (args.length === 2) checkString('date->string', args[1]); // the v0.13 checkString helper (L106), name-applied — the formatFn L1896 format-arg check precedent (derived)
+  let out = '';
+  let i = 0;
+  while (i < fmt.length) { // the formatFn scan shape (L1901–1918)
+    const ch = fmt[i];
+    if (ch !== '~') { out += ch; i += 1; continue; } // literal text copies through (the formatFn L1903 shape)
+    if (i === fmt.length - 1) throw new SxprError('builtin', 'date->string: incomplete directive'); // the formatFn L1904 wording, name-applied (Corrections row 1)
+    const dir = fmt[i + 1];
+    if (dir === 'Y') { out += String(v.year); i += 2; } // year as-is — the L164 branch's String(v.year), NO padding
+    else if (dir === 'm') { out += String(v.month).padStart(2, '0'); i += 2; } // the L164 padStart(2,'0') family — month 1 → '01'
+    else if (dir === 'd') { out += String(v.day).padStart(2, '0'); i += 2; }
+    else if (dir === 'H') { out += String(v.hour).padStart(2, '0'); i += 2; }
+    else if (dir === 'M') { out += String(v.minute).padStart(2, '0'); i += 2; }
+    else if (dir === 'S') { out += String(v.second).padStart(2, '0'); i += 2; }
+    else if (dir === '~') { out += '~'; i += 2; } // literal tilde (the formatFn L1913 shape)
+    else throw new SxprError('builtin', `date->string: unknown directive ~${dir}`); // the formatFn L1916 wording, name-applied — Corrections row 1 (the brief's 'unknown format directive ~q' corrected)
+  }
+  return out; // a plain JS string — display renders it RAW (the v0.3 contract / the v0.61 lesson)
+};
+```
+
+The contract (FIXED by the brief):
+
+- **Arity 1 or 2** — `builtin: date->string expects 1 or 2 arguments, got N` — the brief's fixed single form (the Documentation note records the shipped at-least/at-most and range templates; no shipped `date->string` contradicts it). The arity check runs FIRST (the shipped gate order — the `stringPadFn` L1065 precedent: range arity, then the value checks).
+- **The date gate** — `builtin: date->string expects a date, got <format(v)>` — the v0.68 `dateYearFn` gate (L3384) copied name-applied; strings render RAW (the v0.61 rule); a JS-global `new Date()` value is NOT a dialect `Date` (the §v0.68.13 import-binding rule — the gate tests the ast.js class).
+- **The default format** — `'~Y-~m-~d ~H:~M:~S'` — the six numeric directives laid out exactly as the `Date` class renders them, so `(date->string d)` returns the inner text of the `#<date ...>` render (verified this session: equal to `format(d).slice(7, -1)`).
+- **The directive set with exact padding** — `~Y` → `String(v.year)` as-is (no padding — the L164 branch); `~m`/`~d`/`~H`/`~M`/`~S` → `String(field).padStart(2, '0')` (the L164 padding, copied per field); `~~` → a literal `~`; every other character → `date->string: unknown directive ~<char>` (the `formatFn` L1916 wording name-applied — Corrections row 1); a `~` as the final character → `date->string: incomplete directive` (the L1904 wording name-applied).
+- **The return** — a plain JS string; `display` renders it RAW (the v0.3 contract — the v0.61 lesson); `display` returns its ARGUMENT (the v0.70 correction) but `display` heads are silent, so the return never echoes.
+- **Racket divergence (documented).** Racket's default format is `"~Y-~m-~dT~H:~M:~S"` (a literal `T` between date and time) and Racket's `~Y` zero-pads the year to 4 digits; the dialect's default uses a space (matching the `#<date>` rendering) and renders the year as-is (`String(v.year)` — the L164 rule; a 5-digit year renders 5 digits).
+
+### v0.74.2 `string->date` — const `stringToDateFn` (the shipped 2-arg arity template + the `checkString` pair + the strict matcher + the `dateFn` construction path)
+
+```js
+// v0.74 — string->date (Racket's string->date — the parse inverse of date->string).
+// The shipped 2-arg inline arity template (the regexpMatchFn L2543 form), name-applied +
+// the v0.13 checkString pair (s BEFORE fmt — the stringSplitFn L458 order) + the strict
+// matcher built from fmt + the shipped dateFn construction path (Corrections row 2).
+const stringToDateFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `string->date expects 2 arguments, got ${args.length}`); // the shipped 2-arg inline template (the regexpMatchFn L2543 form), name-applied — 'arguments' hardcoded
+  const [s, fmt] = args;
+  checkString('string->date', s); // s BEFORE fmt — the v0.13 helper (L106), the stringSplitFn L458 's before sep — pinned' order; strings raw (the v0.61 rule)
+  checkString('string->date', fmt); // same wording, name-applied (the string->symbol gate L3691 shape the brief names)
+  let pattern = '^'; // the strict matcher — literals escaped (the regexpQuoteFn L2608 idiom), whole string anchored
+  const groups = {}; // directive letter → capture-group index (a repeated letter: the LAST occurrence fills the field — documented)
+  let gi = 0;
+  let i = 0;
+  while (i < fmt.length) {
+    const ch = fmt[i];
+    if (ch !== '~') { pattern += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); i += 1; continue; } // literal — the regexpQuoteFn escape idiom (L2608), name-applied
+    if (i === fmt.length - 1) throw new SxprError('builtin', 'string->date: incomplete directive'); // the formatFn L1904 wording, name-applied (Corrections row 1)
+    const dir = fmt[i + 1];
+    if (dir === '~') { pattern += '~'; i += 2; continue; } // literal tilde — not a regex metachar, no escape needed
+    if (dir === 'Y') { pattern += '(\\d{4})'; groups.Y = ++gi; i += 2; continue; } // ~Y — 4-digit (the brief's fixed width)
+    if (dir === 'm' || dir === 'd' || dir === 'H' || dir === 'M' || dir === 'S') { pattern += '(\\d{2})'; groups[dir] = ++gi; i += 2; continue; } // ~m/~d/~H/~M/~S — 2-digit
+    throw new SxprError('builtin', `string->date: unknown directive ~${dir}`); // the formatFn L1916 wording, name-applied (Corrections row 1)
+  }
+  pattern += '$';
+  const m = new RegExp(pattern).exec(s);
+  if (m === null) throw new SxprError('builtin', `string->date: string ${format(s)} does not match format ${format(fmt)}`); // the brief's fixed wording; both embedded strings RAW via format (the v0.61 rule)
+  const num = (letter) => (groups[letter] === undefined ? 0 : Number(m[groups[letter]])); // a directive absent from fmt → field 0 (Racket's string->date fills unspecified fields with 0 — the documented match)
+  const year = num('Y'), month = num('m'), day = num('d'), hour = num('H'), minute = num('M'), second = num('S');
+  const utc = globalThis.Date.UTC(year, month - 1, day); // the v0.68 globalThis pattern — the module-scope Date binding is the ast.js class, so the JS Date is reached via globalThis
+  const weekDay = new globalThis.Date(utc).getUTCDay();
+  const yearDay = Math.floor((utc - globalThis.Date.UTC(year, 0, 1)) / 86400000) + 1;
+  return dateFn([year, month, day, hour, minute, second, weekDay, yearDay, 0]); // the shipped dateFn construction path (Corrections row 2) — its 9-arg arity + per-arg checkNumberB loop + nine-field constructor all run; zoneOffset 0 (the string carries no zone — Racket fills the current zone, documented divergence)
+};
+```
+
+The contract (FIXED by the brief):
+
+- **Arity exactly 2** — `builtin: string->date expects 2 arguments, got N` — the shipped 2-arg template (`regexpMatchFn` L2543 inline form), name-applied; `arguments` hardcoded (the v0.73 citation lesson: the shipped 2-arg entries hardcode it).
+- **The string gates** — `s` checked BEFORE `fmt` (the `stringSplitFn` L458 `s before sep — pinned` order; the `formatFn` L1896 / `string->symbol` L3691 shape): `builtin: string->date expects a string, got <format(v)>` — strings raw (the v0.61 rule). A `Date` passed as `s` reports `got #<date 2024-01-15 10:30:00>` (the L164 render — verified this session).
+- **The strict matcher** — built from `fmt`: every literal character escaped via the `regexpQuoteFn` idiom (L2608), the whole string anchored (`^…$`); `~Y` → `(\d{4})` (4-digit), `~m`/`~d`/`~H`/`~M`/`~S` → `(\d{2})` (2-digit), `~~` → a literal `~`; unknown directive → `string->date: unknown directive ~<char>` (the `formatFn` L1916 wording name-applied); trailing `~` → `string->date: incomplete directive` (the L1904 wording). A directive letter appearing twice: the LAST occurrence's group fills the field (documented).
+- **The match** — `new RegExp(pattern).exec(s)`; `null` → `builtin: string->date: string <format(s)> does not match format <format(fmt)>` (the brief's fixed wording; both embedded strings render RAW via `format` — the v0.61 rule).
+- **The construction (the `dateFn`-reuse rule — Corrections row 2)** — the six fields come from the capture groups via `Number()`; a directive absent from `fmt` leaves its field `0` (Racket's `string->date` fills unspecified fields with `0` — the documented match); `weekDay`/`yearDay` are derived via `globalThis.Date` UTC math (the v0.68 globalThis pattern); `zoneOffset` is `0`; the Date is built by calling the shipped `dateFn` with all nine fields — `dateFn([year, month, day, hour, minute, second, weekDay, yearDay, 0])` — NOT by hand-building a `Date` instance (the brief's 6-arg `dateFn([year, month, day, hour, minute, second])` would throw `date expects 9 arguments, got 6`).
+- **The round-trip property** — for well-formed `s` (4-digit year, 2-digit other fields, format containing all six directives), `(date->string (string->date s fmt) fmt)` equals `s` — verified by execution this session for three formats (`'~Y-~m-~d ~H:~M:~S'`, `'~Y/~m/~d ~H:~M:~S'`, `'~d/~m/~Y'`). A year < 1000 or > 9999 breaks the round-trip (`~Y` matches exactly 4 digits; `date->string` renders `String(year)` as-is) — documented.
+- **Racket divergence (documented).** Racket's `string->date` sets `time-zone-name` to the current zone; the dialect stores `0` (the parsed string carries no zone). Out-of-range parsed fields (e.g. month `13`) roll over in the derived `weekDay`/`yearDay` via JS `Date.UTC` semantics — the dialect's date accepts any content (§v0.68.2 precedent).
+
+### v0.74.3 Exact-errors table + the test battery (every v0.74 row — all reproduced by execution this session, the temp verify run → `ALL PIN ROWS OK`)
+
+| form | call | message / result |
+|---|---|---|
+| `date->string` | `(date->string d)` where `d` = `(date 2024 1 15 10 30 0 1 15 -300)` | `2024-01-15 10:30:00` (the default format — verified equal to the `#<date …>` inner text, `format(d).slice(7, -1)`) |
+| `date->string` | `(date->string d "~d/~m/~Y")` | `15/01/2024` |
+| `date->string` | `(date->string d "~Y")` | `2024` (year as-is, no padding) |
+| `date->string` | `(date->string d "~~")` | `~` (literal tilde) |
+| `date->string` | `(date->string d "x~Y~m~d")` | `x20240115` (literal passthrough row) |
+| `date->string` | `(date->string 5)` / `(date->string "x")` | `builtin: date->string expects a date, got 5` / `got x` (the dateYearFn gate name-applied; raw — the v0.61 rule) |
+| `date->string` | `(date->string)` / `(date->string d "~Y" 1)` | `builtin: date->string expects 1 or 2 arguments, got 0` / `got 3` (the brief's fixed arity form) |
+| `date->string` | `(date->string d "~q")` | `builtin: date->string: unknown directive ~q` (Corrections row 1 — the brief's `unknown format directive ~q` corrected to the shipped `formatFn` L1916 wording) |
+| `date->string` | `(date->string d "a~")` | `builtin: date->string: incomplete directive` (the `formatFn` L1904 wording name-applied) |
+| `date->string` | `(date->string d 5)` | `builtin: date->string expects a string, got 5` (the fmt string gate — derived from `formatFn` L1896) |
+| `string->date` | `(string->date "2024-01-15 10:30:00" "~Y-~m-~d ~H:~M:~S")` | a `Date`; `(date->string p)` → `2024-01-15 10:30:00` (the round-trip); `date-year` → `2024`; `date-week-day` → `1` (2024-01-15 is a Monday — matches `d`'s stored field); `date-year-day` → `15`; `date-zone-offset` → `0` |
+| `string->date` | `(string->date "2024/03/07 08:05:09" "~Y/~m/~d ~H:~M:~S")` | the second round-trip — `date->string` same fmt → `2024/03/07 08:05:09`; `date-week-day` → `4` (Thursday) |
+| `string->date` | `(string->date "15/01/2024" "~d/~m/~Y")` | the third round-trip (the example's custom fmt) → `date->string "~d/~m/~Y"` → `15/01/2024`; `date-year` → `2024` |
+| `string->date` | `(string->date "not-a-date" "~Y-~m-~d")` | `builtin: string->date: string not-a-date does not match format ~Y-~m-~d` (the brief's fixed wording; both strings RAW — the v0.61 rule) |
+| `string->date` | `(string->date "24-01-15" "~Y-~m-~d")` | `builtin: string->date: string 24-01-15 does not match format ~Y-~m-~d` (the `~Y` 4-digit strictness row) |
+| `string->date` | `(string->date 5 "~Y")` | `builtin: string->date expects a string, got 5` (the s gate) |
+| `string->date` | `(string->date d 5)` | `builtin: string->date expects a string, got #<date 2024-01-15 10:30:00>` (s checked BEFORE fmt — the `stringSplitFn` order; the Date renders via the L164 branch) |
+| `string->date` | `(string->date "x" 5)` | `builtin: string->date expects a string, got 5` (the fmt gate — s `"x"` passes, fmt offends) |
+| `string->date` | `(string->date "2024")` / `(string->date "2024" "~Y" 1)` | `builtin: string->date expects 2 arguments, got 1` / `got 3` (the shipped 2-arg template name-applied) |
+| `string->date` | `(string->date "x" "~q")` / `(string->date "x" "a~")` | `builtin: string->date: unknown directive ~q` / `builtin: string->date: incomplete directive` |
+| v0.68 regression | `(date 2024 1 15 10 30 0 1 15 -300)` + the nine accessors + `date?` | `date-year` → `2024`, `date-month` → `1`, `date-day` → `15`, `date-hour` → `10`, `date-minute` → `30`, `date-second` → `0`, `date-week-day` → `1`, `date-year-day` → `15`, `date-zone-offset` → `-300`, `date?` → `#t`, `(date? 5)` → `#f` (the v0.68 rows re-run in the new file — `dateFn` byte-identical) |
+| table | `Object.keys(BUILTIN_TABLE).length` | `358` (356 + the two new keys — verified by execution this session) |
+
+The harness is the `test/date.test.js` shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'` + `import { Date, format, Sym, Vector, Box, Bytes, Promise, Stream, Keyword } from '../src/ast.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson — `Environment` defines only `define()`/`get()`); error rows assert `err.phase === 'builtin'` and the exact composed message `builtin: <body>` via the `throws(fn, message, phase)` helper (the v0.53 lesson restated — never the bare body). The live tree is 123 `.test.js` files → **124** with this file (the v0.51 count lesson — 123 counted by listing this session).
+
+### v0.74.4 `examples/v74.sxpr` — the program with pinned stdout
+
+The program is FIXED by the brief — exactly these six lines (the §5 echo rule — `bin/sxpr.js` L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is two silent `define`s + four silent `display`s, so `bin/sxpr.js` needs no change and the program is not altered):
+
+```
+(define d (date 2024 1 15 10 30 0 1 15 -300))
+(display (date->string d))
+(display (date->string d "~d/~m/~Y"))
+(define p (string->date "2024-01-15 10:30:00" "~Y-~m-~d ~H:~M:~S"))
+(display (date->string p))
+(display (date-year p))
+```
+
+Pinned expected stdout — exactly 4 lines (both `define` lines silent; each `display` emits its own RAW string — the v0.3 contract; `display` returns its ARGUMENT, the v0.70 correction, but `display` heads are silent so the return never echoes):
+
+```
+2024-01-15 10:30:00
+15/01/2024
+2024-01-15 10:30:00
+2024
+```
+
+**Pin derivation (the v0.55.10/v0.70–v0.73 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the live v0.73 runtime with the §v0.74.1/§v0.74.2 const bodies spliced into `BUILTIN_TABLE`, via node — the run printed `ALL PIN ROWS OK`; the checker was written to temp, leaving no new repo dotfiles — the v0.73 precedent): line 1 `(define d (date 2024 1 15 10 30 0 1 15 -300))` — head `define` → silent; `dateFn` stores the nine fields. Line 2 `(display (date->string d))` — head `display` → silent return; the default format `'~Y-~m-~d ~H:~M:~S'` reproduces the `#<date …>` inner text exactly (`String(2024)` as-is + `padStart(2,'0')` on 1/15/10/30/0 — verified equal to `format(d).slice(7, -1)`) → `2024-01-15 10:30:00\n`. Line 3 `(display (date->string d "~d/~m/~Y"))` — `~d`→`15`, `/` literal, `~m`→`01`, `/` literal, `~Y`→`2024` → `15/01/2024\n`. Line 4 `(define p (string->date "2024-01-15 10:30:00" "~Y-~m-~d ~H:~M:~S"))` — head `define` → silent; `stringToDateFn` parses the six fields, derives `weekDay=1`/`yearDay=15` (matching `d`'s stored fields — 2024-01-15 is a Monday, the 15th day of 2024), `zoneOffset=0`, and constructs via `dateFn`. Line 5 `(display (date->string p))` — the round-trip → `2024-01-15 10:30:00\n`. Line 6 `(display (date-year p))` → `2024\n`. The shipped `dateFn`/format branch renders padding identically to the brief's assumption — the brief's pin holds uncorrected (the codebase-wins check ran and found no padding divergence).
+
+### v0.74.5 v0.1–v0.73 compatibility matrix
+
+- `test/date.test.js`: `dateFn` and the nine accessors byte-identical → every v0.68 row passes untouched.
+- `test/builtins.test.js`: fixed table — two new keys (356 → 358) → pass (the table-shape tests read the live table).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: two new table names — the dump gains the `(date->string builtin)` and `(string->date builtin)` entries; the test asserts shape (sorted, typed pairs) and reads the live table via `installGlobals`, not a pinned name list (the v0.68/v0.70 table-growth precedent) → pass.
+- Every other test: `src/ast.js`, `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js` byte-identical → pass.
+- **Deferred to future versions (the v0.72.8-style deferral note):** Racket's `date*` family members beyond this pair (`date*`, `date->string`'s `~F`/`~T`/`~R` directive set, `current-date`) are NOT taken this version — the brief's fixed feature set is the two-name pair; the directive set is the six fields the ast.js `Date` class stores plus `~~`.

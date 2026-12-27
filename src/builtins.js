@@ -3524,6 +3524,69 @@ const quotientRemainderFn = (args) => {
   return new Values([quotientFn(args), remainderFn(args)]); // composes the shipped pair — q = Math.trunc(a/b), r = a % b, byte-identical to the v0.40 entries
 };
 
+// v0.74 — date->string (Racket's date->string — the v0.68 Date class's missing formatter).
+// The v0.68 dateYearFn gate (L3384), name-applied, over the v0.45 formatFn scan shape
+// (L1901–1918) restricted to the six date directives + ~~; the default format reproduces
+// the ast.js L164 Date branch's inner text exactly (Corrections rows 1–3 apply to this const).
+const dateToStringFn = (args) => {
+  if (args.length < 1 || args.length > 2) throw new SxprError('builtin', `date->string expects 1 or 2 arguments, got ${args.length}`); // the brief's fixed 1-or-2 form (Documentation note) — arity checked FIRST (the shipped gate order, arity before type)
+  const [v] = args; // the dateYearFn destructure (L3383), name-applied
+  if (!(v instanceof Date)) throw new SxprError('builtin', `date->string expects a date, got ${format(v)}`); // the v0.68 dateYearFn gate (L3384), name-applied — strings raw (the v0.61 rule); a JS-global Date is NOT a dialect Date (§v0.68.13)
+  const fmt = args.length === 2 ? args[1] : '~Y-~m-~d ~H:~M:~S'; // the default format — the six numeric directives laid out exactly as the ast.js L164 branch renders them (the #<date ...> inner text)
+  if (args.length === 2) checkString('date->string', args[1]); // the v0.13 checkString helper (L106), name-applied — the formatFn L1896 format-arg check precedent (derived)
+  let out = '';
+  let i = 0;
+  while (i < fmt.length) { // the formatFn scan shape (L1901–1918)
+    const ch = fmt[i];
+    if (ch !== '~') { out += ch; i += 1; continue; } // literal text copies through (the formatFn L1903 shape)
+    if (i === fmt.length - 1) throw new SxprError('builtin', 'date->string: incomplete directive'); // the formatFn L1904 wording, name-applied (Corrections row 1)
+    const dir = fmt[i + 1];
+    if (dir === 'Y') { out += String(v.year); i += 2; } // year as-is — the L164 branch's String(v.year), NO padding
+    else if (dir === 'm') { out += String(v.month).padStart(2, '0'); i += 2; } // the L164 padStart(2,'0') family — month 1 → '01'
+    else if (dir === 'd') { out += String(v.day).padStart(2, '0'); i += 2; }
+    else if (dir === 'H') { out += String(v.hour).padStart(2, '0'); i += 2; }
+    else if (dir === 'M') { out += String(v.minute).padStart(2, '0'); i += 2; }
+    else if (dir === 'S') { out += String(v.second).padStart(2, '0'); i += 2; }
+    else if (dir === '~') { out += '~'; i += 2; } // literal tilde (the formatFn L1913 shape)
+    else throw new SxprError('builtin', `date->string: unknown directive ~${dir}`); // the formatFn L1916 wording, name-applied — Corrections row 1 (the brief's 'unknown format directive ~q' corrected)
+  }
+  return out; // a plain JS string — display renders it RAW (the v0.3 contract / the v0.61 lesson)
+};
+
+// v0.74 — string->date (Racket's string->date — the parse inverse of date->string).
+// The shipped 2-arg inline arity template (the regexpMatchFn L2543 form), name-applied +
+// the v0.13 checkString pair (s BEFORE fmt — the stringSplitFn L458 order) + the strict
+// matcher built from fmt + the shipped dateFn construction path (Corrections row 2).
+const stringToDateFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `string->date expects 2 arguments, got ${args.length}`); // the shipped 2-arg inline template (the regexpMatchFn L2543 form), name-applied — 'arguments' hardcoded
+  const [s, fmt] = args;
+  checkString('string->date', s); // s BEFORE fmt — the v0.13 helper (L106), the stringSplitFn L458 's before sep — pinned' order; strings raw (the v0.61 rule)
+  checkString('string->date', fmt); // same wording, name-applied (the string->symbol gate L3691 shape the brief names)
+  let pattern = '^'; // the strict matcher — literals escaped (the regexpQuoteFn L2608 idiom), whole string anchored
+  const groups = {}; // directive letter → capture-group index (a repeated letter: the LAST occurrence fills the field — documented)
+  let gi = 0;
+  let i = 0;
+  while (i < fmt.length) {
+    const ch = fmt[i];
+    if (ch !== '~') { pattern += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); i += 1; continue; } // literal — the regexpQuoteFn escape idiom (L2608), name-applied
+    if (i === fmt.length - 1) throw new SxprError('builtin', 'string->date: incomplete directive'); // the formatFn L1904 wording, name-applied (Corrections row 1)
+    const dir = fmt[i + 1];
+    if (dir === '~') { pattern += '~'; i += 2; continue; } // literal tilde — not a regex metachar, no escape needed
+    if (dir === 'Y') { pattern += '(\\d{4})'; groups.Y = ++gi; i += 2; continue; } // ~Y — 4-digit (the brief's fixed width)
+    if (dir === 'm' || dir === 'd' || dir === 'H' || dir === 'M' || dir === 'S') { pattern += '(\\d{2})'; groups[dir] = ++gi; i += 2; continue; } // ~m/~d/~H/~M/~S — 2-digit
+    throw new SxprError('builtin', `string->date: unknown directive ~${dir}`); // the formatFn L1916 wording, name-applied (Corrections row 1)
+  }
+  pattern += '$';
+  const m = new RegExp(pattern).exec(s);
+  if (m === null) throw new SxprError('builtin', `string->date: string ${format(s)} does not match format ${format(fmt)}`); // the brief's fixed wording; both embedded strings RAW via format (the v0.61 rule)
+  const num = (letter) => (groups[letter] === undefined ? 0 : Number(m[groups[letter]])); // a directive absent from fmt → field 0 (Racket's string->date fills unspecified fields with 0 — the documented match)
+  const year = num('Y'), month = num('m'), day = num('d'), hour = num('H'), minute = num('M'), second = num('S');
+  const utc = globalThis.Date.UTC(year, month - 1, day); // the v0.68 globalThis pattern — the module-scope Date binding is the ast.js class, so the JS Date is reached via globalThis
+  const weekDay = new globalThis.Date(utc).getUTCDay();
+  const yearDay = Math.floor((utc - globalThis.Date.UTC(year, 0, 1)) / 86400000) + 1;
+  return dateFn([year, month, day, hour, minute, second, weekDay, yearDay, 0]); // the shipped dateFn construction path (Corrections row 2) — its 9-arg arity + per-arg checkNumberB loop + nine-field constructor all run; zoneOffset 0 (the string carries no zone — Racket fills the current zone, documented divergence)
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -4026,6 +4089,8 @@ export const BUILTIN_TABLE = {
   'raise': raiseFn,
   'values': valuesFn,
   'quotient/remainder': quotientRemainderFn,
+  'date->string': dateToStringFn,
+  'string->date': stringToDateFn,
 };
 
 export function installGlobals(opts = {}) {

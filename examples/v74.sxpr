@@ -1,0 +1,15 @@
+; v74.sxpr — v0.74 feature tour (SPEC.md §v0.74)
+; Run: node bin/sxpr.js examples/v74.sxpr
+; Pinned expected stdout — exactly the 4 lines after this comment block
+; (both define lines silent; each display emits its own RAW string — the §5 echo rule, bin/sxpr.js untouched)
+; 2024-01-15 10:30:00
+; 15/01/2024
+; 2024-01-15 10:30:00
+; 2024
+
+(define d (date 2024 1 15 10 30 0 1 15 -300))
+(display (date->string d))
+(display (date->string d "~d/~m/~Y"))
+(define p (string->date "2024-01-15 10:30:00" "~Y-~m-~d ~H:~M:~S"))
+(display (date->string p))
+(display (date-year p))
