@@ -21,7 +21,7 @@
  * Updated for v0.16: let*\/letrec scoping forms (SPEC.md §v0.16)
  */
 import { SxprError } from './errors.js';
-import { Sym, Closure, format, Macro, Fiber, Values } from './ast.js';
+import { Sym, Closure, format, Macro, Fiber, Values, Exn } from './ast.js';
 import { Environment } from './env.js';
 import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink, HANDLERS } from './builtins.js';
 import { readFileSync } from 'node:fs';
@@ -77,6 +77,7 @@ const SPECIAL_FORMS = [
   'with-output-to-string',
   'define-values',
   'let-values',
+  'with-handlers',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -648,6 +649,13 @@ function runLoop(exp, env) {
           // lives in evalLetValues (below).
           return evalLetValues(expr, frame);
         }
+        case 'with-handlers': {
+          // (with-handlers ((pred handler) …) body…) — v0.71: the body lives in
+          // evalWithHandlers (below) — the case 'define-values'/evalDefineValues lift
+          // precedent (the v0.70 release; the v0.16 tco.test.js regression). Returns
+          // directly (not TCO-looped), like evalDefineValues.
+          return evalWithHandlers(expr, frame);
+        }
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;
@@ -829,6 +837,52 @@ function evalLetValues(expr, frame) {
   let result = false;
   for (let i = 2; i < expr.length; i++) result = evalOperand(expr[i], scope); // the body's last value is the form's value (the L283 tail)
   return result;
+}
+
+function evalWithHandlers(expr, frame) {
+  // (with-handlers ((pred handler) …) body…) — v0.71: Racket's with-handlers. The body
+  // lives here, not in runLoop's frame (the case 'let*'/evalLetStar and case
+  // 'define-values'/evalDefineValues lift precedent — the v0.16 tco.test.js regression).
+  // The body is evaluated first; if it raises an SxprError, the first clause whose
+  // predicate accepts the raised value runs its handler and the handler's result is the
+  // form's value (the body's remaining exprs are skipped); if no clause matches, the
+  // original SxprError is rethrown unchanged. Only SxprError is catchable — a native JS
+  // error rethrows unchanged (error/raise are the dialect's only raisers; the try form
+  // normalizes JS errors, with-handlers does not — §v0.71.4). Pred/handler errors
+  // propagate (not caught by the same form — the Racket rule).
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `with-handlers clause must be a (predicate handler) pair, got ${format(expr[1])}`);
+  }
+  for (const clause of expr[1]) {
+    if (!(Array.isArray(clause) && clause.length === 2)) {
+      throw new SxprError('eval', `with-handlers clause must be a (predicate handler) pair, got ${format(clause)}`);
+    }
+  }
+  if (expr.length < 3) {
+    throw new SxprError('eval', 'with-handlers expected a body expression');
+  }
+  const clauses = expr[1];
+  let bodyValue;
+  try {
+    // the begin pattern (the case 'begin' L246–256 shape): every body expr via
+    // evalOperand, the last is the body's value
+    bodyValue = false;
+    for (let i = 2; i < expr.length; i++) {
+      bodyValue = evalOperand(expr[i], frame);
+    }
+  } catch (err) {
+    if (!(err instanceof SxprError)) throw err; // only SxprError is catchable (error/raise are the dialect's only raisers)
+    const value = err.value !== undefined ? err.value : new Exn(err.message); // the raised-value rule — err.value when set (raise's arg; error's new Exn(msg)), else an Exn wrapping the composed message (§v0.71.4)
+    for (const clause of clauses) {
+      const pred = evalOperand(clause[0], frame); // pred evaluated in the OUTER frame; pred errors propagate (the Racket rule)
+      if (apply(pred, [value]) !== false) {
+        const handler = evalOperand(clause[1], frame); // handler errors propagate too
+        return apply(handler, [value]); // first match wins — the handler's result is the form's value
+      }
+    }
+    throw err; // no clause matched — rethrow the original SxprError unchanged
+  }
+  return bodyValue; // no error → the body's value is returned
 }
 
 /**
@@ -1522,6 +1576,7 @@ function* evalGen(exp, env) {
         }
         case 'define-values': return evalDefineValues(expr, frame); // v0.70 mirror — plain function (a yield inside throws `eval: yield outside of fiber`)
         case 'let-values': return evalLetValues(expr, frame); // v0.70 mirror — plain function
+        case 'with-handlers': return evalWithHandlers(expr, frame); // v0.71 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70 mirrors)
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;

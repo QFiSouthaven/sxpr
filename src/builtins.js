@@ -3498,7 +3498,7 @@ const exnMessageFn = (args) => {
 const raiseFn = (args) => {
   if (args.length !== 1) throw new SxprError('builtin', `raise expects 1 argument, got ${args.length}`); // the keywordToStringFn/dateYearFn inline 1-arg arity template, name-applied
   const [v] = args;
-  throw new SxprError('user', v instanceof Exn ? v.message : format(v)); // Racket raises anything — the arg is NEVER type-checked (the member x-precedent); the message is the Exn's own message when the value is an Exn, else format(v) (strings raw)
+  throw new SxprError('user', v instanceof Exn ? v.message : format(v), { value: v }); // Racket raises anything — the arg is NEVER type-checked (the member x-precedent); the message is the Exn's own message when the value is an Exn, else format(v) (strings raw); v0.71 — the value arg carries the raised argument (the §v0.71.1 opts.value boxed form)
 };
 
 // v0.70 — values (Racket's values — the multiple-values constructor). Variadic, NO arity
@@ -3664,7 +3664,7 @@ export const BUILTIN_TABLE = {
     if (args.length !== 1) throw new SxprError('builtin', `error expects 1 argument, got ${args.length}`);
     const [msg] = args;
     if (typeof msg !== 'string') throw new SxprError('builtin', `error expects a string, got ${format(msg)}`);
-    throw new SxprError('user', msg);
+    throw new SxprError('user', msg, new Exn(msg));
   },
   assoc: (args) => { if (args.length !== 2) throw new SxprError('builtin', `assoc expects 2 arguments, got ${args.length}`); const [key, alist] = args; if (!Array.isArray(alist)) throw new SxprError('builtin', `assoc expects a list, got ${format(alist)}`); for (const el of alist) { if (!Array.isArray(el)) continue; if (deepEqual(key, el[0])) return el; } return false; },
   'string=?': strCompare('string=?', (a, b) => a === b),

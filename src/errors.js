@@ -1,3 +1,4 @@
+import { Exn } from './ast.js';
 export class SxprError extends Error {
   constructor(phase, message, opts = {}) {
     const line = opts.line ?? null;
@@ -15,5 +16,6 @@ export class SxprError extends Error {
     this.phase = phase;
     this.line = line;
     this.col = col;
+    this.value = opts instanceof Exn ? opts : (opts.value ?? undefined);
   }
 }

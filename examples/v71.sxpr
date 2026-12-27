@@ -1,0 +1,12 @@
+; v71.sxpr — v0.71 feature tour (SPEC.md §v0.71)
+; Run: node bin/sxpr.js examples/v71.sxpr
+; Pinned expected stdout — exactly the 3 lines after this comment block
+; (the define line is silent; each display emits its own value)
+; boom
+; caught
+; kaboom
+
+(define caught (with-handlers (((lambda (e) #t) (lambda (e) (exn-message e)))) (error "boom")))
+(display caught)
+(display (with-handlers (((lambda (e) #t) (lambda (e) (quote caught)))) (error "boom")))
+(display (with-handlers (((lambda (e) (exn? e)) (lambda (e) (exn-message e)))) (raise (exn "kaboom"))))

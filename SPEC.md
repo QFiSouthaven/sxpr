@@ -16399,3 +16399,201 @@ Pinned expected stdout — exactly 8 lines (the `define-values` line echoes its 
 - `src/eval.js`: the two `SPECIAL_FORMS` entries + two `runLoop` cases + two `evalGen` mirror cases + two functions; every existing case and helper byte-for-byte → the existing `test/eval.test.js`, `test/tco.test.js`, `test/fiber.test.js` etc. pass unchanged (the new names in `SPECIAL_FORMS` mean `define-values`/`let-values` can no longer be shadowed as plain symbols — the §3.9 special-form precedence; no existing test or example uses either name as a variable — verified this session).
 - Every other v0.1–v0.69 test (`test/exn.test.js` v0.69, `test/date.test.js` v0.68, `test/stream.test.js` v0.67 and the rest): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.70 (the barrel exports no `Values` and needs none — it exports no `Exn`/`Date`/`Stream` either, the §v0.61–§v0.69 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the two new names in sorted position, typed `builtin` (the §v0.12–§v0.69 precedent).
+
+## v0.71 — with-handlers (the catch story)
+
+**Scope.** v0.71's feature set is FIXED by the brief at one Racket name plus the catch story the v0.69 spec deferred (its "Deferred" row, line 16104: "`with-handlers` — Racket's catch form — needs an `eval.js` per-form handler-dispatch story"): "`src/errors.js` gains an optional `value` field on `SxprError`, `src/builtins.js`'s pinned `error` entry gains an `Exn` value (message byte-identical), and `src/eval.js` gains the `with-handlers` special form (the second eval.js release; the v0.70 precedent: the switch case delegates to a named function AND the evalGen mirror gains the matching case)". The function name is FIXED by the orchestrator: `evalWithHandlers` (eval.js). **NO new table entries this version — 356 stays 356**: `with-handlers` is a SPECIAL FORM, not a table key (the v0.60 lesson — verified against the live table by execution this session: `Object.keys(BUILTIN_TABLE)` → **356** keys, `includes('with-handlers')` → **false**; the eval.js `SPECIAL_FORMS` array at line 50 — 29 entries, the v0.70 table of form names, the v0.69 27 plus `define-values` and `let-values` — is the authority for form names and it lacks `with-handlers`; the array the name joins). `src/builtins.js` changes in exactly two lines — the `error` entry's throw (line 3667) and the `raise` entry's throw (line 3501, Corrections row 2) — both gaining the value arg with byte-identical messages; no new consts, no new table entries; every other builtin and its exact error messages is preserved verbatim — in particular the v0.70 `valuesFn`/`quotientRemainderFn` and the v0.40 `quotientFn`/`remainderFn`. `src/eval.js`'s `SPECIAL_FORMS` array (line 50) gains `'with-handlers'`; the `runLoop` switch (line 177) gains `case 'with-handlers'` delegating to `evalWithHandlers` below (the v0.70 `case 'define-values'`/`evalDefineValues` lift precedent — the body lives in a named function, not inline, in BOTH evaluators); the `evalGen` switch (line 1050) gains the matching one-line mirror case (the v0.70 precedent — `case 'define-values': return evalDefineValues(expr, frame);` at line 1523 — every new form gets both switches). `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `bin/sxpr.js`, `package.json` and `web/` stay byte-identical to v0.70 — the barrel exports no `Exn` and needs no change (the §v0.61–§v0.70 precedent), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` is untouched (no new names to define). Racket's `with-handlers` — install (predicate handler) clauses, evaluate a body, and if the body raises a catchable error run the first clause whose predicate accepts the raised value — is represented from v0.71 by `evalWithHandlers` (§v0.71.3); Racket's `exn:fail` hierarchy is NOT copied (documented divergence, §v0.71.4 — the v0.69 deferral stands).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.70 correction-history precedent).** **Two corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63, v0.65, v0.66, v0.68, v0.69 and v0.70 shipped zero spec corrections — v0.64 and v0.65 needed one fix round each but no spec correction):
+
+1. **The brief's "optional third constructor param `value`" → the shipped `opts` slot (the codebase-wins rule).** The brief's errors.js row reads "add ONLY the optional third constructor param value (default undefined, stored as this.value)" and pins the error-entry call `new SxprError('user', msg, new Exn(msg))` plus the battery row `new SxprError('user','x',v)` → `.value === v` — both three-arg forms. The shipped constructor (errors.js line 2) is `constructor(phase, message, opts = {})`: the third slot is already occupied by `opts` (`line`/`col`), which `src/lexer.js` (lines 80/87/95) and `src/parser.js` (lines 15/26) pass and whose `(line N, col M)` suffix the lexer/parser tests assert. A fourth param (`constructor(phase, message, opts = {}, value = undefined)`) would leave both pinned 3-arg calls with `.value === undefined` — breaking the example's line-2 pin (`boom`) and the battery row. The v0.71 contract keeps the signature byte-identical and reads the value from the existing slot (§v0.71.1): an `Exn` passed as `opts` IS the value (the error entry's pinned call form); otherwise `opts.value` (the raise entry's `{ value: v }` form); otherwise `undefined`. The message composition rule (`phase: message` + the optional line/col suffix) is unchanged — verified this session by constructing both the shipped and the new class from the same args (the `.verify-v071.mjs` run printed `ALL PIN ROWS OK`). The brief's "the existing error tests construct SxprError with 2 args and assert message" is true of `test/error.test.js` and `test/exn.test.js`, and they pass untouched.
+2. **The brief's "ONLY the pinned error entry at L3600" → two lines (the error entry at L3667 + the raise entry at L3501).** The brief's builtins.js row says the v0.71 change is the error entry only ("no other line changes") and cites it as "L3600" — the live entry is `error: (args) => {…}` at lines 3663–3668 (the throw at line 3667; line 3600 is `str-substr`'s body — the L3600 number is the v0.68-era line the v0.69 code comments still cite at lines 3474/3501). The brief's own contract forces a second line: its value rule says the value is "err.value when set (**raise's arg**; error's new Exn(msg))", its battery pins "raise of (exn \"kaboom\") → handler receives that exact Exn" and "raise of 5 → handler receives 5 and (exn? 5) → #f", and the pinned example line 4 prints `kaboom` — all four require the `raise` entry to carry its argument as the value. With the shipped two-arg `raiseFn` (line 3501), `(raise (exn "kaboom"))` yields `err.value === undefined` → the documented fallback `new Exn(err.message)` → `Exn('user: kaboom')` → the handler would print `user: kaboom`, not the pinned `kaboom`. The v0.71 change therefore also adds the value arg to `raiseFn`'s throw: `new SxprError('user', v instanceof Exn ? v.message : format(v), { value: v })` — its message stays byte-identical (`user: boom` / `user: 5` / `user: x` / `user: ()` — every `test/exn.test.js` lines 54–62 row passes untouched; the v0.69 pin superseded with this documented reason). No new consts, no new table entries — the table stays 356.
+
+Every other brief claim was verified correct against the shipped files this session: the `SPECIAL_FORMS` array at line 50 ✓ (29 entries — the v0.70 table of form names, lacking `with-handlers`, the array the name joins); the v0.70 `case 'define-values'` + `evalDefineValues` precedent at lines 639–645 / 781–800 ✓ (the lift + mirror pattern `evalWithHandlers` copies — a case that delegates to a named function below the switch, in BOTH evaluators); the `evalGen` mirror cases at lines 1523–1524 ✓ (the one-line `return evalDefineValues(expr, frame);` form the v0.71 mirror copies); the `apply` export at line 973 ✓ (the shipped apply the pred/handler calls use); the `error` entry's throw at line 3667 ✓ (`throw new SxprError('user', msg);` — the v0.69 line the value arg joins); `raiseFn` at lines 3498–3502 ✓; the `runLoop` switch at line 177 ✓ (the v0.70 spec's own citation; the brief's "L176" is the same site). The v0.51 count lesson applied: the live test tree is **120** `.test.js` files / **1378** tests (counted AND executed this session — `npm test` green, matching the brief's "the truth is now 120 test files / 1378 tests"), and `test/with-handlers.test.js` takes it to **121**. The brief's JS claims (the errors.js signature, the error entry at L3600, the eval.js switch at L176) were checked against the live file this session (the v0.53 lesson — the L3600 drift is Corrections row 2), and every pinned message plus the example's three stdout lines were reproduced by executing the spec's own constructor + function bodies via node this session (the `.verify-v071.mjs` run printed `ALL PIN ROWS OK`).
+
+**Files touched by v0.71** (every other path in the tree stays byte-identical to v0.70):
+
+| path | change |
+|---|---|
+| `src/errors.js` | modify — the `value` read ONLY (§v0.71.1): the signature `(phase, message, opts = {})`, the message composition rule and the `name`/`phase`/`line`/`col` fields stay byte-identical; the additions are `import { Exn } from './ast.js';` (ast.js imports nothing — no cycle; index.js already imports errors.js before ast.js) and `this.value = opts instanceof Exn ? opts : (opts.value ?? undefined);` |
+| `src/builtins.js` | modify — two lines, both message-byte-identical (§v0.71.2): the `error` entry's throw (line 3667) gains the value arg — `throw new SxprError('user', msg, new Exn(msg));` — and the `raise` entry's throw (line 3501) gains `{ value: v }` (Corrections row 2); every other builtin, const and module helper byte-for-byte — the v0.70 `valuesFn`/`quotientRemainderFn` and the v0.40 `quotientFn`/`remainderFn` untouched; no new consts, no new table entries (356 stays 356) |
+| `src/eval.js` | modify — the `SPECIAL_FORMS` array (line 50) gains `'with-handlers'`; the `runLoop` switch (line 177) gains `case 'with-handlers'` delegating to `evalWithHandlers` below (the v0.70 `case 'define-values'`/`evalDefineValues` lift precedent); the `evalGen` switch (line 1050) gains the matching one-line mirror case (the v0.70 precedent — every new form gets both switches); the `ast.js` import (line 24) gains `Exn` (appended after `Values` — the append pattern v0.70 set when it added `Values`; `evalWithHandlers`'s fallback `new Exn(err.message)` needs it); every existing case and helper byte-for-byte. NOTE for the coder: the file is large — a clean Gemma roll is unlikely and a minimal Claude patch with fallback:true is the expected landing (the v0.70/v0.69 precedent); §v0.71.3 |
+| `test/with-handlers.test.js` | create — the §v0.71.5 battery (full row list in the workItems brief and the §v0.71.5 table); the v0.64–v0.70 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'` + `import { Exn } from '../src/ast.js'` (the `test/exn.test.js` precedent); `const env = installGlobals({ write: () => {} })`; value rows via `runSource` and direct `env.get` calls; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase` and the exact composed message via the `throws(fn, message, phase)` helper (the `test/exn.test.js` line 9 shape) — the v0.53 lesson restated: never the bare body; the special-form rows pass `phase = 'eval'`, the rethrow rows their own phase (`'user'`/`'builtin'`); the errors.js row constructs `SxprError` directly (the direct-API precedent); the live tree is 120 `.test.js` files → 121 with this file (the v0.51 count lesson) |
+| `examples/v71.sxpr` | create — the §v0.71.6 program (FIXED by the brief — exactly the four lines); header comment pins the 3-line expected stdout (the `;`-comment style of `examples/v70.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.70 spec intact |
+| `src/ast.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.70 test and example | **unchanged** — `bin/sxpr.js` L61's echo rule exempts only exact `define` and `display` heads, and the example's four lines are one silent `define` + three silent `display`s, so the example needs no `bin` change (the §5 rule / v0.70 precedent); the barrel exports no `Exn` and needs none (the §v0.61–§v0.70 precedent) |
+
+### v0.71.1 The `SxprError` value param (src/errors.js — the optional `value`, the `opts` slot refined per Corrections row 1)
+
+The shipped file is 19 lines; the v0.71 file is the same file plus one import and one assignment — the signature, the message composition rule and every existing field byte-identical:
+
+```js
+import { Exn } from './ast.js'; // v0.71 — the value read needs the Exn class; ast.js imports nothing, so this adds no cycle (index.js already imports errors.js before ast.js)
+
+export class SxprError extends Error {
+  constructor(phase, message, opts = {}) {
+    const line = opts.line ?? null;
+    const col = opts.col ?? null;
+
+    let msg = `${phase}: ${message}`;
+    if (line !== null && col !== null) {
+      msg += ` (line ${line}, col ${col})`;
+    } else if (line !== null) {
+      msg += ` (line ${line})`;
+    }
+
+    super(msg);
+    this.name = 'SxprError';
+    this.phase = phase;
+    this.line = line;
+    this.col = col;
+    this.value = opts instanceof Exn ? opts : (opts.value ?? undefined); // v0.71 — the optional raised value: an Exn passed as opts IS the value (the error entry's pinned call `new SxprError('user', msg, new Exn(msg))`); otherwise opts.value (the raise entry's `{ value: v }` form); otherwise undefined (every existing 2-arg and {line,col} construction)
+  }
+}
+```
+
+Contract (FIXED by the brief, refined by Corrections row 1): `new SxprError('user','x')` → `.value === undefined`, message `user: x` (every existing 2-arg construction — eval.js arity errors, builtin gates, the v0.69 raise — and the `test/error.test.js`/`test/exn.test.js` assertions pass untouched); `new SxprError('user','x',v)` with `v` an `Exn` → `.value === v`, message `user: x` (the error entry's pinned call form — the battery's errors.js row uses `v = new Exn('v')`); `new SxprError('user','x',{ value: v })` → `.value === v` for ANY `v` (the raise entry's boxed form — a non-Exn value is passed boxed, the bare form is reserved for Exn); `new SxprError('lex','unterminated string',{ line: 3, col: 5 })` → `.value === undefined`, message `lex: unterminated string (line 3, col 5)` byte-identical (the lexer/parser call sites — the v0.70 messages preserved). The message rule is unchanged in every case: `phase: message` + the optional `(line N[, col M])` suffix — verified this session by constructing both classes from the same args (`.verify-v071.mjs` → `ALL PIN ROWS OK`).
+
+### v0.71.2 The builtins.js value args (the error entry + the raise entry — messages byte-identical)
+
+```js
+// src/builtins.js line 3667 — the error entry's throw, v0.69 → v0.71:
+throw new SxprError('user', msg);                                   // v0.69 (the v0.69 pin: byte-identical-sacred)
+throw new SxprError('user', msg, new Exn(msg));                     // v0.71 — the value arg; the thrown MESSAGE byte-identical (`user: boom`)
+
+// src/builtins.js line 3501 — raiseFn's throw, v0.69 → v0.71 (Corrections row 2):
+throw new SxprError('user', v instanceof Exn ? v.message : format(v));                  // v0.69
+throw new SxprError('user', v instanceof Exn ? v.message : format(v), { value: v });    // v0.71 — the value arg; the thrown MESSAGE byte-identical (`user: kaboom` / `user: 5`)
+```
+
+The `error` entry's message stays byte-identical (`user: boom` — `test/error.test.js` line 14's assertion passes untouched); the value makes the raised Exn reachable by `with-handlers` (Racket's `(error "boom")` raises an `exn:fail` whose message is `"boom"` — the dialect's closest value is `Exn(msg)`). The `raise` entry's message stays byte-identical (`user: boom` / `user: 5` / `user: x` / `user: ()` — `test/exn.test.js` lines 54–62 pass untouched); the value is the raised argument itself, any type (Racket's raise-anything semantics — the v0.69 `x`-precedent: the arg is never type-checked). No new consts, no new table entries — the table stays 356; the v0.70 `valuesFn`/`quotientRemainderFn` and the v0.40 `quotientFn`/`remainderFn` are preserved verbatim (the brief's fixed contract).
+
+### v0.71.3 The `with-handlers` special form — `evalWithHandlers(expr, frame)` (src/eval.js — the v0.70 lift + mirror pattern)
+
+The two case lines (the v0.70 precedents verbatim in shape):
+
+```js
+// the runLoop case — appended after `case 'let-values'` (lines 646–650):
+        case 'with-handlers': {
+          // (with-handlers ((pred handler) …) body…) — v0.71: the body lives in
+          // evalWithHandlers (below) — the case 'define-values'/evalDefineValues lift
+          // precedent (the v0.70 release; the v0.16 tco.test.js regression). Returns
+          // directly (not TCO-looped), like evalDefineValues.
+          return evalWithHandlers(expr, frame);
+        }
+
+// the evalGen mirror case — appended after `case 'let-values': return evalLetValues(expr, frame);` (line 1524):
+        case 'with-handlers': return evalWithHandlers(expr, frame); // v0.71 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70 mirrors)
+```
+
+The function (the pinned body — the `case 'define-values'`/`evalDefineValues` lift precedent: the body lives in a named function below the switch, called by BOTH evaluators):
+
+```js
+function evalWithHandlers(expr, frame) {
+  // (with-handlers ((pred handler) …) body…) — v0.71: Racket's with-handlers. The body
+  // lives here, not in runLoop's frame (the case 'let*'/evalLetStar and case
+  // 'define-values'/evalDefineValues lift precedent — the v0.16 tco.test.js regression).
+  // The body is evaluated first; if it raises an SxprError, the first clause whose
+  // predicate accepts the raised value runs its handler and the handler's result is the
+  // form's value (the body's remaining exprs are skipped); if no clause matches, the
+  // original SxprError is rethrown unchanged. Only SxprError is catchable — a native JS
+  // error rethrows unchanged (error/raise are the dialect's only raisers; the try form
+  // normalizes JS errors, with-handlers does not — §v0.71.4). Pred/handler errors
+  // propagate (not caught by the same form — the Racket rule).
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `with-handlers clause must be a (predicate handler) pair, got ${format(expr[1])}`);
+  }
+  for (const clause of expr[1]) {
+    if (!(Array.isArray(clause) && clause.length === 2)) {
+      throw new SxprError('eval', `with-handlers clause must be a (predicate handler) pair, got ${format(clause)}`);
+    }
+  }
+  if (expr.length < 3) {
+    throw new SxprError('eval', 'with-handlers expected a body expression');
+  }
+  const clauses = expr[1];
+  let bodyValue;
+  try {
+    // the begin pattern (the case 'begin' L246–256 shape): every body expr via
+    // evalOperand, the last is the body's value
+    bodyValue = false;
+    for (let i = 2; i < expr.length; i++) {
+      bodyValue = evalOperand(expr[i], frame);
+    }
+  } catch (err) {
+    if (!(err instanceof SxprError)) throw err; // only SxprError is catchable (error/raise are the dialect's only raisers)
+    const value = err.value !== undefined ? err.value : new Exn(err.message); // the raised-value rule — err.value when set (raise's arg; error's new Exn(msg)), else an Exn wrapping the composed message (§v0.71.4)
+    for (const clause of clauses) {
+      const pred = evalOperand(clause[0], frame); // pred evaluated in the OUTER frame; pred errors propagate (the Racket rule)
+      if (apply(pred, [value]) !== false) {
+        const handler = evalOperand(clause[1], frame); // handler errors propagate too
+        return apply(handler, [value]); // first match wins — the handler's result is the form's value
+      }
+    }
+    throw err; // no clause matched — rethrow the original SxprError unchanged
+  }
+  return bodyValue; // no error → the body's value is returned
+}
+```
+
+The form contract (FIXED by the brief): **(a) clause validation** — `expr[1]` must be an array (else the pair message with `format(expr[1])`), and every element must be a 2-element array `[pred handler]` of arbitrary exprs — the pred and handler are not shape-checked beyond that (a lambda literal, a symbol, any expression) (else the pair message with `format(clause)`); validation runs before body evaluation (the `let`/`let-values` validation-first precedent). **(b) body rule** — the body is `expr[2…]`, at least one expression (else `eval: with-handlers expected a body expression`); all body exprs evaluate via `evalOperand` in order, the last is the body's value (the `begin` pattern). **(c) the SxprError-only catch rule** — the body evaluation is wrapped in a JS `try`; a non-SxprError error rethrows unchanged (only SxprError is catchable — `error`/`raise` are the dialect's only raisers; contrast the `try` form, which normalizes JS errors to their message — §v0.71.4). **(d) the raised-value rule** — the value handed to pred and handler is `err.value` when set (`raise`'s arg — any type; `error`'s `new Exn(msg)`), else `new Exn(err.message)` (an Exn wrapping the full composed message, e.g. `Exn('builtin: quotient expects 2 arguments, got 1')` — the v0.53 prefix lesson). **(e) first-match-wins** — clauses are tried in order; the first whose pred returns truthy (the dialect's truthiness — `!== false`) runs its handler; later clauses are never tried; the pred is evaluated via `evalOperand` in the OUTER frame (the frame at the form site — no new scope, the `let-values` outer-frame precedent) and applied via the shipped `apply` export (L973) to the raised value. **(f) rethrow when no clause matches** — the original SxprError instance is rethrown unchanged (same message, same phase). **(g) pred/handler errors propagate** — an error raised while evaluating or applying a pred or handler (after the body's error was caught) is NOT caught by the same form (the Racket rule); it propagates out of `evalWithHandlers`. **(h) no error → the body's value is returned** and the handlers never run. The form returns directly (not TCO-looped), like `evalDefineValues`; in the evalGen mirror the body runs through the plain path (a `(yield …)` inside the body or a clause throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70 mirrors).
+
+### v0.71.4 Documented divergences (FIXED by the brief — the v0.69 deferral stands)
+
+- **Racket's `exn:fail` hierarchy is approximated by the single `Exn` type.** Racket's `with-handlers` dispatches over the `exn` / `exn:fail` / `exn:fail:contract` / `exn:fail:filesystem` tower; the dialect has the single `Exn` class (v0.69) standing in for the whole tower (the v0.69 Deferred row, line 16104) — an `(exn? e)` predicate matches every raised value the form can see, and no subtype discrimination exists.
+- **The raised value survives intact only where `raise`/`error` set it.** `raise` carries its argument (any type — Racket's raise-anything); `error` carries `new Exn(msg)` (Racket's `(error "boom")` raises `exn:fail` whose message is `"boom"` — the dialect's closest value is `Exn(msg)`); every other SxprError (builtin gates, eval arity, lexer/parser errors) carries no value, and the form reconstructs `new Exn(err.message)` — the composed message INCLUDING the phase prefix (`Exn('builtin: quotient expects 2 arguments, got 1')` — the v0.53 lesson: the message carries the `builtin: ` prefix). Racket's raised value is always an exn struct; the dialect's SxprError is a JS Error with an optional Exn.
+- **`try` and `with-handlers` coexist with different catch rules.** The v0.5 `try` form catches everything (SxprError AND native JS errors) and returns the message STRING (stripping the `user: ` prefix — L448); `with-handlers` catches only SxprError and hands the handler the VALUE (the Exn or the raised argument), not a string. `try` is unchanged this version.
+
+### v0.71.5 Exact-errors table + the test battery (every v0.71 row — all reproduced by execution this session, `.verify-v071.mjs` → `ALL PIN ROWS OK`)
+
+| form | call | message / result |
+|---|---|---|
+| `with-handlers` | `(with-handlers 5 (error "boom"))` | `eval: with-handlers clause must be a (predicate handler) pair, got 5` (non-array clauses list) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) 1) 5)) (error "boom"))` | `eval: with-handlers clause must be a (predicate handler) pair, got ((lambda (e) #t) (lambda (e) 1) 5)` (a 3-element clause) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) 1))))` | `eval: with-handlers expected a body expression` (missing body) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) (display "H")))) (+ 1 2))` | no error — `3`; the handler never runs (the write capture stays empty) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) "handled"))) (error "boom"))` | no error — `"handled"` (the handler's result is the form's value) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) (exn-message e)))) (error "boom"))` | no error — `"boom"` (the handler receives `Exn('boom')` — the error entry's value; the example's line 1) |
+| `with-handlers` | `(define target (exn "kaboom"))` + `(with-handlers (((lambda (e) #t) (lambda (e) (eq? e target)))) (raise target))` | no error — `#t` (the handler receives that exact Exn — `eqValues` reference identity, L677) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) (exn? e)))) (raise 5))` | no error — `#f` (the handler receives `5`; `(exn? 5)` → `#f`) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) (exn-message e)))) (quotient 1))` | no error — `"builtin: quotient expects 2 arguments, got 1"` (`err.value` undefined → `new Exn(err.message)` — the v0.53 prefix lesson) |
+| `with-handlers` | `(with-handlers (((lambda (e) #f) (lambda (e) 1))) (error "boom"))` | rethrow — `user: boom` (phase `user`; the original SxprError unchanged) |
+| `with-handlers` | `(with-handlers (((lambda (e) #f) (lambda (e) "first")) ((lambda (e) #t) (lambda (e) "second"))) (error "boom"))` | no error — `"second"` (first-match order: the false pred is skipped, the true one runs) |
+| `with-handlers` | `(with-handlers (((lambda (e) #t) (lambda (e) (error "handler-boom")))) (error "boom"))` | rethrow — `user: handler-boom` (the handler's error propagates — not caught by the same form) |
+| `with-handlers` | `(with-handlers (((error "pred-boom") (lambda (e) 1))) (error "boom"))` | rethrow — `user: pred-boom` (the pred's error propagates — the §v0.71.3(g) sibling; include in the battery) |
+| `SxprError` | `new SxprError('user','x')` | `.value === undefined`; message `user: x` |
+| `SxprError` | `new SxprError('user','x', new Exn('v'))` | `.value` is that exact Exn; message `user: x` |
+| `SxprError` | `new SxprError('lex','unterminated string',{ line: 3, col: 5 })` | `.value === undefined`; message `lex: unterminated string (line 3, col 5)` byte-identical (the lexer call site — L80) |
+
+The three validation rows are phase `'eval'` (the special-form validation — the `SxprError('eval', …)` family of the `define`/`let`/`define-values` cases); the rethrow rows carry the original error's own phase (`'user'` for error/raise, `'builtin'` for builtin gates). The battery rows above are the full `test/with-handlers.test.js` row list (the workItems brief and this table agree; every row was executed this session against the spec's own bodies).
+
+### v0.71.6 `examples/v71.sxpr` — the program with pinned stdout
+
+The program is FIXED by the brief — exactly these four lines (the §5 echo rule — bin/sxpr.js L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is one silent `define` + three silent `display`s, so the only stdout is the three `display` writes; `bin/sxpr.js` is not touched and the program is not altered):
+
+```
+(define caught (with-handlers (((lambda (e) #t) (lambda (e) (exn-message e)))) (error "boom")))
+(display caught)
+(display (with-handlers (((lambda (e) #t) (lambda (e) (quote caught)))) (error "boom")))
+(display (with-handlers (((lambda (e) (exn? e)) (lambda (e) (exn-message e)))) (raise (exn "kaboom"))))
+```
+
+Pinned expected stdout — exactly 3 lines (the define line is silent; each display emits its own value):
+
+```
+boom
+caught
+kaboom
+```
+
+**Pin derivation (the v0.55.10/v0.70 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the spec's new constructor + `evalWithHandlers` body + both builtins.js value-arg forms, via node — the `.verify-v071.mjs` run printed `ALL PIN ROWS OK`): line 1 `(define caught (with-handlers (((lambda (e) #t) (lambda (e) (exn-message e)))) (error "boom")))` — head is `define` → silent; the body `(error "boom")` throws `SxprError('user','boom', new Exn('boom'))`; the pred `(lambda (e) #t)` applied to `Exn('boom')` returns `#t`; the handler `(lambda (e) (exn-message e))` returns `'boom'` → `caught` = `'boom'`. Line 2 `(display caught)` → `boom\n` (strings render RAW — the v0.61 rule). Line 3 `(display (with-handlers (((lambda (e) #t) (lambda (e) (quote caught)))) (error "boom")))` → the handler returns the Sym `caught` — format renders a Sym as its name → `caught\n`. Line 4 `(display (with-handlers (((lambda (e) (exn? e)) (lambda (e) (exn-message e)))) (raise (exn "kaboom"))))` → `(exn "kaboom")` → `Exn('kaboom')`; the v0.71 raise entry carries it as the value (Corrections row 2); the pred `(lambda (e) (exn? e))` returns `#t`; the handler returns the raised Exn's message → `kaboom\n` (the shipped two-arg raiseFn would have printed `user: kaboom` — the brief's own derivation, confirmed by execution).
+
+### v0.71.7 v0.1–v0.70 compatibility matrix
+
+- `test/error.test.js`: the `error` entry's message byte-identical (`user: boom` — L14) and its arity/type table rows (2-arg constructions → `.value` undefined, messages unchanged) → pass untouched.
+- `test/exn.test.js`: `raiseFn`'s message byte-identical (`user: boom` / `user: 5` / `user: x` / `user: ()` — L54–62) and the `exn`/`exn?`/`exn-message`/format rows (their consts untouched) → pass untouched.
+- `test/lexer.test.js` / `test/parser.test.js`: their `SxprError` call sites (lexer L80/87/95, parser L15/26) pass `{ line, col }` opts → `.value === undefined`, messages byte-identical → pass.
+- `test/eval.test.js`, `test/tco.test.js`, `test/fiber.test.js`, `test/do.test.js`, `test/case.test.js`, `test/control.test.js` and every other eval.js consumer: every existing case and helper byte-for-byte → pass. The new name in `SPECIAL_FORMS` means `with-handlers` can no longer be shadowed as a plain symbol (the §3.9 special-form precedence) — no existing test or example uses it as a variable (verified this session: the string `with-handlers` appears in no test or example).
+- `test/builtins.test.js`: fixed table — no key change (356 stays 356) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: no new table names → the heap dump is unchanged from v0.70.
+- `test/with-handlers.test.js`: created in v0.71 — the §v0.71.5 battery; the live tree is 120 `.test.js` files → 121 with this file (the v0.51 count lesson — count the files, not the prose; 120/1378 verified by execution this session).
+- `src/errors.js`: the value read only — every existing construction site (eval.js arity errors, builtin gates, the v0.69 raise, the lexer/parser opts calls) keeps its exact message → every existing error assertion passes.
