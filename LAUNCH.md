@@ -13,6 +13,8 @@ Sxpr: a zero-dependency Lisp whose value model is the AST — 17 value classes, 
 **Topics:**
 `lisp` `programming-language` `interpreter` `homoiconic` `ast` `javascript` `nodejs` `esm` `zero-dependency` `functional-programming` `language-implementation` `playground`
 
+**License:** MIT
+
 ---
 
 ## 2. Show HN post (~150 words)

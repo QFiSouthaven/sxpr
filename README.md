@@ -158,3 +158,7 @@ Every version, one line each, from the SPEC headings:
 ## Build method
 
 Sxpr is built by a two-agent pipeline: Claude Code writes the spec for each version — exact contracts, error strings, pinned example stdout — and then verifies the implementation against it; Gemma 4 writes the implementation code, handed off through the `belt_llm` MCP tool. When Gemma's output fails verification, the pipeline either rerolls the generation or Claude patches it directly. The spec, not the implementer, is the source of truth.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Use it, fork it, build on it; the record of how it was built is the part that can't be forked.
