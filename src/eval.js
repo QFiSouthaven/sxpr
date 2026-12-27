@@ -967,8 +967,27 @@ function evalStruct(expr, frame) {
       }
       return v.fields[i];
     });
+    // v0.73 — the mutator set-<name>-<field>! (§v0.73.1) — Racket's set-point-x!
+    // naming, appended inside the existing loop after the accessor's define.
+    const mutatorName = `set-${name}-${field}!`;
+    frame.define(mutatorName, (args) => {
+      if (args.length !== 2) {
+        // the shipped inline template-literal arity (the v0.40 quotientFn L1697 /
+        // v0.69 keywordToStringFn L3175 template `${n} argument${n === 1 ? '' : 's'}`
+        // with n = 2 → 'arguments'; the shipped 2-arg entries hardcode `arguments`)
+        throw new SxprError('builtin', `${mutatorName} expects 2 arguments, got ${args.length}`);
+      }
+      const v = args[0];
+      if (!(v instanceof Struct) || v.name !== name) {
+        // the v0.72 accessor gate name-applied (the v0.69 exnMessageFn gate with the
+        // type slot filled by the struct name — the article is the literal `a`)
+        throw new SxprError('builtin', `${mutatorName} expects a ${name}, got ${format(v)}`);
+      }
+      v.fields[i] = args[1]; // in-place store — the fields array is a plain JS array (the Box set! precedent; no copy-on-write)
+      return args[1]; // the shipped set! case's return expression (eval.js L231 `return value;`) — the ASSIGNED VALUE, not VOID (Corrections row 1)
+    });
   });
-  return ctor; // the shipped define's `return value` (L196) — format renders it '#<builtin>'
+  return ctor; // the shipped define's `return value` (L196) — format renders it '#<builtin>' — UNCHANGED from v0.72
 }
 
 /**
