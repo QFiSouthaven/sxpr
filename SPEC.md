@@ -16171,3 +16171,231 @@ boom
 - `src/builtins.js`: the import line + four consts + four entries; every other existing builtin byte-for-byte → all existing tests pass unchanged. v0.69 touches no shared helper (`format`, `apply`, `checkNumberB`, `predicateQ`, `checkCallableB`, `deepEqual`, `takeDrop` all unchanged — the four consts are pure additions) and needs no `globalThis` rewrite (the v0.68 `Date` precedent required two because the JS global was in use; `Exn` shadows no JS global).
 - Every other v0.1–v0.68 test (`test/date.test.js` v0.68, `test/stream.test.js` v0.67, `test/keyword.test.js` v0.66, `test/promise.test.js` v0.64, `test/mathfns.test.js` v0.63, `test/longtail.test.js` v0.62, `test/bytes.test.js` v0.61 and the rest): their consts stay byte-identical → pass.
 - `test/index.test.js`: imports from the barrel — no barrel change in v0.69 (the barrel exports no `Exn` and needs none — it exports no `Vector`/`HashMap`/`Bytes`/`Promise`/`Keyword`/`Stream`/`Date` either, the §v0.61/v0.64/v0.66/v0.67/v0.68 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the four new names in sorted position, typed `builtin` (the §v0.12–§v0.68 precedent).
+
+## v0.70 — the values protocol (values, quotient/remainder, define-values, let-values)
+
+**Scope.** v0.70's feature set is FIXED by the brief at two Racket names — `values`, `quotient/remainder` — plus one new value type and the first special-form pair in the v0.70 line: "`src/ast.js` gains the `Values` class, `src/builtins.js` gains two builtins (`values`, `quotient/remainder`), and `src/eval.js` gains two special forms (`define-values`, `let-values`) — the first addition to eval.js's switch since the v0.2x fiber/do family" (the brief's headline; the actual switch-case precedents are the v0.16 `let*`/`letrec` lift and the v0.19 `when`/`unless` explicit cases — both cited by the brief itself). The const/function names are FIXED by the orchestrator: `Values` (ast.js class), `valuesFn`, `quotientRemainderFn` (builtins.js consts), `evalDefineValues`, `evalLetValues` (eval.js functions). `src/builtins.js`'s `ast.js` import line (line 2) gains `Values` (between `Exn` and `Void`, mirroring the class order — the v0.61–v0.69 precedent); two new consts and two new quoted `BUILTIN_TABLE` entries take the table from **354 → 356**; every existing builtin and its exact error messages is preserved verbatim — in particular the v0.40 `quotientFn` (lines 1696–1700) and `remainderFn` (lines 1705–1709), whose contracts are pinned by `test/integerdiv.test.js` (lines 9–24: `(quotient 7 2)` → `3`, `(quotient -7 2)` → `-3`, `(quotient 1 0)` → `Infinity`, arity → `builtin: quotient expects 2 arguments, got <n>`) — `quotient/remainder` **composes** them and must not change them. `src/eval.js`'s `SPECIAL_FORMS` array (line 50) gains `'define-values'` and `'let-values'`; the `runLoop` switch (line 177) gains two cases whose bodies live in `evalDefineValues`/`evalLetValues` below (the `case 'let*'`/`evalLetStar` and `case 'do'`/`evalDo` lift precedent — inline locals inflate runLoop's JS frame; the v0.16 tco.test.js regression), and the `evalGen` switch (line 983) gains the two mirror cases calling the same plain functions (the v0.16/v0.19 practice — every `SPECIAL_FORMS` name needs a case in every switch that dispatches on it, else the `continue` after the switch re-runs the loop with the same expr forever; a `(yield …)` inside the expression throws `eval: yield outside of fiber` — the v0.9 documented class boundary, same class as builtins and macro templates). `src/index.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js` and `package.json` stay byte-identical to v0.69 — the barrel exports no `Values` and needs none (the §v0.61–§v0.69 precedent — it exports no `Exn` either; the new test imports `Values` from `src/ast.js` directly), and `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the two new names with no `bin` change (the §v0.13–§v0.69 precedent). Racket's multiple-values protocol — a procedure returning more than one value — is represented from v0.70 by a single `Values` class holding an array (§v0.70.1); Racket's single-value contexts that drop the extra values are NOT copied (documented divergence, §v0.70.1); `values` is the only way to construct one, and `define-values`/`let-values` are the way to consume one.
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.69 correction-history precedent).** **Two corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision and v0.65's three version tags remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63, v0.65, v0.66, v0.68 and v0.69 shipped zero spec corrections — v0.64 and v0.65 needed one fix round each but no spec correction):
+
+1. **The brief's line-8 pin `#<void>` → truth `8`.** The brief pins the `let-values` line's echo as `#<void>` ("the form's VOID return echoes on the following line per the v0.55.10 merge rule"). The shipped `display` (builtins.js lines 3523–3527) returns `args[0]` — the displayed value — not VOID (`displayln` returns VOID, line 2413; the v0.55.10 pin table's `#<void>` rows belong to `displayln`/`writeln`, not `display`), and `evalLetValues` returns the body's last value (the L283 pattern — the brief's own test row `(let-values ([(a b) (values 8 9)]) (+ a b)) → 17` confirms the form's value is the body value). So `(display a)` with `a` = 8 returns 8 and the echo is `8`. The master rule applied: derive pin rows FROM the prose/codebase — the prose's own contract yields `8`.
+2. **The brief's line-7 bracket syntax → paren syntax.** The shipped lexer (byte-identical this version) has no bracket tokens — the `TOKEN` set (lexer.js line 3) is `LPAREN/RPAREN/NUM/STR/SYM/BACKTICK/COMMA`, and the symbol charset (line 103, `/[\s()"`,]/`) excludes only whitespace, parens, quote, backtick and comma, so `[` and `]` lex as one-character symbols. Verified this session by execution: `(let-values ([(a b) (values 8 9)]) (display a))` parses to `(let-values ([ (a b) (values 8 9) ]) (display a))` — a binding group of `[ Sym('['), [a b], [values 8 9], Sym(']') ]`, which `evalLetValues` rejects (`eval: let-values binding must be a ([symbols…] expr) pair, got [`). The dialect's binding syntax is parens (the `let` precedent): line 7 is corrected to `(let-values (((a b) (values 8 9))) (display a))`, and the brief's bracket test rows render in parens throughout the §v0.70.7 battery.
+
+Every other brief claim was verified correct against the shipped files this session: the `Exn` class at `src/ast.js` lines 122–127 ✓ (the single-field class shape the `Values` class mirrors — `constructor(message)` storing `this.message`); the `Stream` `format` branch at line 148 ✓ (the ternary shape the `Values` branch copies — `v.items.length === 0 ? '#<stream>' : '#<stream ' + … + '>'`); the v0.40 `quotientFn` at lines 1696–1700 ✓ (the inline template-literal arity `quotient expects 2 arguments, got ${args.length}` + `checkNumbers('quotient', args)` — the template `quotientRemainderFn` replicates name-applied); `checkNumbers` at line 126 ✓ (the name-parameterized helper — note it renders via `renderArg` (line 125), which QUOTES strings via `JSON.stringify` — `got "x"` — the v0.40 pair's own gate wording, inherited by `quotient/remainder`); the `case 'define'` body at lines 178–194 ✓ (`frame.define` + `return value` — the pattern `evalDefineValues` copies); the `case 'let'` body at lines 255–285 ✓ (the parallel-bindings + new Environment + tail pattern `evalLetValues` copies); the `SPECIAL_FORMS` array at line 50 ✓ (27 entries — the array the two names join). The v0.51 count lesson applied: the live test tree is **119** `.test.js` files (counted via `ls test/*.test.js | wc -l` this session — the v0.69 truth, matching §v0.69's predicted 119), and `test/values.test.js` takes it to **120**. The brief's JS claims (the `Values` class shape, the `quotientFn`/`remainderFn` bodies at L1696/L1705, the eval.js dispatch at L50/L176) were checked against the live file this session (the v0.53 lesson), and every pinned message plus the example's eight stdout lines were reproduced by executing the spec's own class + branch + function bodies via node this session (the `.verify-v070.mjs` run printed `ALL PIN ROWS OK`).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** The brief states the live extraction is 354 keys (the v0.69 table — the v0.68 350 keys plus the four exn names) and claims neither `values` nor `quotient/remainder` is a table key. Re-running the extraction this session (`Object.keys(BUILTIN_TABLE)` from the shipped module via node — the table's older entries use UNQUOTED keys, so the live extraction, never a grep of quoted forms, is the source of truth) gives **COUNT 354** — matching the brief and the orchestrator's verification — and membership for both names is **free**: `values` → false, `quotient/remainder` → false. The only keys matching `/value|quotient|remainder/i` are `hash-values`, `quotient` and `remainder` — the v0.40 pair whose contracts are pinned by `test/integerdiv.test.js` and MUST stay byte-identical (`quotient/remainder` COMPOSES them, it does not change them). The two FIXED const names are likewise free — `valuesFn`, `quotientRemainderFn` — and the identifier `Values` appears nowhere in `src/` as a class or binding (the only `Values` occurrences are JSDoc `@typedef`/`@param` type annotations), so adding `Values` to the line-2 import creates no shadowing conflict (unlike v0.68's `Date`, which shadowed a JS global in use and forced the two `globalThis.Date.now()` rewrites — `Values` shadows nothing). Two new consts → two new entries, 354 → 356.
+
+**Files touched by v0.70** (every other path in the tree stays byte-identical to v0.69):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Values` class (appended after `Exn`, lines 122–127, before `export class Void {}` line 129 — the append-before-Void pattern set by `Bytes`, `Promise`, `Keyword`, `Stream`, `Date` and `Exn`) + the `format()` `Values` branch (appended after the `Exn` branch line 150, before the `Void` branch line 151); the `@typedef` line 2 and every other class, helper and branch byte-for-byte (the `Box`/`Bytes`/`Promise`/`Keyword`/`Stream`/`Date`/`Exn` precedent — all seven are absent from the typedef, so `Values` is not added to it either; the brief pins "the Values class and its format() branch ONLY"); §v0.70.1 |
+| `src/builtins.js` | modify — the `ast.js` import (line 2) gains `Values` (between `Exn` and `Void`, mirroring the class order); the two new consts appended after `raiseFn` (line 3502) and before the `// BUILTIN_TABLE entries:` comment (line 3504), per the §v0.19–§v0.69 named-const precedent; two quoted entries appended to `BUILTIN_TABLE` after `'raise': raiseFn,` (line 4003 — the table's last entry; 354 → 356, §v0.70.6); every other existing builtin, const and module helper byte-for-byte — the v0.40 `quotientFn` (lines 1696–1700) and `remainderFn` (lines 1705–1709) untouched (the brief's fixed contract: `quotient/remainder` COMPOSES them, it does not change them); no `globalThis` rewrite is needed (`Values` shadows nothing — the v0.68 `Date` precedent required two because the JS global was in use) |
+| `src/eval.js` | modify — the `SPECIAL_FORMS` array (line 50) gains `'define-values'` + `'let-values'`; the `runLoop` switch (line 177) gains two cases whose bodies live in `evalDefineValues`/`evalLetValues` below (the `case 'let*'`/`evalLetStar` precedent — inline locals inflate runLoop's JS frame; the v0.16 tco.test.js regression); the `evalGen` switch (line 983) gains the two mirror cases calling the same plain functions (the v0.16/v0.19 practice — every `SPECIAL_FORMS` name needs a case in every switch that dispatches on it, else the `continue` after the switch spins forever with the same expr); every existing case and helper byte-for-byte. NOTE for the coder: the file is large — a clean Gemma roll is unlikely (the v69 builtins.js precedent); a minimal Claude patch per the SPEC section with fallback:true is the expected landing; §v0.70.4, §v0.70.5 |
+| `test/values.test.js` | create — the §v0.70 battery (full row list in the workItems brief and the §v0.70.7 table); the v0.64–v0.69 harness shape: `import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` (the §v0.29 lesson); error rows assert `err.phase` and the exact composed message via the `throws(fn, message, phase = 'builtin')` helper (the `test/exn.test.js` line 9 shape) — the v0.53 lesson restated in v0.67: never the bare body; the special-form rows pass the helper's `phase` argument as `'eval'`; `Values` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/exn.test.js` precedent of importing `Exn` from `src/ast.js`); the let-values rows use the PAREN binding form (the lexer correction — brackets lex as symbols); the live tree is 119 `.test.js` files → 120 with this file (the v0.51 count lesson — count the files, not the prose) |
+| `examples/v70.sxpr` | create — the §v0.70.8 program (FIXED by the brief, line 7 in the paren binding form per the lexer correction); header comment pins the 8-line expected stdout (the `;`-comment style of `examples/v69.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.69 spec intact |
+| `src/index.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/errors.js`, `bin/sxpr.js`, `package.json`, every other v0.1–v0.69 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no `bin` change (the §v0.13–§v0.69 precedent); the barrel exports no `Values` and needs none (the §v0.61–§v0.69 precedent) |
+
+### v0.70.1 The `Values` value class + the `format()` branch (src/ast.js)
+
+The class is appended after `Exn` (lines 122–127) and before `export class Void {}` (line 129) — the append-before-Void pattern set by `Bytes` (v0.61), `Promise` (v0.64), `Keyword` (v0.66), `Stream` (v0.67), `Date` (v0.68) and `Exn` (v0.69). The constructor mirrors the shipped single-field class shape (`Exn` lines 122–127: JSDoc `@param`, store the one field, no validation — the brief names it as the shape the `Values` class mirrors; `Values` stores `this.values`, an array):
+
+```js
+export class Values {
+  /** @param {Value[]} values */
+  constructor(values) {
+    this.values = values;
+  }
+}
+```
+
+Contract (FIXED by the brief): `constructor(values)` stores the single argument as `this.values`; no validation in the constructor itself (the `Exn`/`Box`/`Keyword` no-validation precedent — the only gates live in the two consts and the two special forms). The single array field is the dialect's stand-in for Racket's multiple-values tuple (Racket's `(values 1 2)` returns two values to a single-value context that sees only the first; the dialect materializes the whole tuple as one value — the divergence below).
+
+`format()` gains one branch, appended after the `Exn` branch (line 150) and before the `Void` branch (line 151), using the `Stream` branch's exact ternary shape (line 148):
+
+```js
+  if (v instanceof Values) return v.values.length === 0 ? '#<values>' : '#<values ' + v.values.map(format).join(' ') + '>'; // v0.70 — the Stream branch's ternary shape (line 148) name-applied: empty → '#<values>'; else '#<values ' + members joined by spaces + '>' — members rendered via format (strings RAW — the v0.61 rule)
+```
+
+Pinned renderings (the brief's contract; executed this session via the spec's own class + branch — the `.verify-v070.mjs` run printed `ALL PIN ROWS OK`): `new Values([1, 2])` → `#<values 1 2>` (the example's line-1 echo); `new Values([])` → `#<values>` (the empty row — `(values)` → `Values([])`); `new Values([1])` → `#<values 1>`; `new Values(['x', 2])` → `#<values x 2>` (strings inside render RAW — the v0.61 rule). The branch is the ternary + `.map(format).join(' ')` concat — the `Stream` branch's exact shape, not a template literal. The `@typedef` on line 2 stays byte-identical — `Box`, `Bytes`, `Promise`, `Keyword`, `Stream`, `Date` and `Exn` are absent from it (the v0.50–v0.69 precedent: the typedef is not exhaustive), so `Values` is not added to it either; the brief pins "the Values class and its format() branch ONLY".
+
+**Documented divergence (single-value contexts, FIXED by the brief).** Racket's single-value contexts (a `define` of one name, a function argument, `display`) receive only the FIRST of multiple values and silently drop the rest. The dialect renders the whole `Values` object with its `#<...>` convention — `display` of `(values 1 2)` prints `#<values 1 2>`, not `1` — and passing a `Values` value where a single value is expected passes the OBJECT THROUGH, never auto-unwraps (e.g. `(display (values 1 2))` → `#<values 1 2>`; `(quotient (values 1 2) 2)` → the gate fires `builtin: quotient expects numbers, got #<values 1 2>`). Destructuring via `define-values`/`let-values` (§v0.70.4, §v0.70.5) is the way to consume multiple values.
+
+### v0.70.2 `values` — const `valuesFn` (variadic, NO arity gate — the shipped `list` entry's shape, line 3521)
+
+```js
+// v0.70 — values (Racket's values — the multiple-values constructor). Variadic, NO arity
+// gate — the shipped `list` table entry's shape (line 3521 — `(args) => [...args]`, the one
+// builtin that collects every argument with no arity check): collects every argument into
+// the new Values class (§v0.70.1). (values) → Values([]) renders #<values>; (values 1 2) →
+// #<values 1 2>; strings inside render RAW (the v0.61 rule).
+const valuesFn = (args) => new Values([...args]); // the list entry's spread shape, retyped to Values
+```
+
+Check stack (pinned): NONE — no arity gate (the `list` entry's shape — the table's only zero-gate collector; `error`/`exn` have inline arity checks, `list` has none, and `values` follows `list`). Racket rows (the test battery, §v0.70.7): `(values 1 2)` → `Values([1, 2])` via the API + format `#<values 1 2>`; `(values)` → `#<values>`; `(values 1)` → `#<values 1>`; the raw-string row `(values "x" 2)` → `#<values x 2>`; the three-arg row `(values 1 2 3)` → `#<values 1 2 3>`; **no arity errors — variadic**.
+
+### v0.70.3 `quotient/remainder` — const `quotientRemainderFn` (the v0.40 `quotientFn` at line 1696 — the inline template-literal arity + the `checkNumbers` call, name-applied — COMPOSING the shipped pair)
+
+```js
+// v0.70 — quotient/remainder (Racket's quotient/remainder — returns BOTH values of integer
+// division). The v0.40 quotientFn's exact stack (lines 1696–1700) with the name swapped —
+// inline 2-arg arity (`quotient/remainder expects 2 arguments, got <n>` — the L1697
+// template-literal form, name-applied) + checkNumbers('quotient/remainder', args) (the
+// shipped name-parameterized helper the quotientFn L1698 calls) + returns
+// new Values([quotientFn(args), remainderFn(args)]) — COMPOSING the shipped v0.40 pair so
+// q and r are byte-identical to (quotient a b) / (remainder a b); the shipped consts
+// (lines 1696–1700, 1705–1709) stay byte-identical — this version composes them, it does
+// not change them. No zero-divisor check (the shipped pair has none — integerdiv.test.js
+// line 18 pins (quotient 1 0) → Infinity).
+const quotientRemainderFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `quotient/remainder expects 2 arguments, got ${args.length}`); // the quotientFn L1697 inline template-literal arity, name-applied
+  checkNumbers('quotient/remainder', args); // the L126 helper — renders via renderArg (L125): strings QUOTED (JSON.stringify), every other value via format
+  return new Values([quotientFn(args), remainderFn(args)]); // composes the shipped pair — q = Math.trunc(a/b), r = a % b, byte-identical to the v0.40 entries
+};
+```
+
+Check stack (pinned): arity → numbers (the `quotientFn`'s own order — its inline arity throw precedes `checkNumbers`; both `SxprError('builtin', …)`). The gate wording is `checkNumbers`'s own (line 126): `` `${name} expects numbers, got ${renderArg(v)}` `` — note `renderArg` (line 125) QUOTES strings via `JSON.stringify` (`got "x"`), unlike the v0.69 `exn` gate's raw `format` — the v0.40 pair's own behavior, inherited by `quotient/remainder` (the shipped `quotient`/`remainder` arity+gate rows in `test/integerdiv.test.js` render the same way). Racket rows (the test battery): `(quotient/remainder 7 2)` → `Values([3, 1])` → `#<values 3 1>` (the example's lines 1 and 5); the negatives row `(quotient/remainder -7 2)` → `#<values -3 -1>` (`Math.trunc(-3.5)` → `-3`, `-7 % 2` → `-1` — the signs follow the dividend, the v0.40 `quotient`/`remainder` contract); the zero-divisor row `(quotient/remainder 7 0)` → `#<values Infinity NaN>` (no zero-divisor check — inherited from the shipped pair); the consistency rows — for the pairs (7,2), (10,3), (-7,2), (7,-2), (10,5), (1,3), (-10,-3): `q === (quotient a b)` and `r === (remainder a b)` (the composition guarantee, verified this session).
+
+### v0.70.4 `define-values` — `evalDefineValues(expr, frame)` (src/eval.js — the `case 'define'` body at lines 178–194, the `frame.define` + return-value pattern)
+
+```js
+function evalDefineValues(expr, frame) {
+  // (define-values (a b …) expr) — v0.70: the single-name shape (define-values (x) 5) and
+  // the multi-name shape both validate expr[1] is a non-empty array of Syms; the body lives
+  // here, not in runLoop's frame (the case 'let*'/evalLetStar lift precedent — the v0.16
+  // tco.test.js regression). Returns the EXPRESSION'S VALUE (the shipped define's
+  // `return value` at L193 — documented divergence from Racket's void).
+  if (!(Array.isArray(expr[1]) && expr[1].length > 0 && expr[1].every((s) => s instanceof Sym))) {
+    throw new SxprError('eval', `define-values bindings must be a list of symbols, got ${format(expr[1])}`);
+  }
+  const value = evalOperand(expr[2], frame); // the shipped define's evaluate site (L191) — the depth-guarded entry
+  const names = expr[1].map((s) => s.name);
+  if (value instanceof Values) {
+    if (value.values.length !== names.length) throw new SxprError('eval', `define-values: expected ${names.length} values, got ${value.values.length}`);
+    names.forEach((n, i) => frame.define(n, value.values[i])); // every name bound via frame.define (the L192 pattern)
+  } else {
+    if (names.length !== 1) throw new SxprError('eval', `define-values: expected ${names.length} values, got 1`); // non-Values → the pattern must be exactly one name (the define-equivalent)
+    frame.define(names[0], value);
+  }
+  return value; // the shipped define's `return value` (L193) — NOT Racket's VOID; this is why the v70 example's first line echoes #<values 3 1>
+}
+```
+
+The destructure rule (FIXED by the brief, shared by both forms): if the value is a `Values` instance its length must equal the pattern length (else `eval: define-values: expected <n> values, got <m>`); if it is NOT a `Values` the pattern must be exactly one name (bind directly — the `define`-equivalent; a multi-name pattern against a non-`Values` value reports `expected <n> values, got 1`). The return-value rule: the form returns the EXPRESSION'S VALUE — the shipped `define` returns the defined value (eval.js L193 `return value`), not Racket's VOID, and `evalDefineValues` follows that precedent (documented divergence from Racket's `define-values`, which returns void; this is why the v70 example's first line echoes `#<values 3 1>` — the §5 echo rule exempts only exact `define` and `display` heads, and `define-values` is not `define`). The arity rule: no arity gate beyond the bindings validation (the shipped `define` has none either — `(define-values (a b))` with no expression evaluates `undefined` → `eval: cannot evaluate: undefined`, inherited).
+
+### v0.70.5 `let-values` — `evalLetValues(expr, frame)` (src/eval.js — the `case 'let'` body at lines 255–285, the parallel-bindings + new Environment + tail pattern)
+
+```js
+function evalLetValues(expr, frame) {
+  // (let-values ([(a b) expr] …) body…) — v0.70: the let case's PARALLEL semantics copied
+  // (every binding expr evaluated in the OUTER frame before any binding exists — the L270
+  // pairs pattern); each binding is ([names…] expr) (array of Syms + expr) or the
+  // single-name (name expr) form; ONE new Environment(frame) scope (the L275 pattern); the
+  // body's last expression is the tail (the L283 pattern); empty body → false (the L273
+  // pattern). The body lives here, not in runLoop's frame (the case 'let*'/evalLetStar lift
+  // precedent — the v0.16 tco.test.js regression).
+  if (expr.length < 2) throw new SxprError('eval', `let-values expects at least 2 arguments, got ${expr.length - 1}`); // the let L259–261 template, name-applied
+  if (!Array.isArray(expr[1])) throw new SxprError('eval', `let-values expects a list of bindings, got ${format(expr[1])}`); // the let L262–264 template, name-applied
+  const pairs = [];
+  for (const b of expr[1]) {
+    const isPair = Array.isArray(b) && b.length === 2 && (b[0] instanceof Sym || (Array.isArray(b[0]) && b[0].length > 0 && b[0].every((s) => s instanceof Sym)));
+    if (!isPair) throw new SxprError('eval', `let-values binding must be a ([symbols…] expr) pair, got ${format(b)}`); // the let L267–269 pair-check template, generalized to the ([names…] expr) shape
+    const names = Array.isArray(b[0]) ? b[0].map((s) => s.name) : [b[0].name];
+    const value = evalOperand(b[1], frame); // OUTER frame — the L270 parallel pattern (no binding exists yet)
+    if (value instanceof Values) {
+      if (value.values.length !== names.length) throw new SxprError('eval', `let-values: expected ${names.length} values, got ${value.values.length}`); // the same destructure rule as §v0.70.4
+      names.forEach((n, i) => pairs.push([n, value.values[i]]));
+    } else {
+      if (names.length !== 1) throw new SxprError('eval', `let-values: expected ${names.length} values, got 1`);
+      pairs.push([names[0], value]);
+    }
+  }
+  if (expr.length === 2) return false; // empty body — the L273 pattern
+  const scope = new Environment(frame); // ONE new scope — the L275 pattern
+  for (const [name, value] of pairs) scope.define(name, value); // the L276–278 pattern
+  let result = false;
+  for (let i = 2; i < expr.length; i++) result = evalOperand(expr[i], scope); // the body's last value is the form's value (the L283 tail)
+  return result;
+}
+```
+
+The parallel-bindings rule (FIXED by the brief): every binding expr is evaluated in the OUTER frame before any binding exists (the `let` L270 pairs pattern — unlike `let*`'s sequential inits); the destructure rule is §v0.70.4's; the body runs in ONE new `Environment(frame)` scope and the last body expression's value is the form's value (the L283 pattern; empty body → `false`, the L273 pattern). The binding-pair shape in the dialect's paren syntax is `((names…) expr)` — the bracket form `([names…] expr)` the brief writes is Racket's sugar the shipped lexer cannot read (the Corrections row 2), so the example and the tests use `((names…) expr)` and `(name expr)`.
+
+### v0.70.6 Table entries (354 → 356)
+
+Two quoted entries appended after `'raise': raiseFn,` (line 4003 — the table's last entry), in headline order, in the table's local key-quoting style (every key quoted — the neighboring v0.69 block, `'exn': exnFn,` … `'raise': raiseFn,`):
+
+```js
+  'values': valuesFn,
+  'quotient/remainder': quotientRemainderFn,
+```
+
+### v0.70.7 Exact-errors table (every v0.70 error case)
+
+| form | call | message |
+|---|---|---|
+| `values` | `(values)` / `(values 1)` / `(values 1 2)` / `(values "x" 2)` | no error — variadic, NO arity gate (the `list` entry's shape); renders `#<values>` / `#<values 1>` / `#<values 1 2>` / `#<values x 2>` (raw — the v0.61 rule) |
+| `quotient/remainder` | `(quotient/remainder)` | `builtin: quotient/remainder expects 2 arguments, got 0` |
+| `quotient/remainder` | `(quotient/remainder 7)` | `builtin: quotient/remainder expects 2 arguments, got 1` |
+| `quotient/remainder` | `(quotient/remainder 1 2 3)` | `builtin: quotient/remainder expects 2 arguments, got 3` |
+| `quotient/remainder` | `(quotient/remainder "x" 2)` | `builtin: quotient/remainder expects numbers, got "x"` — QUOTED (the `checkNumbers` L126 helper renders via `renderArg` L125 — `JSON.stringify` for strings; the v0.40 pair's own gate wording, inherited) |
+| `quotient/remainder` | `(quotient/remainder 1 "x")` | `builtin: quotient/remainder expects numbers, got "x"` — a BEFORE b (the helper iterates left-to-right) |
+| `quotient/remainder` | `(quotient/remainder 1 #t)` / `(quotient/remainder 1 ())` | `… got #t` / `… got ()` (via `format` — the `renderArg` non-string branch) |
+| `quotient/remainder` | `(quotient/remainder 7 2)` | no error — `Values([3, 1])` → `#<values 3 1>` |
+| `quotient/remainder` | `(quotient/remainder -7 2)` | no error — `#<values -3 -1>` (the v0.40 signs-follow-the-dividend contract) |
+| `quotient/remainder` | `(quotient/remainder 7 0)` | no error — `#<values Infinity NaN>` (no zero-divisor check — inherited; `integerdiv.test.js` L18 pins `(quotient 1 0)` → `Infinity`) |
+| `define-values` | `(define-values 5 1)` | `eval: define-values bindings must be a list of symbols, got 5` |
+| `define-values` | `(define-values (a 5) 1)` | `eval: define-values bindings must be a list of symbols, got (a 5)` |
+| `define-values` | `(define-values (a b) (values 8))` | `eval: define-values: expected 2 values, got 1` |
+| `define-values` | `(define-values (a b) 5)` | `eval: define-values: expected 2 values, got 1` (non-`Values` value vs multi-name pattern) |
+| `define-values` | `(define-values (a b))` | `eval: cannot evaluate: undefined` (no arity gate — inherited from `define`, whose L191 evaluates `expr[2]` unguarded) |
+| `define-values` | `(define-values (x) 5)` | no error — returns `5`, binds `x` → `5` (the single-name define-equivalent) |
+| `let-values` | `(let-values)` | `eval: let-values expects at least 2 arguments, got 0` (the let L259–261 template, name-applied) |
+| `let-values` | `(let-values 5 1)` | `eval: let-values expects a list of bindings, got 5` (the let L262–264 template) |
+| `let-values` | `(let-values ((5 5)) 1)` | `eval: let-values binding must be a ([symbols…] expr) pair, got (5 5)` (the let L267–269 pair-check template, generalized) |
+| `let-values` | `(let-values (((a b) 5)) a)` | `eval: let-values: expected 2 values, got 1` (non-`Values` value vs two-name pattern) |
+| `let-values` | `(let-values (((a b) (values 1 2))))` | no error — empty body → `false` (the L273 pattern) |
+| `let-values` | `(let-values (((a b) (values 8 9))) (+ a b))` | no error — `17` (the example's binding shape; the paren form per the lexer correction) |
+
+All `values` rows are error-free (variadic). The `quotient/remainder` rows are phase `'builtin'` (the inline `SxprError('builtin', …)` template + the `checkNumbers` L126 helper — the `quotientFn` L1696 family). The `define-values`/`let-values` rows are phase `'eval'` (the special-form validation — the `SxprError('eval', …)` family of the `define`/`let` cases). Every message above was reproduced by executing the spec's own class + branch + function bodies against each row's arguments this session (the v0.55.10/v0.65–v0.69 practice — the `.verify-v070.mjs` run printed `ALL PIN ROWS OK`).
+
+### v0.70.8 `examples/v70.sxpr` — the program with pinned stdout
+
+The program is FIXED by the brief — exactly these seven lines (the §5 echo rule — bin/sxpr.js L61 — echoes every top-level form EXCEPT exact `define` and `display` heads, so the `define-values` and `let-values` forms DO echo their return values; `bin/sxpr.js` is not touched and the program is not altered; line 7 uses the paren binding form per the lexer correction — the brief's bracket form parses to a malformed pair):
+
+```
+(define-values (q r) (quotient/remainder 7 2))
+(display q)
+(display r)
+(display (values 1 2))
+(display (quotient/remainder 10 3))
+(display (values))
+(let-values (((a b) (values 8 9))) (display a))
+```
+
+Pinned expected stdout — exactly 8 lines (the `define-values` line echoes its value per §5; each `display` line contributes exactly its own `format(v) + '\n'`; the `let-values` line's `display` emits `8` and the form's value — `(display a)`'s return, `8` — echoes on the following line):
+
+```
+#<values 3 1>
+3
+1
+#<values 1 2>
+#<values 3 1>
+#<values>
+8
+8
+```
+
+**Pin derivation (the v0.55.10 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own algorithm on each example line this session (the spec's `Values` class + `format()` branch + both const bodies + both special-form bodies, via node — the `.verify-v070.mjs` run printed `ALL PIN ROWS OK`): line 1 `(define-values (q r) (quotient/remainder 7 2))` — head is `define-values`, not `define` → NOT silent → echoes the form's value: `quotientRemainderFn([7, 2])` → `Values([3, 1])` → `#<values 3 1>` (the `define` precedent's return-value rule, §v0.70.4). Line 2 `(display q)` → `3\n` (silent head; `q` = 3). Line 3 `(display r)` → `1\n`. Line 4 `(display (values 1 2))` → `#<values 1 2>\n`. Line 5 `(display (quotient/remainder 10 3))` → `#<values 3 1>\n`. Line 6 `(display (values))` → `#<values>\n`. Line 7 `(let-values (((a b) (values 8 9))) (display a))` → the binding destructures `Values([8, 9])` into `a` = 8, `b` = 9; the body's `(display a)` writes `8\n` and returns 8; the form's value is 8 (the L283 tail) → the echo writes `8\n` — the brief's `#<void>` pin corrected to `8` (Corrections row 1: the shipped `display` returns `args[0]`, L3526).
+
+### v0.70.9 v0.1–v0.69 compatibility matrix
+
+- `test/builtins.test.js`: fixed table — appending two keys cannot break it (the §v0.13–§v0.69 precedent); every existing builtin and its exact error messages stay byte-identical → all existing rows pass unchanged.
+- `test/integerdiv.test.js`: the v0.40 pair at `src/builtins.js` lines 1696–1700 / 1705–1709 is untouched → its pinned rows (lines 9–24: `(quotient 7 2)` → `3`, `(quotient -7 2)` → `-3`, `(quotient 1 0)` → `Infinity`, the arity table) pass unchanged. v0.70 COMPOSES the pair via `quotient/remainder`, it does not change it (the brief's fixed contract).
+- `test/values.test.js`: created in v0.70 — the §v0.70 battery (full row list in the workItems brief and the §v0.70.7 table); the v0.64–v0.69 harness shape (`import { installGlobals, runSource, SxprError } from '../src/index.js'`; `const env = installGlobals({ write: () => {} })`; value rows via direct `env.get` calls AND `runSource` rows; state built via `runSource` (`define ...`) or direct API calls, never `env.set` — the §v0.29 lesson; error rows assert `err.phase` and the exact composed message via the `throws(fn, message, phase = 'builtin')` helper — the v0.53 lesson restated in v0.67, never the bare body; the special-form rows pass `phase = 'eval'`); `Values` imported from `'../src/ast.js'` for the direct-construction and format rows (the `test/exn.test.js` precedent). The live tree is 119 `.test.js` files → 120 with this file (the v0.51 count lesson — count the files, not the prose).
+- `src/ast.js`: the `Values` class + `format()` branch only — every other class and branch byte-identical → every existing `format()` row in every existing test is unaffected (the new branch is additive — no existing value renders differently); the `@typedef` line 2 stays byte-identical (the v0.50–v0.69 precedent — `Box`, `Bytes`, `Promise`, `Keyword`, `Stream`, `Date` and `Exn` are absent from it, so `Values` is not added either).
+- `src/builtins.js`: the import line + two consts + two entries; every other existing builtin byte-for-byte → all existing tests pass unchanged. v0.70 touches no shared helper (`format`, `apply`, `checkNumber`, `checkArity`, `checkNumbers`, `renderArg`, `predicateQ` all unchanged — the two consts are pure additions) and needs no `globalThis` rewrite (`Values` shadows no JS global — the v0.68 `Date` precedent required two because the JS global was in use).
+- `src/eval.js`: the two `SPECIAL_FORMS` entries + two `runLoop` cases + two `evalGen` mirror cases + two functions; every existing case and helper byte-for-byte → the existing `test/eval.test.js`, `test/tco.test.js`, `test/fiber.test.js` etc. pass unchanged (the new names in `SPECIAL_FORMS` mean `define-values`/`let-values` can no longer be shadowed as plain symbols — the §3.9 special-form precedence; no existing test or example uses either name as a variable — verified this session).
+- Every other v0.1–v0.69 test (`test/exn.test.js` v0.69, `test/date.test.js` v0.68, `test/stream.test.js` v0.67 and the rest): their consts stay byte-identical → pass.
+- `test/index.test.js`: imports from the barrel — no barrel change in v0.70 (the barrel exports no `Values` and needs none — it exports no `Exn`/`Date`/`Stream` either, the §v0.61–§v0.69 precedent) → pass. `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected. `test/heap.test.js`: `typeName` untouched and the test computes names dynamically (sorted-keys assertion) → heap-dump output gains the two new names in sorted position, typed `builtin` (the §v0.12–§v0.69 precedent).

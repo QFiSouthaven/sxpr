@@ -1,0 +1,20 @@
+; v70.sxpr — v0.70 feature tour (SPEC.md §v0.70)
+; Run: node bin/sxpr.js examples/v70.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (define-values line echoes its value per the §5 echo rule; each display emits its own value; the let-values line echoes (display a)'s return value 8)
+; #<values 3 1>
+; 3
+; 1
+; #<values 1 2>
+; #<values 3 1>
+; #<values>
+; 8
+; 8
+
+(define-values (q r) (quotient/remainder 7 2))
+(display q)
+(display r)
+(display (values 1 2))
+(display (quotient/remainder 10 3))
+(display (values))
+(let-values (((a b) (values 8 9))) (display a))

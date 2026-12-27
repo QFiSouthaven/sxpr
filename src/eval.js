@@ -21,7 +21,7 @@
  * Updated for v0.16: let*\/letrec scoping forms (SPEC.md §v0.16)
  */
 import { SxprError } from './errors.js';
-import { Sym, Closure, format, Macro, Fiber } from './ast.js';
+import { Sym, Closure, format, Macro, Fiber, Values } from './ast.js';
 import { Environment } from './env.js';
 import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink, HANDLERS } from './builtins.js';
 import { readFileSync } from 'node:fs';
@@ -75,6 +75,8 @@ const SPECIAL_FORMS = [
   'resume',
   'yield',
   'with-output-to-string',
+  'define-values',
+  'let-values',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -634,6 +636,18 @@ function runLoop(exp, env) {
           expr = expr[expr.length - 1];
           continue;
         }
+        case 'define-values': {
+          // (define-values (names…) expr) — v0.70: the body lives in
+          // evalDefineValues (below) — the case 'let*'/evalLetStar lift precedent
+          // (inline locals inflate runLoop's JS frame; the v0.16 tco.test.js
+          // regression). Returns the expression's value (the define precedent).
+          return evalDefineValues(expr, frame);
+        }
+        case 'let-values': {
+          // (let-values (((names…) expr) …) body…) — v0.70: same lift — the body
+          // lives in evalLetValues (below).
+          return evalLetValues(expr, frame);
+        }
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;
@@ -762,6 +776,59 @@ function evalLetRec(expr, frame) {
     result = evalOperand(expr[i], scope);
   }
   return result; // LAST body value
+}
+
+function evalDefineValues(expr, frame) {
+  // (define-values (a b …) expr) — v0.70: the single-name shape (define-values (x) 5) and
+  // the multi-name shape both validate expr[1] is a non-empty array of Syms; the body lives
+  // here, not in runLoop's frame (the case 'let*'/evalLetStar lift precedent — the v0.16
+  // tco.test.js regression). Returns the EXPRESSION'S VALUE (the shipped define's
+  // `return value` at L193 — documented divergence from Racket's void).
+  if (!(Array.isArray(expr[1]) && expr[1].length > 0 && expr[1].every((s) => s instanceof Sym))) {
+    throw new SxprError('eval', `define-values bindings must be a list of symbols, got ${format(expr[1])}`);
+  }
+  const value = evalOperand(expr[2], frame); // the shipped define's evaluate site (L191) — the depth-guarded entry
+  const names = expr[1].map((s) => s.name);
+  if (value instanceof Values) {
+    if (value.values.length !== names.length) throw new SxprError('eval', `define-values: expected ${names.length} values, got ${value.values.length}`);
+    names.forEach((n, i) => frame.define(n, value.values[i])); // every name bound via frame.define (the L192 pattern)
+  } else {
+    if (names.length !== 1) throw new SxprError('eval', `define-values: expected ${names.length} values, got 1`); // non-Values → the pattern must be exactly one name (the define-equivalent)
+    frame.define(names[0], value);
+  }
+  return value; // the shipped define's `return value` (L193) — NOT Racket's VOID; this is why the v70 example's first line echoes #<values 3 1>
+}
+
+function evalLetValues(expr, frame) {
+  // (let-values ([(a b) expr] …) body…) — v0.70: the let case's PARALLEL semantics copied
+  // (every binding expr evaluated in the OUTER frame before any binding exists — the L270
+  // pairs pattern); each binding is ([names…] expr) (array of Syms + expr) or the
+  // single-name (name expr) form; ONE new Environment(frame) scope (the L275 pattern); the
+  // body's last expression is the tail (the L283 pattern); empty body → false (the L273
+  // pattern). The body lives here, not in runLoop's frame (the case 'let*'/evalLetStar lift
+  // precedent — the v0.16 tco.test.js regression).
+  if (expr.length < 2) throw new SxprError('eval', `let-values expects at least 2 arguments, got ${expr.length - 1}`); // the let L259–261 template, name-applied
+  if (!Array.isArray(expr[1])) throw new SxprError('eval', `let-values expects a list of bindings, got ${format(expr[1])}`); // the let L262–264 template, name-applied
+  const pairs = [];
+  for (const b of expr[1]) {
+    const isPair = Array.isArray(b) && b.length === 2 && (b[0] instanceof Sym || (Array.isArray(b[0]) && b[0].length > 0 && b[0].every((s) => s instanceof Sym)));
+    if (!isPair) throw new SxprError('eval', `let-values binding must be a ([symbols…] expr) pair, got ${format(b)}`); // the let L267–269 pair-check template, generalized to the ([names…] expr) shape
+    const names = Array.isArray(b[0]) ? b[0].map((s) => s.name) : [b[0].name];
+    const value = evalOperand(b[1], frame); // OUTER frame — the L270 parallel pattern (no binding exists yet)
+    if (value instanceof Values) {
+      if (value.values.length !== names.length) throw new SxprError('eval', `let-values: expected ${names.length} values, got ${value.values.length}`); // the same destructure rule as §v0.70.4
+      names.forEach((n, i) => pairs.push([n, value.values[i]]));
+    } else {
+      if (names.length !== 1) throw new SxprError('eval', `let-values: expected ${names.length} values, got 1`);
+      pairs.push([names[0], value]);
+    }
+  }
+  if (expr.length === 2) return false; // empty body — the L273 pattern
+  const scope = new Environment(frame); // ONE new scope — the L275 pattern
+  for (const [name, value] of pairs) scope.define(name, value); // the L276–278 pattern
+  let result = false;
+  for (let i = 2; i < expr.length; i++) result = evalOperand(expr[i], scope); // the body's last value is the form's value (the L283 tail)
+  return result;
 }
 
 /**
@@ -1453,6 +1520,8 @@ function* evalGen(exp, env) {
           expr = expr[expr.length - 1];
           continue;
         }
+        case 'define-values': return evalDefineValues(expr, frame); // v0.70 mirror — plain function (a yield inside throws `eval: yield outside of fiber`)
+        case 'let-values': return evalLetValues(expr, frame); // v0.70 mirror — plain function
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;

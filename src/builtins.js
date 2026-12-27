@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3501,6 +3501,29 @@ const raiseFn = (args) => {
   throw new SxprError('user', v instanceof Exn ? v.message : format(v)); // Racket raises anything — the arg is NEVER type-checked (the member x-precedent); the message is the Exn's own message when the value is an Exn, else format(v) (strings raw)
 };
 
+// v0.70 — values (Racket's values — the multiple-values constructor). Variadic, NO arity
+// gate — the shipped `list` table entry's shape (line 3521 — `(args) => [...args]`, the one
+// builtin that collects every argument with no arity check): collects every argument into
+// the new Values class (§v0.70.1). (values) → Values([]) renders #<values>; (values 1 2) →
+// #<values 1 2>; strings inside render RAW (the v0.61 rule).
+const valuesFn = (args) => new Values([...args]); // the list entry's spread shape, retyped to Values
+
+// v0.70 — quotient/remainder (Racket's quotient/remainder — returns BOTH values of integer
+// division). The v0.40 quotientFn's exact stack (lines 1696–1700) with the name swapped —
+// inline 2-arg arity (`quotient/remainder expects 2 arguments, got <n>` — the L1697
+// template-literal form, name-applied) + checkNumbers('quotient/remainder', args) (the
+// shipped name-parameterized helper the quotientFn L1698 calls) + returns
+// new Values([quotientFn(args), remainderFn(args)]) — COMPOSING the shipped v0.40 pair so
+// q and r are byte-identical to (quotient a b) / (remainder a b); the shipped consts
+// (lines 1696–1700, 1705–1709) stay byte-identical — this version composes them, it does
+// not change them. No zero-divisor check (the shipped pair has none — integerdiv.test.js
+// line 18 pins (quotient 1 0) → Infinity).
+const quotientRemainderFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `quotient/remainder expects 2 arguments, got ${args.length}`); // the quotientFn L1697 inline template-literal arity, name-applied
+  checkNumbers('quotient/remainder', args); // the L126 helper — renders via renderArg (L125): strings QUOTED (JSON.stringify), every other value via format
+  return new Values([quotientFn(args), remainderFn(args)]); // composes the shipped pair — q = Math.trunc(a/b), r = a % b, byte-identical to the v0.40 entries
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -4001,6 +4024,8 @@ export const BUILTIN_TABLE = {
   'exn?': exnQFn,
   'exn-message': exnMessageFn,
   'raise': raiseFn,
+  'values': valuesFn,
+  'quotient/remainder': quotientRemainderFn,
 };
 
 export function installGlobals(opts = {}) {
