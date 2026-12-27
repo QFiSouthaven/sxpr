@@ -1,15 +1,897 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Sxpr Playground</title>
-    <!-- GitHub Pages builds this repo from "/" (the Pages API source enum is
-         only "/" or "/docs" — a custom folder like /web is not buildable);
-         the playground itself lives in web/. Redirect, with a link fallback
-         for browsers that block meta refresh. -->
-    <meta http-equiv="refresh" content="0; url=./web/index.html" />
-  </head>
-  <body>
-    The Sxpr playground lives in <a href="./web/index.html">web/index.html</a>.
-  </body>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sxpr — a minimal Lisp built by Claude Code and Gemma 4</title>
+  <meta name="description" content="Sxpr: a zero-dependency Lisp whose value model is the AST — 17 value classes, 356 builtins, and 1,405 passing tests across 73 versions. Open the playground or browse the repo." />
+  <style>
+    /* Sxpr landing page — palette, fonts and theming mirror web/styles.css
+       (light default, dark under prefers-color-scheme, plus an explicit
+       data-theme override so the header toggle can force either mode).
+       Self-contained: inline CSS, minimal inline JS, no external assets. */
+
+    :root {
+      color-scheme: light dark;
+
+      /* Light theme (default) — tokens copied from web/styles.css */
+      --bg: #f4f2ec;
+      --surface: #ffffff;
+      --surface-2: #faf9f5;
+      --border: #e2ded4;
+      --border-strong: #cfc9bb;
+      --text: #23211c;
+      --text-dim: #6f6a5e;
+      --accent: #4f46e5;
+      --accent-ink: #ffffff;
+      --accent-soft: #eef0ff;
+      --danger: #b3261e;
+      --danger-soft: #fdeceb;
+      --editor-bg: #fbfaf6;
+      --output-bg: #ffffff;
+      --shadow: 0 1px 2px rgba(35, 33, 28, 0.06), 0 4px 16px rgba(35, 33, 28, 0.05);
+
+      --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+
+      --gutter: 16px;
+      --radius: 10px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        /* Dark theme — explicit overrides copied from web/styles.css */
+        --bg: #101014;
+        --surface: #17171d;
+        --surface-2: #1d1d25;
+        --border: #2b2b35;
+        --border-strong: #3a3a47;
+        --text: #e8e6e1;
+        --text-dim: #9b978d;
+        --accent: #8b7cf6;
+        --accent-ink: #14121f;
+        --accent-soft: #24213a;
+        --danger: #ff6b61;
+        --danger-soft: #3a1d1b;
+        --editor-bg: #131318;
+        --output-bg: #17171d;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #101014;
+      --surface: #17171d;
+      --surface-2: #1d1d25;
+      --border: #2b2b35;
+      --border-strong: #3a3a47;
+      --text: #e8e6e1;
+      --text-dim: #9b978d;
+      --accent: #8b7cf6;
+      --accent-ink: #14121f;
+      --accent-soft: #24213a;
+      --danger: #ff6b61;
+      --danger-soft: #3a1d1b;
+      --editor-bg: #131318;
+      --output-bg: #17171d;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { margin: 0; padding: 0; }
+
+    html { overflow-x: hidden; } /* no horizontal page scroll, in either theme */
+
+    body {
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 var(--gutter);
+    }
+
+    code, pre { font-family: var(--font-mono); }
+
+    /* --- top bar ----------------------------------------------------------- */
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 0;
+      flex-wrap: wrap;
+    }
+
+    .wordmark {
+      font-weight: 800;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .pill {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .nav {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .nav a {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .nav a:hover { text-decoration: underline; }
+
+    #theme {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-dim);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+
+    #theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* --- hero --------------------------------------------------------------- */
+
+    .hero { padding: 52px 0 40px; }
+
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(52px, 13vw, 104px);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.02;
+      color: var(--text);
+    }
+
+    .hero .tagline {
+      margin: 16px 0 0;
+      max-width: 62ch;
+      font-size: clamp(15px, 2.6vw, 19px);
+      color: var(--text-dim);
+    }
+
+    .ctas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-ui);
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+    }
+
+    .btn-primary { background: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-primary:active { transform: translateY(1px); }
+
+    .btn-ghost {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+    }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+    .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 10px;
+      margin-top: 36px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 12px 8px;
+      text-align: center;
+      min-width: 0;
+    }
+
+    .stat b {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .stat span {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    /* --- sections ----------------------------------------------------------- */
+
+    section { padding: 36px 0; border-top: 1px solid var(--border); }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    section h2 {
+      margin: 6px 0 20px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    /* --- story --------------------------------------------------------------- */
+
+    .story p {
+      max-width: 74ch;
+      margin: 0 0 16px;
+      font-size: 15.5px;
+      color: var(--text);
+    }
+
+    .story p:last-child { margin-bottom: 0; }
+
+    .story strong { color: var(--accent); font-weight: 700; }
+
+    /* --- value-type gallery ---------------------------------------------------- */
+
+    .vgrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+
+    .vt {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 12px 14px;
+      min-width: 0;
+    }
+
+    .vt h3 {
+      margin: 0 0 8px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .vt .ex {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-dim);
+      overflow-wrap: anywhere;
+    }
+
+    .vt .ex::before { content: "› "; }
+
+    .vt .out {
+      margin: 4px 0 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--accent);
+      overflow-wrap: anywhere;
+    }
+
+    .vt .out::before { content: "→ "; }
+
+    .vt .note {
+      margin: 6px 0 0;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--text-dim);
+    }
+
+    /* --- dialect contract -------------------------------------------------------- */
+
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+
+    .rule {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px 16px;
+      min-width: 0;
+    }
+
+    .rule h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+
+    .rule p { margin: 0; font-size: 13px; color: var(--text-dim); }
+
+    .rule code {
+      font-size: 12px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* --- feature tour -------------------------------------------------------------- */
+
+    .tour {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .tour:last-child { margin-bottom: 0; }
+
+    .tour-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+      flex-wrap: wrap;
+    }
+
+    .tour-file {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .tour-tag {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .tour-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .tour-body > pre {
+      margin: 0;
+      padding: 14px 16px;
+      font-size: 12px;
+      line-height: 1.6;
+      white-space: pre;
+      overflow-x: auto;
+      min-width: 0;
+    }
+
+    .tour-code { background: var(--editor-bg); color: var(--text); }
+
+    .tour-out {
+      background: var(--output-bg);
+      color: var(--accent);
+      border-left: 1px solid var(--border);
+    }
+
+    @media (max-width: 860px) {
+      .tour-body { grid-template-columns: minmax(0, 1fr); }
+      .tour-out { border-left: none; border-top: 1px solid var(--border); }
+    }
+
+    /* --- version history ----------------------------------------------------------------- */
+
+    .vtable-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .vtable {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    .vtable th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      background: var(--surface-2);
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .vtable td {
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    .vtable tbody tr:last-child td { border-bottom: none; }
+
+    .vtable tbody tr:nth-child(even) { background: var(--surface-2); }
+
+    .vtable td.v {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+      width: 1%;
+    }
+
+    .vtable td.s { color: var(--text); }
+
+    /* --- footer --------------------------------------------------------------------------------- */
+
+    footer {
+      margin-top: 24px;
+      padding: 28px 0 44px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 22px;
+      align-items: baseline;
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+
+    footer a { color: var(--accent); font-weight: 600; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    footer .built { margin-left: auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="wordmark" href="./index.html">Sxpr</a>
+      <span class="pill">v0.73</span>
+      <nav class="nav" aria-label="Site">
+        <a href="./web/index.html">Playground</a>
+        <a href="https://github.com/QFiSouthaven/sxpr">GitHub</a>
+        <button id="theme" type="button" aria-label="Cycle color theme">Theme: auto</button>
+      </nav>
+    </header>
+
+    <section class="hero" aria-label="Hero">
+      <h1>Sxpr</h1>
+      <p class="tagline">
+        Sym to Struct — 17 homoiconic value types, 356 builtins, 1,405 green tests:
+        a Lisp where code and data are literally the same structure, shipped in 73 versions.
+      </p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="./web/index.html">Open the Playground</a>
+        <a class="btn btn-ghost" href="https://github.com/QFiSouthaven/sxpr">View on GitHub</a>
+      </div>
+      <div class="stats" aria-label="Project numbers">
+        <div class="stat"><b>73</b><span>Versions</span></div>
+        <div class="stat"><b>356</b><span>Builtins</span></div>
+        <div class="stat"><b>1,405</b><span>Tests</span></div>
+        <div class="stat"><b>123</b><span>Test files</span></div>
+        <div class="stat"><b>77</b><span>Examples</span></div>
+        <div class="stat"><b>0</b><span>Dependencies</span></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="story-h">
+      <p class="eyebrow">01 · The story</p>
+      <h2 id="story-h">What it is, how it was built, and the proof</h2>
+      <div class="story">
+        <p>
+          <strong>What it is.</strong> Sxpr is a minimal Lisp whose value model <em>is</em> the AST.
+          Every value — from a symbol to a struct — is a class that mirrors the structure the parser
+          produces, so code and data are literally the same thing. It is pure Node.js ESM with zero
+          dependencies: no native modules, no runtime packages, nothing to install beyond Node itself.
+        </p>
+        <p>
+          <strong>How it was built.</strong> Sxpr is the product of a two-agent pipeline. Claude Code
+          architects and verifies each version — writing the spec, integrating the code and
+          adversarially checking the result — while Gemma 4 writes every file through an MCP handoff.
+          Each version is spec'd, coded, integrated and adversarially verified before the next one begins.
+        </p>
+        <p>
+          <strong>The proof.</strong> The result is measured, not claimed: 1,405 passing tests across
+          123 test files, 77 example programs with pinned expected output, and 356 builtins — from
+          v0.1's 17-entry core to v0.73's struct mutators.
+        </p>
+      </div>
+    </section>
+
+    <section aria-labelledby="types-h">
+      <p class="eyebrow">02 · The value model</p>
+      <h2 id="types-h">17 value types, straight from <code>src/ast.js</code></h2>
+      <div class="vgrid">
+        <article class="vt">
+          <h3>Sym</h3>
+          <p class="ex">(quote hello)</p>
+          <p class="out">hello</p>
+        </article>
+        <article class="vt">
+          <h3>Closure</h3>
+          <p class="ex">(lambda (x) x)</p>
+          <p class="out">#&lt;closure (x)&gt;</p>
+          <p class="note">Renders its parameter list, not its body.</p>
+        </article>
+        <article class="vt">
+          <h3>Macro</h3>
+          <p class="ex">(macro inc1 (x) (quote (+ x 1)))</p>
+          <p class="out">#&lt;macro inc1&gt;</p>
+        </article>
+        <article class="vt">
+          <h3>Fiber</h3>
+          <p class="ex">(fiber (display 1))</p>
+          <p class="out">#&lt;fiber new&gt;</p>
+          <p class="note">Renders its state: new, after a yield, or done.</p>
+        </article>
+        <article class="vt">
+          <h3>Watcher</h3>
+          <p class="ex">(watch-dir "src")</p>
+          <p class="out">#&lt;watcher src&gt;</p>
+        </article>
+        <article class="vt">
+          <h3>HashMap</h3>
+          <p class="ex">(hash-set! (hash) (quote a) 1)</p>
+          <p class="out">#&lt;hashmap 1&gt;</p>
+          <p class="note">Renders its entry count; <code>(hash)</code> alone is <code>#&lt;hashmap 0&gt;</code>.</p>
+        </article>
+        <article class="vt">
+          <h3>Vector</h3>
+          <p class="ex">(vector 1 2 3)</p>
+          <p class="out">#(1 2 3)</p>
+        </article>
+        <article class="vt">
+          <h3>Box</h3>
+          <p class="ex">(box 5)</p>
+          <p class="out">#&lt;box 5&gt;</p>
+          <p class="note">Immutable variant: <code>(box-immutable 5)</code> renders <code>#&lt;box-immutable 5&gt;</code>.</p>
+        </article>
+        <article class="vt">
+          <h3>Bytes</h3>
+          <p class="ex">(string-&gt;bytes "Hi")</p>
+          <p class="out">#u(72 105)</p>
+        </article>
+        <article class="vt">
+          <h3>Promise</h3>
+          <p class="ex">(delay (lambda () (+ 1 2)))</p>
+          <p class="out">#&lt;promise&gt;</p>
+          <p class="note">The forced value is never shown — unforced and forced render identically.</p>
+        </article>
+        <article class="vt">
+          <h3>Keyword</h3>
+          <p class="ex">(string-&gt;keyword "foo")</p>
+          <p class="out">#:foo</p>
+        </article>
+        <article class="vt">
+          <h3>Stream</h3>
+          <p class="ex">(stream 1 2 3)</p>
+          <p class="out">#&lt;stream 1 2 3&gt;</p>
+          <p class="note">The empty stream renders <code>#&lt;stream&gt;</code>.</p>
+        </article>
+        <article class="vt">
+          <h3>Date</h3>
+          <p class="ex">(date 2026 1 5 9 30 0 1 5 0)</p>
+          <p class="out">#&lt;date 2026-01-05 09:30:00&gt;</p>
+          <p class="note">Month/day/time zero-pad to two digits; weekDay, yearDay and zoneOffset are stored but not rendered.</p>
+        </article>
+        <article class="vt">
+          <h3>Exn</h3>
+          <p class="ex">(exn "boom")</p>
+          <p class="out">#&lt;exn boom&gt;</p>
+          <p class="note">The message renders raw — strings carry no quotes.</p>
+        </article>
+        <article class="vt">
+          <h3>Values</h3>
+          <p class="ex">(values 1 2)</p>
+          <p class="out">#&lt;values 1 2&gt;</p>
+          <p class="note">The empty form <code>(values)</code> renders <code>#&lt;values&gt;</code>.</p>
+        </article>
+        <article class="vt">
+          <h3>Struct</h3>
+          <p class="ex">(point 3 4)</p>
+          <p class="out">#&lt;point 3 4&gt;</p>
+          <p class="note">Built by <code>(struct point (x y))</code>; a fieldless struct renders <code>#&lt;point&gt;</code>.</p>
+        </article>
+        <article class="vt">
+          <h3>Void</h3>
+          <p class="ex">(void)</p>
+          <p class="out">#&lt;void&gt;</p>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="contract-h">
+      <p class="eyebrow">03 · The dialect contract</p>
+      <h2 id="contract-h">Five rules that make it Sxpr</h2>
+      <div class="rules">
+        <div class="rule">
+          <h3>No quote sugar</h3>
+          <p>Symbols are built with <code>(quote x)</code> — a leading quote-mark prefix is never part of the language.</p>
+        </div>
+        <div class="rule">
+          <h3>No bare empty list</h3>
+          <p>The empty list is written <code>(quote ())</code>; a lone <code>()</code> never appears.</p>
+        </div>
+        <div class="rule">
+          <h3>Strings render raw</h3>
+          <p><code>format()</code> prints a string's content as-is — no surrounding quotes, no escapes.</p>
+        </div>
+        <div class="rule">
+          <h3>The echo rule</h3>
+          <p>Only <code>define</code> and <code>display</code> heads are silent. Every other top-level form echoes its value.</p>
+        </div>
+        <div class="rule">
+          <h3>Booleans</h3>
+          <p>Booleans are JS <code>true</code>/<code>false</code>, rendered <code>#t</code> and <code>#f</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="tour-h">
+      <p class="eyebrow">04 · Feature tour</p>
+      <h2 id="tour-h">Examples with pinned expected output</h2>
+
+      <div class="tour">
+        <div class="tour-bar">
+          <span class="tour-file">examples/fib.sxpr</span>
+          <span class="tour-tag">v0.1 · recursion demo</span>
+        </div>
+        <div class="tour-body">
+<pre class="tour-code"><code>; fib.sxpr — recursion demo
+(define (fib n)
+  (if (&lt;n 2)
+      n
+      (+ (fib (- n 1)) (fib (- n 2)))))
+
+(display (fib 15))                         ; 610</code></pre>
+<pre class="tour-out"><code>610</code></pre>
+        </div>
+      </div>
+
+      <div class="tour">
+        <div class="tour-bar">
+          <span class="tour-file">examples/v70.sxpr</span>
+          <span class="tour-tag">v0.70 · the values protocol</span>
+        </div>
+        <div class="tour-body">
+<pre class="tour-code"><code>; v70.sxpr — v0.70 feature tour (SPEC.md §v0.70)
+; Run: node bin/sxpr.js examples/v70.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (define-values line echoes its value per the §5 echo rule; each display emits its own value; the let-values line echoes (display a)'s return value 8)
+; #&lt;values 3 1&gt;
+; 3
+; 1
+; #&lt;values 1 2&gt;
+; #&lt;values 3 1&gt;
+; #&lt;values&gt;
+; 8
+; 8
+
+(define-values (q r) (quotient/remainder 7 2))
+(display q)
+(display r)
+(display (values 1 2))
+(display (quotient/remainder 10 3))
+(display (values))
+(let-values (((a b) (values 8 9))) (display a))</code></pre>
+<pre class="tour-out"><code>#&lt;values 3 1&gt;
+3
+1
+#&lt;values 1 2&gt;
+#&lt;values 3 1&gt;
+#&lt;values&gt;
+8
+8</code></pre>
+        </div>
+      </div>
+
+      <div class="tour">
+        <div class="tour-bar">
+          <span class="tour-file">examples/v72.sxpr</span>
+          <span class="tour-tag">v0.72 · struct part 1</span>
+        </div>
+        <div class="tour-body">
+<pre class="tour-code"><code>; v72.sxpr — v0.72 feature tour (SPEC.md §v0.72)
+; Run: node bin/sxpr.js examples/v72.sxpr
+; Pinned expected stdout — exactly the 6 lines after this comment block
+; (the struct line echoes #&lt;builtin&gt; — the form returns the constructor; the define line is silent; each display emits its own value)
+; #&lt;builtin&gt;
+; #&lt;point 3 4&gt;
+; 3
+; 4
+; #t
+; #f
+
+(struct point (x y))
+(define p (point 3 4))
+(display p)
+(display (point-x p))
+(display (point-y p))
+(display (point? p))
+(display (point? 5))</code></pre>
+<pre class="tour-out"><code>#&lt;builtin&gt;
+#&lt;point 3 4&gt;
+3
+4
+#t
+#f</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="history-h">
+      <p class="eyebrow">05 · Version history</p>
+      <h2 id="history-h">v0.1 → v0.73, one line each</h2>
+      <div class="vtable-wrap">
+        <table class="vtable">
+          <thead>
+            <tr><th scope="col">Version</th><th scope="col">Feature summary (SPEC.md headings)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="v">v0.1</td><td class="s">Core language — grammar, semantics, 17 builtins, CLI contract</td></tr>
+            <tr><td class="v">v0.2</td><td class="s">Extensions — TCO, set!, let, cond/when/unless, begin, string &amp; list stdlib</td></tr>
+            <tr><td class="v">v0.3</td><td class="s">Macros, numeric stdlib, file I/O</td></tr>
+            <tr><td class="v">v0.4</td><td class="s">Syntax-quote/unquote, iteration forms, parse-int</td></tr>
+            <tr><td class="v">v0.5</td><td class="s">apply, sort, error/try</td></tr>
+            <tr><td class="v">v0.6</td><td class="s">eval, assoc, string comparisons</td></tr>
+            <tr><td class="v">v0.7</td><td class="s">import, case, gensym</td></tr>
+            <tr><td class="v">v0.8</td><td class="s">Conversions, destructive mutation, do</td></tr>
+            <tr><td class="v">v0.9</td><td class="s">Fibers, filesystem watcher, heap utilities</td></tr>
+            <tr><td class="v">v0.10</td><td class="s">Hash maps, for-each, with-output-to-string</td></tr>
+            <tr><td class="v">v0.11</td><td class="s">equal?, vectors, error-handler stack</td></tr>
+            <tr><td class="v">v0.12</td><td class="s">numeric stdlib, list stdlib, type-of</td></tr>
+            <tr><td class="v">v0.13</td><td class="s">string stdlib completion</td></tr>
+            <tr><td class="v">v0.14</td><td class="s">predicate set and higher-order predicates</td></tr>
+            <tr><td class="v">v0.15</td><td class="s">JSON serialization and list mutation helpers</td></tr>
+            <tr><td class="v">v0.16</td><td class="s">let*/letrec scoping forms and hash library completion</td></tr>
+            <tr><td class="v">v0.17</td><td class="s">identity equality, search, and combinators</td></tr>
+            <tr><td class="v">v0.18</td><td class="s">sort-by, group-by, deep-copy, curry</td></tr>
+            <tr><td class="v">v0.19</td><td class="s">string-upcase, string-downcase, number-&gt;string, when/unless</td></tr>
+            <tr><td class="v">v0.20</td><td class="s">apply, gcd, lcm</td></tr>
+            <tr><td class="v">v0.21</td><td class="s">remove, dedupe, vector-copy, vector-fill!</td></tr>
+            <tr><td class="v">v0.22</td><td class="s">flatten, partition, replicate</td></tr>
+            <tr><td class="v">v0.23</td><td class="s">str-repeat, number-&gt;hex, hex-&gt;number</td></tr>
+            <tr><td class="v">v0.24</td><td class="s">number-&gt;binary, binary-&gt;number, number-&gt;octal, octal-&gt;number</td></tr>
+            <tr><td class="v">v0.25</td><td class="s">pair?, butlast, string-pad</td></tr>
+            <tr><td class="v">v0.26</td><td class="s">take-right, drop-right, string-lastindexof</td></tr>
+            <tr><td class="v">v0.27</td><td class="s">string-starts-with?, string-ends-with?, truncate</td></tr>
+            <tr><td class="v">v0.28</td><td class="s">string-&gt;list, list-&gt;string, string-empty?</td></tr>
+            <tr><td class="v">v0.29</td><td class="s">list-tail, vector-empty?, hash-empty?</td></tr>
+            <tr><td class="v">v0.30</td><td class="s">take-while, drop-while, string-count</td></tr>
+            <tr><td class="v">v0.31</td><td class="s">union, intersection, difference</td></tr>
+            <tr><td class="v">v0.32</td><td class="s">memq, list-index, vector-index</td></tr>
+            <tr><td class="v">v0.33</td><td class="s">string-contains?, vector-map, vector-for-each</td></tr>
+            <tr><td class="v">v0.34</td><td class="s">vector-append, hash-map, hash-for-each</td></tr>
+            <tr><td class="v">v0.35</td><td class="s">vector-count, vector-member, subset?</td></tr>
+            <tr><td class="v">v0.36</td><td class="s">foldr, append-map, filter-map</td></tr>
+            <tr><td class="v">v0.37</td><td class="s">string-append, string-ref, string-length</td></tr>
+            <tr><td class="v">v0.38</td><td class="s">assv, string-copy, substring</td></tr>
+            <tr><td class="v">v0.39</td><td class="s">symbol=?, boolean=?</td></tr>
+            <tr><td class="v">v0.40</td><td class="s">quotient, remainder, modulo</td></tr>
+            <tr><td class="v">v0.41</td><td class="s">cadr, cddr, caddr</td></tr>
+            <tr><td class="v">v0.42</td><td class="s">memp, assp (+ the v0.41 cddr correction)</td></tr>
+            <tr><td class="v">v0.43</td><td class="s">add1, sub1, string-titlecase</td></tr>
+            <tr><td class="v">v0.44</td><td class="s">caar, cdar, cadddr, cdddr</td></tr>
+            <tr><td class="v">v0.45</td><td class="s">format (the template builtin)</td></tr>
+            <tr><td class="v">v0.46</td><td class="s">cddddr + first/second/third/fourth/fifth aliases</td></tr>
+            <tr><td class="v">v0.47</td><td class="s">void/void? (the Void value class)</td></tr>
+            <tr><td class="v">v0.48</td><td class="s">make-string, string-foldcase, eqv?, exact, inexact</td></tr>
+            <tr><td class="v">v0.49</td><td class="s">write, print, newline (the Racket port trio)</td></tr>
+            <tr><td class="v">v0.50</td><td class="s">box, unbox, set-box!, box?, box-immutable (the Racket box family)</td></tr>
+            <tr><td class="v">v0.51</td><td class="s">andmap, ormap, foldl, compose1 + the Racket alias batch</td></tr>
+            <tr><td class="v">v0.52</td><td class="s">exact-round/truncate/floor/ceiling, negate, square (alias batch #2)</td></tr>
+            <tr><td class="v">v0.53</td><td class="s">number-predicate tower + removal aliases (real?, nan?, remv, remq…)</td></tr>
+            <tr><td class="v">v0.54</td><td class="s">numerator, denominator, make-list, make-vector</td></tr>
+            <tr><td class="v">v0.55</td><td class="s">displayln, writeln, printf + predicate batch #2</td></tr>
+            <tr><td class="v">v0.56</td><td class="s">bit-and, bit-or, bit-xor, bit-not, arithmetic-shift</td></tr>
+            <tr><td class="v">v0.57</td><td class="s">regexp-match/replace/split/quote (on the JS RegExp engine)</td></tr>
+            <tr><td class="v">v0.58</td><td class="s">list*, append*, make-hash (list/hash family completion)</td></tr>
+            <tr><td class="v">v0.59</td><td class="s">getenv, random, current-inexact-milliseconds, file-size</td></tr>
+            <tr><td class="v">v0.60</td><td class="s">hash-set*!, hash-keys, hash-values, hash-copy, hash-clear!</td></tr>
+            <tr><td class="v">v0.61</td><td class="s">bytes family (Bytes value class + ten builtins)</td></tr>
+            <tr><td class="v">v0.62</td><td class="s">long-tail parity #1 (cube, memv, box-cas!, bytes&lt;?…)</td></tr>
+            <tr><td class="v">v0.63</td><td class="s">math functions (sin, cos, tan … hypot — 15 builtins)</td></tr>
+            <tr><td class="v">v0.64</td><td class="s">delay, force, promise? (the Promise value type)</td></tr>
+            <tr><td class="v">v0.65</td><td class="s">exact?, inexact?, integer-sqrt (long-tail parity #2)</td></tr>
+            <tr><td class="v">v0.66</td><td class="s">keyword?, keyword-&gt;string, string-&gt;keyword (the Keyword value type)</td></tr>
+            <tr><td class="v">v0.67</td><td class="s">the stream family (15 builtins)</td></tr>
+            <tr><td class="v">v0.68</td><td class="s">the date family (11 builtins)</td></tr>
+            <tr><td class="v">v0.69</td><td class="s">the exn family (exn, exn?, exn-message, raise)</td></tr>
+            <tr><td class="v">v0.70</td><td class="s">the values protocol (values, quotient/remainder, define-values, let-values)</td></tr>
+            <tr><td class="v">v0.71</td><td class="s">with-handlers (the catch story)</td></tr>
+            <tr><td class="v">v0.72</td><td class="s">struct part 1 (the Struct value type + the struct special form)</td></tr>
+            <tr><td class="v">v0.73</td><td class="s">struct part 2 (the mutators)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <a href="https://github.com/QFiSouthaven/sxpr">github.com/QFiSouthaven/sxpr</a>
+      <a href="./web/index.html">Live playground</a>
+      <span class="built">Built by Claude Code and Gemma 4 — pure Node.js ESM, zero dependencies.</span>
+    </footer>
+  </div>
+
+  <script>
+    // Theme toggle: cycles auto → light → dark. "auto" removes the data-theme
+    // attribute so the prefers-color-scheme media query decides; the choice is
+    // remembered per viewer in localStorage (wrapped in try/catch — storage can
+    // be unavailable in private contexts, and the page must still render).
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById('theme');
+      var modes = ['auto', 'light', 'dark'];
+      var mode = 'auto';
+      try { mode = localStorage.getItem('sxpr-theme') || 'auto'; } catch (e) {}
+      if (modes.indexOf(mode) === -1) { mode = 'auto'; }
+      apply(mode);
+      btn.addEventListener('click', function () {
+        mode = modes[(modes.indexOf(mode) + 1) % modes.length];
+        apply(mode);
+        try { localStorage.setItem('sxpr-theme', mode); } catch (e) {}
+      });
+      function apply(m) {
+        if (m === 'auto') { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', m); }
+        btn.textContent = m === 'auto' ? 'Theme: auto' : 'Theme: ' + m;
+      }
+    })();
+  </script>
+</body>
 </html>
