@@ -3,7 +3,7 @@
 import { runSource, SxprError } from './sxpr.bundle.js';
 import { PROGRAMS } from './programs.js';
 
-const VERSION = 'v0.69';
+const VERSION = 'v0.71';
 
 // Shown on first load; a #hash in the URL overrides this (see initialProgram).
 const DEFAULT_PROGRAM = `(define s (stream 1 2 3 4))
