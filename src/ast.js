@@ -148,6 +148,11 @@ export class Parameter {
   }
 }
 
+export class InputPort { constructor(content) { this.content = content; this.position = 0; } }
+
+export class Eof {}
+export const EOF = new Eof();
+
 export class Void {}
 export const VOID = new Void();
 
@@ -173,6 +178,8 @@ export function format(v) {
   if (v instanceof Values) return v.values.length === 0 ? '#<values>' : '#<values ' + v.values.map(format).join(' ') + '>'; // v0.70 — the Stream branch's ternary shape name-applied: empty → '#<values>'; else '#<values ' + members joined by spaces + '>' — members rendered via format (strings RAW — the v0.61 rule)
   if (v instanceof Struct) return v.fields.length === 0 ? '#<' + v.name + '>' : '#<' + v.name + ' ' + v.fields.map(format).join(' ') + '>'; // v0.72 — the Stream/Values branches' ternary shape name-applied: fieldless → '#<point>'; else '#<point ' + fields joined by spaces + '>' — fields rendered via format (strings RAW — the v0.61 rule)
   if (v instanceof Parameter) return '#<parameter ' + format(v.value) + '>'; // v0.75 — the Box branch's raw-content rendering (`#<box 5>` via `format(v.value)`) applied to the parameter's current value (strings RAW — the v0.61 rule)
+  if (v instanceof InputPort) return '#<input-port ' + format(v.position) + ' ' + format(v.content.length) + '>';
+  if (v instanceof Eof) return '#<eof>';
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

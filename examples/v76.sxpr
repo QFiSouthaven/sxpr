@@ -1,0 +1,21 @@
+; v76.sxpr — v0.76 feature tour (SPEC.md §v0.76)
+; Run: node bin/sxpr.js examples/v76.sxpr
+; Pinned expected stdout — exactly the 7 lines after this comment block
+; (both define lines silent; each display emits its own value raw — the two eof rows render #<eof>)
+; hello
+; world
+; #<eof>
+; ab
+; c
+; def
+; #<eof>
+
+(define p (open-input-string "hello\nworld"))
+(display (read-line p))
+(display (read-line p))
+(display (read-line p))
+(define q (open-input-string "abcdef"))
+(display (read-string 2 q))
+(display (read-char q))
+(display (read-string 99 q))
+(display (read-string 1 q))

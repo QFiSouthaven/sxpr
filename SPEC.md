@@ -17376,3 +17376,213 @@ Pinned expected stdout — exactly 6 lines:
 ### v0.75.9 Deferred to future versions (the v0.72.8-style deferral note)
 
 Racket's `current-*` parameter zoo (`current-output-port`, `current-inexact-milliseconds`, `current-namespace`, …) — the dialect's builtins stay plain functions (the `setWriteSink` L593–599 pattern is the closest precedent); `(apply p '(7))` (the `applyFn` Closure-check row, §v0.75.3); `make-parameter`'s optional `guard-proc` argument (§v0.75.2) — NOT taken this version: the brief's fixed feature set is the class + the two-name pair + the application protocol + the one special form.
+
+## v0.76 — input ports
+
+**Scope.** v0.76's feature set is FIXED at FIVE pieces — the `InputPort` value class plus the `Eof` class and `EOF` singleton with their two `format()` branches (`src/ast.js` — the v0.75 `Parameter` class-and-branch anatomy, name-applied), the six builtins `open-input-string` / `read-line` / `read-string` / `read-char` / `eof` / `eof?` (`src/builtins.js` — five new consts plus the `eofQFn` factory call, the table **360 → 366**), `test/input-port.test.js` (the §v0.76.4 battery), `examples/v76.sxpr` (the §v0.76.5 pinned example), and the `test/parameter.test.js` table-pin bump (360 → 366 — the v0.75 test's fixed-count row re-pinned for the six new keys). The names are FIXED: `InputPort`, `Eof`, `EOF`, `openInputStringFn`, `readLineFn`, `readStringFn`, `readCharFn`, `eofFn`, `eofQFn`. This is Racket's input-port family (the string port + the three read primitives + the eof pair) rendered in the v0.75 release anatomy (a value class + its `format()` branch + the const set + the battery + the example); `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json` and `web/` stay byte-identical to v0.75. `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the six new names with no `bin` change (the §v0.13–§v0.75 precedent); the barrel exports no new const (the consts are module-scope, reached through the table — the `dateFn`/`makeParameterFn` precedent).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.75 correction-history precedent).** **Three corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision, v0.65's three version tags, v0.72's `Values`-class row, v0.73's `set!`-return row and v0.74's two rows remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63, v0.65–v0.71 and v0.75 ship zero further spec corrections):
+
+1. **`readStringFn` argument order** — the first landing destructured `const [port, count] = args` (port first) and ran `checkNumberB` on `args[1]`; the pinned signature is `(read-string n port)` — **count first** (the example's `(read-string 2 q)` and the §v0.76.4 rows both pin it). Corrected to `const [count, port] = args` with `checkNumberB('read-string', args[0])` — the count-before-port gate order preserved.
+2. **`readLineFn` terminator consumption** — the first landing consumed exactly ONE character after each line, so on `"hello\r\nworld"` the `\n` of the `\r\n` pair survived as a spurious empty line; Racket treats `\r\n` as a single line terminator. Corrected to consume a `\r\n` pair as one terminator (a lone `\n` or `\r` still consumes one character).
+3. **The three port-gate messages** — `read-line`, `read-string` and `read-char` threw `expects an input port`; the §v0.76.4 pinned rows say `expects a port`. Corrected to `a port` (the `unboxFn` L2129 gate wording is `expects a box` — name + the bare noun, not the doubled `an input port`).
+
+Plus one test-tree fix (not a source correction): `test/parameter.test.js`'s §v0.75.6 table pin still read `360` after the six v0.76 keys landed — bumped to `366` (the v0.75.6 pin is a fixed-count row; the v0.76 battery pins `366`).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** `Object.keys(BUILTIN_TABLE)` from the shipped module via node → **366** (360 + the six new keys). The table contains no `open-input-string`, `read-line`, `read-string`, `read-char`, `eof` or `eof?` before this version (the extraction, never a grep of quoted forms). `src/ast.js` exports no `InputPort`, `Eof` or `EOF` before this version.
+
+**Files touched by v0.76** (every other path in the tree stays byte-identical to v0.75):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `InputPort` class and the `Eof` class + `EOF` singleton (§v0.76.1) inserted after the `Parameter` class and before `export class Void {}`; the two `format()` branches (§v0.76.1) inserted between the `Parameter` branch and the `Void` branch — `Void` stays last (every shipped version keeps it there); the `@typedef` union at L2 NOT extended (the v0.68–v0.75 precedent); every other class, branch and line byte-for-byte |
+| `src/builtins.js` | modify — `InputPort, Eof, EOF` appended to the ast.js import at L2 (the v0.72/v0.75 end-of-list append precedent); the five consts `openInputStringFn` + `readLineFn` + `readStringFn` + `readCharFn` + `eofFn` and the `eofQFn` factory call (§v0.76.2) inserted after `parameterQFn` and before the `// BUILTIN_TABLE entries:` comment — the v0.75 placement precedent; the six quoted entries appended after `'parameter?': parameterQFn,` (the table's last entry; 360 → 366); every other const, entry and module helper byte-for-byte |
+| `test/parameter.test.js` | modify — the §v0.75.6 table pin `360` → `366` (the correction note); every other line byte-identical |
+| `test/input-port.test.js` | create — the §v0.76.4 battery (full row list in the §v0.76.4 table); the `test/parameter.test.js` harness header (the v0.64–v0.75 shape); the v0.29 lesson — ports built via the `open-input-string` API call, never `env.set`; the live tree is 125 `.test.js` files → **126** with this file (the v0.51 count lesson) |
+| `examples/v76.sxpr` | create — the §v0.76.5 program (FIXED — exactly the eight code lines); header comment pins the 7-line expected stdout (the `;`-comment style of `examples/v75.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.75 spec intact |
+| `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.75 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the six new names are auto-defined with no `bin` change (the §v0.13–§v0.75 precedent); the barrel exports no new const (the `dateFn`/`makeParameterFn` precedent); `bin/sxpr.js` L61's echo rule exempts exact `define` and `display` heads — the example's eight lines are two silent `define`s and six silent `display`s, so the example needs no `bin` change (the §5 rule / v0.70–v0.75 precedent) |
+
+### v0.76.1 The `InputPort` class + the `Eof` class and `EOF` singleton + the two `format()` branches (src/ast.js — the v0.75 `Parameter` class-and-branch anatomy, name-applied)
+
+```js
+export class InputPort { constructor(content) { this.content = content; this.position = 0; } }
+
+export class Eof {}
+export const EOF = new Eof();
+```
+
+```js
+  if (v instanceof InputPort) return '#<input-port ' + format(v.position) + ' ' + format(v.content.length) + '>';
+  if (v instanceof Eof) return '#<eof>';
+```
+
+The contract:
+
+- **Placement** — the classes are inserted after the `Parameter` class and before `export class Void {}`: new value classes append chronologically (the v0.68 `Date` / v0.72 `Struct` / v0.75 `Parameter` precedent), and the two `format()` branches slot between the `Parameter` branch and the `Void` branch — `Void` stays last (every shipped version keeps it there). `Eof`/`EOF` copy the `Void`/`VOID` singleton shape (an empty class + one exported instance — the v0.10 `VOID` precedent).
+- **`InputPort` shape** — two fields: `content` (the full string) and `position` (the read cursor, starts at 0). Racket's string port is opaque; the dialect renders both numbers (the `#<input-port 0 7>` row — position then length, both via `format`).
+- **The `Eof` singleton** — `EOF` is the one and only `Eof` instance; `eof` returns it, `eof?` tests `instanceof Eof`, and the three read primitives return it at end-of-input (Racket's `eof` object — the VOID singleton precedent).
+- **The `@typedef` union at L2 is NOT extended** (the v0.68–v0.75 precedent — the union stops at `Vector`).
+
+### v0.76.2 The six builtins (src/builtins.js — the `boxFn`/`setBoxFn`/`hashFn`/`predicateQ` templates, name-applied)
+
+```js
+// v0.76 — open-input-string (Racket's open-input-string — a string as an input port).
+// The v0.50 boxFn inline 'builtin' arity shape (L2113), name-applied + checkString
+// (L106) + new InputPort(args[0]) (the ast.js §v0.76.1 class).
+const openInputStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `open-input-string expects 1 argument, got ${args.length}`);
+  checkString('open-input-string', args[0]);
+  return new InputPort(args[0]);
+};
+
+// v0.76 — read-line (Racket's read-line). Inline 1-arg arity + the instanceof
+// InputPort gate (the unboxFn L2129 gate shape, name-applied); returns the chars up
+// to the next line terminator — a \r\n pair consumed as ONE terminator (Racket's
+// rule), else a lone \n or \r; EOF at end-of-input; empty final line → ''.
+const readLineFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `read-line expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `read-line expects a port, got ${format(args[0])}`);
+  const port = args[0];
+  if (port.position >= port.content.length) return EOF; // end-of-input → the Eof singleton
+  const line = /^[^\n\r]*/.exec(port.content.slice(port.position))[0]; // chars up to the next \n or \r — may be empty
+  port.position += line.length;
+  if (port.position < port.content.length) { // a terminator is present — consume it whole
+    port.position += port.content[port.position] === '\r' && port.content[port.position + 1] === '\n' ? 2 : 1; // \r\n is ONE terminator (Racket); else one \n or one \r
+  }
+  return line; // empty final line → ''
+};
+
+// v0.76 — read-string (Racket's read-string — (read-string n port)). The v0.50
+// setBoxFn inline 2-arg arity shape (L2137), name-applied; the signature is
+// (read-string n port) — COUNT FIRST; checkNumberB (L303) on the count BEFORE the
+// port gate; count 0 → '' (even at end-of-input); count < 0 → the whole content,
+// port drained (documented divergence, §v0.76.3); EOF at end-of-input; else up to
+// count chars via slice (fractional counts truncate via slice), advancing the port
+// by the chars read.
+const readStringFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `read-string expects 2 arguments, got ${args.length}`);
+  checkNumberB('read-string', args[0]); // count checked BEFORE the port — pinned
+  const [count, port] = args;
+  if (!(port instanceof InputPort)) throw new SxprError('builtin', `read-string expects a port, got ${format(port)}`);
+  if (count === 0) return ''; // count 0 → '' — even at end-of-input
+  if (count < 0) { const whole = port.content; port.position = port.content.length; return whole; } // count < 0 → the whole content, port drained (§v0.76.3)
+  if (port.position >= port.content.length) return EOF; // end-of-input → the Eof singleton
+  const s = port.content.slice(port.position, port.position + count); // up to count chars — short read at the tail
+  port.position += s.length;
+  return s;
+};
+
+// v0.76 — read-char (Racket's read-char). Inline 1-arg arity + the InputPort gate;
+// the next char (one UTF-16 code unit — the string->list L1141 precedent) or EOF.
+const readCharFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `read-char expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `read-char expects a port, got ${format(args[0])}`);
+  const port = args[0];
+  if (port.position >= port.content.length) return EOF;
+  const ch = port.content[port.position];
+  port.position += 1;
+  return ch;
+};
+
+// v0.76 — eof (Racket's eof — the Eof constructor). The v0.10 hashFn 0-arg shape
+// (L205), name-applied; returns the EOF singleton (the VOID precedent).
+const eofFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `eof expects 0 arguments, got ${args.length}`);
+  return EOF;
+};
+
+// v0.76 — eof? (Racket's eof? — true iff v is the Eof singleton). The v0.14
+// predicateQ factory (L515), name-applied — the exnQFn (L3481) form.
+const eofQFn = predicateQ('eof?', (v) => v instanceof Eof);
+```
+
+The contract (FIXED by the brief):
+
+- **`open-input-string`** — arity exactly 1 (`builtin: open-input-string expects 1 argument, got N` — the v0.50 `boxFn` inline `'builtin'` arity template name-applied) + `checkString` (L106) → `new InputPort(args[0])` (the §v0.76.1 class via the L2 import).
+- **`read-line`** — arity exactly 1 + the `instanceof InputPort` gate (`builtin: read-line expects a port, got <format(args[0])>` — the `unboxFn` L2129 gate shape name-applied); returns the chars up to the next line terminator — a `\r\n` pair consumed as ONE terminator (Racket's rule), else a lone `\n` or `\r`; `EOF` at end-of-input; an empty final line → `''`.
+- **`read-string`** — arity exactly 2, signature `(read-string n port)` — **count first** (the v0.50 `setBoxFn` inline 2-arg arity template name-applied); `checkNumberB` (L303) on `args[0]` BEFORE the port gate (the pinned gate order — `(read-string "x" 5)` offends the number check, `(read-string 5 5)` the port gate); `count === 0` → `''` even at end-of-input; `count < 0` → the whole content with the port drained (documented divergence, §v0.76.3); `EOF` at end-of-input; else up to `count` chars via `slice` (fractional counts truncate via `slice` semantics), advancing the port by the chars read.
+- **`read-char`** — arity exactly 1 + the port gate (`builtin: read-char expects a port, got …`); the next char (one UTF-16 code unit — the `string->list` L1141 precedent) or `EOF`.
+- **`eof`** — arity exactly 0 (`builtin: eof expects 0 arguments, got N` — the v0.10 `hashFn` 0-arg shape name-applied); returns the `EOF` singleton (the `VOID` precedent).
+- **`eof?`** — `const eofQFn = predicateQ('eof?', (v) => v instanceof Eof);` — the v0.14 `predicateQ` factory (L515) copied name-applied (the `exnQFn`/`parameterQFn` form); returns a JS boolean; `display` renders `#t`/`#f` (the v0.3 contract).
+- **Const placement** — after `parameterQFn`, before the `// BUILTIN_TABLE entries:` comment — the v0.75 placement precedent (new consts live immediately above the comment, chronological order).
+- **Table entries** — the six quoted keys appended after `'parameter?': parameterQFn,` (the table's last entry) before the closing `};` — the table grows **360 → 366** (verified by execution this session).
+
+### v0.76.3 Racket divergences (documented)
+
+1. **`read-string`'s arity** — Racket's port argument is optional (defaults to `(current-input-port)`); the dialect's arity is exactly 2 (the `setBoxFn` 2-arg template; `current-input-port` deferred, §v0.76.7).
+2. **`read-string`'s count contract** — Racket requires `natural-number/c`; the dialect accepts any JS number: `0` → `''`, a negative count → the whole content (port drained), a fractional count truncates via `slice` (`1.5` reads one char). Documented divergence — the dialect has no contract system (the v0.12 `checkNumberB` precedent).
+3. **`read-line`'s mode argument** — Racket's `(read-line port mode)` takes a mode symbol (`none`/`peek`/`line`/`all`); the dialect's arity is exactly 1 (the mode omitted; `peek-line` deferred, §v0.76.7). The `\r\n`-as-one-terminator rule matches Racket's; a lone `\r` or `\n` also terminates (Racket accepts all three).
+4. **No s-expression reader** — Racket's `read`/`read-syntax` consume datums from a port; the dialect's ports feed only the three character-level primitives (the lexer/parser read whole sources, not ports); deferred, §v0.76.7.
+5. **No file ports** — `open-input-file`/file descriptors deferred (the dialect's only port source is `open-input-string`).
+6. **`current-input-port`** — Racket's parameter; the dialect has no default port (every read names its port explicitly); ties to v0.75's `current-*` zoo deferral (§v0.75.9).
+
+### v0.76.4 Exact-errors table + the test battery (every v0.76 row — all reproduced by execution this session, the verify run → `ALL PIN ROWS OK`)
+
+| form | call | message / result |
+|---|---|---|
+| `open-input-string` | `(open-input-string "a\n\nb")` | an `InputPort`; `format` → `#<input-port 0 4>` (the §v0.76.1 branch) |
+| `open-input-string` | `(open-input-string)` / `(open-input-string "a" "b")` | `builtin: open-input-string expects 1 argument, got 0` / `got 2` (the `boxFn` L2113 template name-applied) |
+| `open-input-string` | `(open-input-string 5)` | `builtin: open-input-string expects a string, got 5` (the `checkString` L106 row) |
+| `read-line` | on `"hello\nworld"` | `'hello'`, `'world'`, then the `EOF` singleton (the §v0.76.2 line rule) |
+| `read-line` | on `"a\n\nb"` | `'a'`, `''`, `'b'`, then `EOF` (the empty-line row) |
+| `read-line` | on `"hello\r\nworld"` | `'hello'`, `'world'`, then `EOF` (the `\r\n`-as-one-terminator row — correction 2) |
+| `read-line` | `(read-line 5)` | `builtin: read-line expects a port, got 5` (the port gate — correction 3); `(read-line)` / `(read-line p 5)` → `expects 1 argument, got 0` / `got 2` |
+| `read-char` | on `"ab"` | `'a'`, `'b'`, then `EOF` (the one-code-unit row — the `string->list` L1141 precedent) |
+| `read-char` | `(read-char 5)` | `builtin: read-char expects a port, got 5` (the port gate — correction 3); `(read-char)` / `(read-char p 5)` → `expects 1 argument, got 0` / `got 2` |
+| `read-string` | `(read-string 0 p)` / `(read-string 2 p)` / `(read-string 99 p)` / `(read-string 1 p)` on `"abdef"` | `''`, `'ab'`, `'def'`, then `EOF` (the count-first signature — correction 1; count 0 → `''`; short read at the tail) |
+| `read-string` | `(read-string 1.5 q)` / `(read-string -1 q)` on `"abcde"` | `'a'` (fractional truncation), then `'abcde'` (the negative-count row — §v0.76.3) |
+| `read-string` | `(read-string 5)` / `(read-string 5 p 5)` | `builtin: read-string expects 2 arguments, got 1` / `got 3` (the `setBoxFn` L2137 template name-applied) |
+| `read-string` | `(read-string "x" 5)` | `builtin: read-string expects a number, got x` (the count checked BEFORE the port — the pinned gate order) |
+| `read-string` | `(read-string 5 5)` | `builtin: read-string expects a port, got 5` (the port gate — correction 3) |
+| `eof` | `(eof)` | the `EOF` singleton; `format` → `#<eof>`; `(eof 5)` → `builtin: eof expects 0 arguments, got 1` (the `hashFn` L205 shape) |
+| `eof?` | `(eof? (eof))` → `#t`; `(eof? 5)` → `#f`; `(eof?)` / `(eof? 5 6)` → `builtin: eof? expects 1 argument, got 0` / `got 2` (the `predicateQ` L515 factory) |
+| format rows | `format(port('abcdefg'))` / `format((eof))` | `#<input-port 0 7>` / `#<eof>` (the two §v0.76.1 branches) |
+| source row | `(define p (open-input-string "a\n\nb")) (read-line p)` via `runSource` | the `define` is silent; `(read-line p)` → `'a'` (the v0.29 lesson — state built via `runSource`, never `env.set`) |
+| v0.75 regression | `(make-parameter 5)` | `#<parameter 5>` (the v0.75 pair re-run in the new file — `makeParameterFn`/`parameterQFn` byte-identical) |
+| table | `Object.keys(BUILTIN_TABLE).length` | `366` (360 + the six new keys — verified by execution this session; `test/parameter.test.js`'s §v0.75.6 pin bumped to match) |
+
+The harness is the `test/parameter.test.js` shape: `import test from 'node:test'; import assert from 'node:assert/strict'; import { installGlobals, runSource, SxprError } from '../src/index.js'; import { InputPort, Eof, format } from '../src/ast.js'; import { BUILTIN_TABLE } from '../src/builtins.js';` + `const env = installGlobals({ write: () => {} });` + the `throws(fn, message, phase = 'builtin')` helper (the v0.53 lesson — assert `err instanceof SxprError`, `err.phase` and the composed `phase: body` message, never the bare body) + the `port(s)` helper (`env.get('open-input-string')([s])` — the v0.29 lesson, ports built via the API, never `env.set`). The live tree is 125 `.test.js` files → **126** with this file (the v0.51 count lesson).
+
+### v0.76.5 `examples/v76.sxpr` — the program with pinned stdout
+
+The program is FIXED — exactly these eight lines (the §5 echo rule — `bin/sxpr.js` L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is two silent `define`s and six silent `display`s, so `bin/sxpr.js` needs no change and the program is not altered):
+
+```
+(define p (open-input-string "hello\nworld"))
+(display (read-line p))
+(display (read-line p))
+(display (read-line p))
+(define q (open-input-string "abcdef"))
+(display (read-string 2 q))
+(display (read-char q))
+(display (read-string 99 q))
+(display (read-string 1 q))
+```
+
+Pinned expected stdout — exactly 7 lines:
+
+```
+hello
+world
+#<eof>
+ab
+c
+def
+#<eof>
+```
+
+**Pin derivation (the v0.55.10/v0.70–v0.75 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own edits this session (the patched tree — `node bin/sxpr.js examples/v76.sxpr` printed exactly the seven lines above; the full suite ran 1432 tests / 126 files — all pass, zero regressions): line 1 `(define p (open-input-string "hello\nworld"))` — head `define` → silent; `openInputStringFn` returns `new InputPort('hello\nworld')`. Lines 2–4 — the three `display`s print `hello`, `world` (the §v0.76.2 read-line rows) and `#<eof>` (the third read hits end-of-input → the `EOF` singleton → the §v0.76.1 `#<eof>` branch). Line 5 `(define q (open-input-string "abcdef"))` — silent. Line 6 `(display (read-string 2 q))` → `'ab'` printed RAW (the v0.3 contract; the count-first signature — correction 1). Line 7 `(display (read-char q))` → `'c'`. Line 8 `(display (read-string 99 q))` → `'def'` (short read at the tail). Line 9 `(display (read-string 1 q))` → `EOF` → `#<eof>`.
+
+### v0.76.6 v0.1–v0.75 compatibility matrix
+
+- `test/parameter.test.js`: the §v0.75.6 table pin bumped 360 → 366 (the only change — the fixed-count row re-pinned for the six new keys; every other row byte-identical) → pass.
+- `test/builtins.test.js` and every table-shape test: six new keys (360 → 366) — the table-shape tests read the live table (the v0.68–v0.75 table-growth precedent) → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: six new table names — the dump gains the six `(name builtin)` entries; the test asserts shape (sorted, typed pairs) and reads the live table via `installGlobals`, not a pinned name list (the v0.68/v0.70/v0.74/v0.75 table-growth precedent) → pass.
+- The full patched suite ran **1432 tests / 126 files — all pass** this session (the v0.75 truth was 1422 tests / 125 files; `test/input-port.test.js` adds the nine §v0.76.4 rows).
+- Every other test: `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/` byte-identical to v0.75 → pass.
+
+### v0.76.7 Deferred to future versions (the v0.72.8-style deferral note)
+
+Racket's `read`/`read-syntax` (the s-expression reader over a port), `open-input-file` and file ports, `peek-char`/`peek-string`/`peek-line`, `read-line`'s mode argument (§v0.76.3), `char-ready?`/`byte-ready?`, `current-input-port` (the §v0.75.9 `current-*` zoo row), output ports (`open-output-string`/`write`/`display`-to-port) and the port-as-parameter unification — NOT taken this version: the brief's fixed feature set is the two classes + the six-name set + the battery + the example.

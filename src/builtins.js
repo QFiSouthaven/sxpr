@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID, Parameter } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID, Parameter, InputPort, Eof, EOF } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3598,6 +3598,75 @@ const makeParameterFn = (args) => {
 // exnQFn factory shape (predicateQ('exn?', (v) => v instanceof Exn), L3481), name-applied.
 const parameterQFn = predicateQ('parameter?', (v) => v instanceof Parameter);
 
+// v0.76 — open-input-string (Racket's open-input-string — a string as an input port).
+// The v0.50 boxFn inline 'builtin' arity shape (L2113), name-applied + checkString
+// (L106) + new InputPort(args[0]) (the ast.js §v0.76.1 class).
+const openInputStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `open-input-string expects 1 argument, got ${args.length}`);
+  checkString('open-input-string', args[0]);
+  return new InputPort(args[0]);
+};
+
+// v0.76 — read-line (Racket's read-line). Inline 1-arg arity + the instanceof
+// InputPort gate (the unboxFn L2129 gate shape, name-applied); returns the chars up
+// to the next line terminator — a \r\n pair consumed as ONE terminator (Racket's
+// rule), else a lone \n or \r; EOF at end-of-input; empty final line → ''.
+const readLineFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `read-line expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `read-line expects a port, got ${format(args[0])}`);
+  const port = args[0];
+  if (port.position >= port.content.length) return EOF; // end-of-input → the Eof singleton
+  const line = /^[^\n\r]*/.exec(port.content.slice(port.position))[0]; // chars up to the next \n or \r — may be empty
+  port.position += line.length;
+  if (port.position < port.content.length) { // a terminator is present — consume it whole
+    port.position += port.content[port.position] === '\r' && port.content[port.position + 1] === '\n' ? 2 : 1; // \r\n is ONE terminator (Racket); else one \n or one \r
+  }
+  return line; // empty final line → ''
+};
+
+// v0.76 — read-string (Racket's read-string — (read-string n port)). The v0.50
+// setBoxFn inline 2-arg arity shape (L2137), name-applied; the signature is
+// (read-string n port) — COUNT FIRST; checkNumberB (L303) on the count BEFORE the
+// port gate; count 0 → '' (even at end-of-input); count < 0 → the whole content,
+// port drained (documented divergence, §v0.76.3); EOF at end-of-input; else up to
+// count chars via slice (fractional counts truncate via slice), advancing the port
+// by the chars read.
+const readStringFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `read-string expects 2 arguments, got ${args.length}`);
+  checkNumberB('read-string', args[0]); // count checked BEFORE the port — pinned
+  const [count, port] = args;
+  if (!(port instanceof InputPort)) throw new SxprError('builtin', `read-string expects a port, got ${format(port)}`);
+  if (count === 0) return ''; // count 0 → '' — even at end-of-input
+  if (count < 0) { const whole = port.content; port.position = port.content.length; return whole; } // count < 0 → the whole content, port drained (§v0.76.3)
+  if (port.position >= port.content.length) return EOF; // end-of-input → the Eof singleton
+  const s = port.content.slice(port.position, port.position + count); // up to count chars — short read at the tail
+  port.position += s.length;
+  return s;
+};
+
+// v0.76 — read-char (Racket's read-char). Inline 1-arg arity + the InputPort gate;
+// the next char (one UTF-16 code unit — the string->list L1141 precedent) or EOF.
+const readCharFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `read-char expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `read-char expects a port, got ${format(args[0])}`);
+  const port = args[0];
+  if (port.position >= port.content.length) return EOF;
+  const ch = port.content[port.position];
+  port.position += 1;
+  return ch;
+};
+
+// v0.76 — eof (Racket's eof — the Eof constructor). The v0.10 hashFn 0-arg shape
+// (L205), name-applied; returns the EOF singleton (the VOID precedent).
+const eofFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `eof expects 0 arguments, got ${args.length}`);
+  return EOF;
+};
+
+// v0.76 — eof? (Racket's eof? — true iff v is the Eof singleton). The v0.14
+// predicateQ factory (L515), name-applied — the exnQFn (L3481) form.
+const eofQFn = predicateQ('eof?', (v) => v instanceof Eof);
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -4104,6 +4173,12 @@ export const BUILTIN_TABLE = {
   'string->date': stringToDateFn,
   'make-parameter': makeParameterFn,
   'parameter?': parameterQFn,
+  'open-input-string': openInputStringFn,
+  'read-line': readLineFn,
+  'read-string': readStringFn,
+  'read-char': readCharFn,
+  'eof': eofFn,
+  'eof?': eofQFn,
 };
 
 export function installGlobals(opts = {}) {
