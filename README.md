@@ -1,8 +1,8 @@
 # Sxpr
 
-**A zero-dependency Lisp whose value model is the AST — 17 value classes, 360 builtins, and 1,422 passing tests across 75 versions.**
+**A zero-dependency Lisp whose value model is the AST — 17 value classes, 366 builtins, and 1,432 passing tests across 76 versions.**
 
-From v0.1 to v0.75: 125 test files, 79 examples and 360 builtins in a pure Node.js ESM Lisp with zero dependencies, built continuously by a two-agent pipeline.
+From v0.1 to v0.76: 126 test files, 80 examples and 366 builtins in a pure Node.js ESM Lisp with zero dependencies, built continuously by a two-agent pipeline.
 
 **Live demo:** [https://qfisouthaven.github.io/sxpr/](https://qfisouthaven.github.io/sxpr/) — the browser playground, running the same `src/index.js` as the CLI.
 
@@ -15,7 +15,7 @@ Sxpr is a Lisp written in pure Node.js ESM with zero dependencies — no package
 ```sh
 git clone https://github.com/QFiSouthaven/sxpr.git
 cd sxpr
-node bin/sxpr.js examples/v75.sxpr
+node bin/sxpr.js examples/v76.sxpr
 ```
 
 Run the test suite (Node's own runner, no test framework installed):
@@ -150,11 +150,12 @@ Every version, one line each, from the SPEC headings:
 | v0.73 | struct part 2 (the mutators) |
 | v0.74 | date utilities (date->string + string->date) |
 | v0.75 | parameters (Parameter class, make-parameter/parameter?, parameterize) |
+| v0.76 | input ports (InputPort class, open-input-string/read-line/read-string/read-char, eof/eof?) |
 
 ## Testing
 
-- **1,422 passing tests across 125 test files**, run by `node --test` with `node:test` + `node:assert/strict` — zero test-framework dependencies.
-- **79 example programs**, each with its stdout pinned byte-for-byte in the spec; the examples are the contract, not decoration.
+- **1,432 passing tests across 126 test files**, run by `node --test` with `node:test` + `node:assert/strict` — zero test-framework dependencies.
+- **80 example programs**, each with its stdout pinned byte-for-byte in the spec; the examples are the contract, not decoration.
 - **Adversarial verification:** every version's implementation is checked against its spec section before it is accepted — the verifier's job is to find where the code diverges from the pinned contract (exact error strings, exact stdout), not to confirm it runs.
 
 ## Build method
