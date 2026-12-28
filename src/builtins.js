@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID, Parameter } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -3587,6 +3587,17 @@ const stringToDateFn = (args) => {
   return dateFn([year, month, day, hour, minute, second, weekDay, yearDay, 0]); // the shipped dateFn construction path (Corrections row 2) — its 9-arg arity + per-arg checkNumberB loop + nine-field constructor all run; zoneOffset 0 (the string carries no zone — Racket fills the current zone, documented divergence)
 };
 
+// v0.75 — make-parameter (Racket's make-parameter — the parameter constructor).
+// The v0.50 boxFn inline 'builtin' arity shape (L2113), name-swapped + new Parameter(args[0]).
+const makeParameterFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `make-parameter expects 1 argument, got ${args.length}`);
+  return new Parameter(args[0]);
+};
+
+// v0.75 — parameter? (Racket's parameter? — true iff v is a Parameter). The v0.69
+// exnQFn factory shape (predicateQ('exn?', (v) => v instanceof Exn), L3481), name-applied.
+const parameterQFn = predicateQ('parameter?', (v) => v instanceof Parameter);
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -4091,6 +4102,8 @@ export const BUILTIN_TABLE = {
   'quotient/remainder': quotientRemainderFn,
   'date->string': dateToStringFn,
   'string->date': stringToDateFn,
+  'make-parameter': makeParameterFn,
+  'parameter?': parameterQFn,
 };
 
 export function installGlobals(opts = {}) {

@@ -21,7 +21,7 @@
  * Updated for v0.16: let*\/letrec scoping forms (SPEC.md §v0.16)
  */
 import { SxprError } from './errors.js';
-import { Sym, Closure, format, Macro, Fiber, Values, Exn, Struct } from './ast.js';
+import { Sym, Closure, format, Macro, Fiber, Values, Exn, Struct, Parameter } from './ast.js';
 import { Environment } from './env.js';
 import { installGlobals, BUILTIN_TABLE, deepEqual, setWriteSink, getWriteSink, HANDLERS } from './builtins.js';
 import { readFileSync } from 'node:fs';
@@ -79,6 +79,7 @@ const SPECIAL_FORMS = [
   'let-values',
   'with-handlers',
   'struct',
+  'parameterize',
 ];
 
 /** Every entry of a parameter list must be a Sym (SPEC §3.7). */
@@ -665,6 +666,7 @@ function runLoop(exp, env) {
           // value (the define `return value` precedent — §v0.72.3).
           return evalStruct(expr, frame);
         }
+        case 'parameterize': return evalParameterize(expr, frame);
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;
@@ -682,6 +684,17 @@ function runLoop(exp, env) {
     }
 
     const args = expr.slice(1).map((arg) => evalOperand(arg, frame));
+
+    if (operator instanceof Parameter) {
+      // v0.75 — (p) → the cell's current value; (p v) → store + return the ASSIGNED
+      // value (the set! case's `return value;` at L231 — the v0.73 correction); >1
+      // argument → eval-phase error (the arity-check position the Closure branch uses, L688).
+      if (args.length > 1) {
+        throw new SxprError('eval', `parameter application expects at most 1 argument, got ${args.length}`);
+      }
+      if (args.length === 1) operator.value = args[0]; // in-place store — the Box set! precedent, no copy-on-write
+      return operator.value; // (p) → current value; (p v) → args[0], the assigned value (L231)
+    }
 
     if (operator instanceof Closure) {
       const label = head instanceof Sym ? head.name : 'closure';
@@ -988,6 +1001,54 @@ function evalStruct(expr, frame) {
     });
   });
   return ctor; // the shipped define's `return value` (L196) — format renders it '#<builtin>' — UNCHANGED from v0.72
+}
+
+function evalParameterize(expr, frame) {
+  // (parameterize ((p v) …) body…) — v0.75: Racket's parameterize. The body lives
+  // here, not in runLoop's frame (the v0.16 frame-size lesson — the case
+  // 'define-values'/evalDefineValues lift precedent, the v0.70 release; the
+  // tco.test.js regression). The binding operands are evaluated in the OUTER frame
+  // first (the let L270 parallel pattern), each must be a Parameter instance, then
+  // every prior value is saved and stored, the body runs (the with-handlers
+  // L879–881 body shape), and the prior values are restored in a finally block in
+  // reverse order — even if the body raises (the with-output-to-string L593–599 /
+  // resumeFiber L1087–1091 finally precedent). Returns the body's last value (the
+  // evalWithHandlers `return bodyValue;` L894 precedent) — NOT VOID.
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `parameterize bindings must be a list of (parameter value) pairs, got ${format(expr[1])}`);
+  }
+  for (const b of expr[1]) {
+    if (!(Array.isArray(b) && b.length === 2)) {
+      throw new SxprError('eval', `parameterize binding must be a (parameter value) pair, got ${format(b)}`);
+    }
+  }
+  if (expr.length < 3) {
+    throw new SxprError('eval', 'parameterize expected a body expression'); // the with-handlers L870–872 template, name-applied
+  }
+  const pairs = [];
+  for (const b of expr[1]) {
+    const param = evalOperand(b[0], frame); // the operand is EVALUATED (Racket's shape) — a symbol resolves via the frame to the Parameter cell
+    if (!(param instanceof Parameter)) {
+      throw new SxprError('eval', `parameterize: expected a parameter, got ${format(param)}`);
+    }
+    pairs.push([param, evalOperand(b[1], frame)]); // value expr evaluated in the OUTER frame — the let L270 parallel pattern (no binding exists yet)
+  }
+  const restore = [];
+  for (const [param, value] of pairs) {
+    restore.push([param, param.value]); // save the prior value BEFORE the store — duplicate params restore in reverse (Racket's stack semantics)
+    param.value = value; // the Box set! in-place store — the Parameter object itself is the binding (no new Environment)
+  }
+  try {
+    let bodyValue = false;
+    for (let i = 2; i < expr.length; i++) {
+      bodyValue = evalOperand(expr[i], frame); // the with-handlers body pattern L879–881 — every body expr via evalOperand, the last is the form's value
+    }
+    return bodyValue; // the evalWithHandlers `return bodyValue;` L894 precedent — NOT VOID
+  } finally {
+    for (let i = restore.length - 1; i >= 0; i--) {
+      restore[i][0].value = restore[i][1]; // reverse-order restore — correct even when the same param is bound twice
+    }
+  }
 }
 
 /**
@@ -1683,6 +1744,7 @@ function* evalGen(exp, env) {
         case 'let-values': return evalLetValues(expr, frame); // v0.70 mirror — plain function
         case 'with-handlers': return evalWithHandlers(expr, frame); // v0.71 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70 mirrors)
         case 'struct': return evalStruct(expr, frame); // v0.72 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70/v0.71 mirrors)
+        case 'parameterize': return evalParameterize(expr, frame); // v0.75 mirror — plain function (a yield inside throws `eval: yield outside of fiber` — the v0.9 class boundary, same class as the v0.70/v0.71/v0.72 mirrors)
       }
       // the 'if' case broke out of the switch — continue the tail loop
       continue;
@@ -1704,6 +1766,17 @@ function* evalGen(exp, env) {
     const args = [];
     for (const arg of expr.slice(1)) {
       args.push(yield* evalOperandGen(arg, frame)); // .map cannot host yield*
+    }
+
+    if (operator instanceof Parameter) {
+      // v0.75 — (p) → the cell's current value; (p v) → store + return the ASSIGNED
+      // value (the set! case's `return value;` at L231 — the v0.73 correction); >1
+      // argument → eval-phase error (the arity-check position the Closure branch uses, L688).
+      if (args.length > 1) {
+        throw new SxprError('eval', `parameter application expects at most 1 argument, got ${args.length}`);
+      }
+      if (args.length === 1) operator.value = args[0]; // in-place store — the Box set! precedent, no copy-on-write
+      return operator.value; // (p) → current value; (p v) → args[0], the assigned value (L231)
     }
 
     if (operator instanceof Closure) {

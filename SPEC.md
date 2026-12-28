@@ -17143,3 +17143,236 @@ Pinned expected stdout — exactly 4 lines (both `define` lines silent; each `di
 - `test/heap.test.js`: two new table names — the dump gains the `(date->string builtin)` and `(string->date builtin)` entries; the test asserts shape (sorted, typed pairs) and reads the live table via `installGlobals`, not a pinned name list (the v0.68/v0.70 table-growth precedent) → pass.
 - Every other test: `src/ast.js`, `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js` byte-identical → pass.
 - **Deferred to future versions (the v0.72.8-style deferral note):** Racket's `date*` family members beyond this pair (`date*`, `date->string`'s `~F`/`~T`/`~R` directive set, `current-date`) are NOT taken this version — the brief's fixed feature set is the two-name pair; the directive set is the six fields the ast.js `Date` class stores plus `~~`.
+
+## v0.75 — parameters
+
+**Scope.** v0.75's feature set is FIXED by the brief at FOUR pieces — the `Parameter` value class (`src/ast.js` + its `format()` branch), the two builtins `make-parameter` / `parameter?` (`src/builtins.js`, the table **358 → 360**), the Parameter application protocol `(p)` / `(p v)` (`src/eval.js`, spliced into **BOTH** application paths — the v0.70 both-evaluators rule), and the `parameterize` special form (`src/eval.js` — `SPECIAL_FORMS` **31 → 32**, the switch case, and the evalGen mirror via the named function `evalParameterize`). The names are FIXED by the orchestrator: `Parameter` (class), `makeParameterFn`, `parameterQFn`, `evalParameterize`. This is the v0.72 release anatomy (a value class + its `format()` branch + application behavior + a special form — the `Struct` release's four-edit shape) applied to Racket's parameter protocol; `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json` and `web/` stay byte-identical to v0.74. `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the two new names with no `bin` change (the §v0.13–§v0.74 precedent); the barrel exports no new const (the consts are module-scope, reached through the table — the `dateFn` precedent).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.74 correction-history precedent).** **Zero corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision, v0.65's three version tags, v0.72's `Values`-class row, v0.73's `set!`-return row and v0.74's two rows remain the corrected launches; v0.45–v0.52, v0.54, v0.56–v0.59, v0.61, v0.63, v0.65–v0.71 and v0.75 ship zero further spec corrections):
+
+**Documentation note (not a correction) — the `parameterize` restore-discipline citation.** The brief cites "the v0.71 restore discipline" for the prior-value restore. The shipped v0.71 `with-handlers` body (eval.js L879–881) contains no `finally` block — the shipped finally-restore precedents are `with-output-to-string`'s `finally { setWriteSink(prev); }` (L593–599) and `resumeFiber`'s `finally { activeFiber = prev; }` (L1087–1091). `evalParameterize` copies those two finally shapes (save-prior → mutate → run body → restore in `finally`) and takes its body-run shape from the with-handlers L879–881 pattern; the brief's citation is recorded as pointing at the two shipped `finally` blocks (the v0.53 lesson — verify every JS API claim against the shipped runtime; recorded as a documentation note, not a correction, because the shipped code satisfies the brief's instruction).
+
+Every other brief claim was verified correct against the shipped files this session: the ast.js `Box` class at L69–75 ✓ (the `constructor(value, mutable = true)` single-value-field shape the `Parameter` class copies minus the `mutable` flag), the `format()` `Box` branch at L159 ✓ (`#<box ${format(v.value)}>` — the raw-content render the `Parameter` branch copies name-applied), the `Struct` class at L136–142 and `export class Void {}` at L144 ✓ (the insertion point — new classes append chronologically, the v0.68/v0.72 precedent), the `format()` branch order L147–171 with `Struct` at L167 and `Void` at L168 ✓ (the new branch slots between them); the eval.js `SPECIAL_FORMS` at L50–82 — **31** entries ending `'struct',` ✓, the switch at L181 ✓, the `set!` case's `return value;` at L231 ✓ (the return-the-assigned-value precedent §v0.75.3 cites — the v0.73 correction), the runLoop application path at L678–717 (the `operator` fetch L680, the Macro check L682, the `args` computation L684, the `Closure` check L686, the `not a function` throw L717) ✓, `evalStruct` at L897–991 ✓ (the named-function lift whose closing line anchors the new function's insertion), `evalGen` at L1179+ with its one-line mirror block at L1682–1685 and its application `args` loop at L1704–1707 ✓ (the `.map cannot host yield*` loop — the mirror branch splices after it); the builtins.js L2 import — the exact line `import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID } from './ast.js';` ✓ (the v0.53 lesson re-applied: the line includes `Stream` — the append point for `Parameter` is the end of the list, the v0.72 eval.js `Struct`-append precedent), `predicateQ` at L515 ✓ (the factory `parameterQFn` calls), `boxFn` at L2113–2116 ✓ (the inline `'builtin'` arity template `makeParameterFn` copies name-applied), `exnQFn` at L3481 ✓ (the factory-call shape `parameterQFn` copies), `BUILTIN_TABLE` at L3593–4094 with `'string->date': stringToDateFn,` as the last entry (L4093) ✓, `installGlobals` at L4096 ✓; `bin/sxpr.js` L61's echo rule ✓ (the §5 rule — `define`/`display` heads silent, every other top-level form echoed). The v0.51 count lesson applied: the live test tree is **124** `.test.js` files (counted this session — the v0.74 truth; `test/parameter.test.js` takes it to **125**), and every pinned message plus the example's six stdout lines were reproduced by executing the spec's own edits this session (the live v0.74 runtime with the §v0.75.1–§v0.75.4 edits spliced in, via node — the run printed `ALL PIN ROWS OK`, and the patched tree's full suite ran **1408 tests / 124 files — all pass**, zero regressions; the checker was written to temp, leaving no new repo dotfiles — the v0.73/v0.74 precedent).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** `Object.keys(BUILTIN_TABLE)` from the shipped module via node → **COUNT 358** (the v0.74 truth), and the table contains **no** `make-parameter` and **no** `parameter?` (the extraction, never a grep of quoted forms). `SPECIAL_FORMS` extracted from `src/eval.js` L50–82 → **31** entries ending `'struct'` — **no** `parameterize`. The four FIXED names are likewise free — `Parameter` (0 occurrences in `src/ast.js` and `src/eval.js`), `makeParameterFn` and `parameterQFn` (0 occurrences each in `src/builtins.js`), `evalParameterize` (0 occurrences in `src/eval.js`) — greps this session. Two new consts → two new entries, 358 → 360; one new special form, 31 → 32.
+
+**Files touched by v0.75** (every other path in the tree stays byte-identical to v0.74):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `Parameter` class (§v0.75.1) inserted after the `Struct` class (L136–142) and before `export class Void {}` (L144); the `format()` `Parameter` branch (§v0.75.1) inserted between the `Struct` branch (L167) and the `Void` branch (L168); the `@typedef` union at L2 NOT extended (the v0.68–v0.72 precedent — it stops at `Vector`); every other class, branch and line byte-for-byte |
+| `src/builtins.js` | modify — `Parameter` appended to the ast.js import at L2 (the v0.72 eval.js `Struct`-append precedent — the end of the list); the two consts `makeParameterFn` + `parameterQFn` (§v0.75.2) inserted after `stringToDateFn` (ends L3588) and before the `// BUILTIN_TABLE entries:` comment (L3590) — the v0.74 const-placement precedent; the two quoted entries `'make-parameter': makeParameterFn,` / `'parameter?': parameterQFn,` appended after `'string->date': stringToDateFn,` (L4093 — the table's last entry; 358 → 360); every other const, entry and module helper byte-for-byte. NOTE for the coder: the file is large — a clean Gemma roll is unlikely and a minimal Claude patch with `fallback:true` is the expected landing (the v0.63–v0.74 precedent) |
+| `src/eval.js` | modify — four edits (§v0.75.3/§v0.75.4): `Parameter` appended to the ast.js import at L24; `'parameterize',` appended to `SPECIAL_FORMS` after `'struct',` (L81 → 32 entries); `case 'parameterize': return evalParameterize(expr, frame);` added to the switch after the `struct` case block (L181) AND as the evalGen mirror line after the `case 'struct'` mirror (L1685) — the v0.70 both-evaluators rule; the `Parameter` application branch (§v0.75.3) spliced into BOTH application paths — after the `args` computation (L684, before the `Closure` check L686) in runLoop and after the `args` loop (L1704–1707, before the `Closure` check L1709) in evalGen; `function evalParameterize` (§v0.75.4 — the body lifted out of runLoop, the v0.16 frame-size lesson) inserted after `evalStruct` (ends L991); every other case, function and line byte-for-byte |
+| `test/parameter.test.js` | create — the §v0.75.6 battery (full row list in the workItems brief and the §v0.75.6 table); the `test/struct-mutators.test.js` harness header (the v0.64–v0.74 shape); the v0.29 lesson — state built via `runSource` (`define …`) or direct API calls (`new Parameter(5)`), never `env.set`; the live tree is 124 `.test.js` files → 125 with this file (the v0.51 count lesson) |
+| `examples/v75.sxpr` | create — the §v0.75.7 program (FIXED by the brief — exactly the six lines); header comment pins the 6-line expected stdout (the `;`-comment style of `examples/v74.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.74 spec intact |
+| `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.74 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the two new names are auto-defined with no `bin` change (the §v0.13–§v0.74 precedent); the barrel exports no new const (the consts are module-scope, reached through the table — the `dateFn` precedent); `bin/sxpr.js` L61's echo rule exempts exact `define` and `display` heads — the example's six lines are one silent `define`, three silent `display`s, one echoing `(p 7)` application and one echoing `parameterize` form (both echoes pinned in §v0.75.7), so the example needs no `bin` change (the §5 rule / v0.70–v0.74 precedent) |
+
+### v0.75.1 The `Parameter` class + the `format()` branch (src/ast.js — the v0.68 `Box` class and branch, name-applied)
+
+```js
+export class Parameter {
+  /** @param {Value} value */
+  constructor(value) {
+    this.value = value; // the current value — the Box class's `value` field (L70–75) single-field shape; Racket's parameter cell
+  }
+}
+```
+
+```js
+  if (v instanceof Parameter) return '#<parameter ' + format(v.value) + '>'; // v0.75 — the Box branch's raw-content rendering (`#<box 5>` via `format(v.value)`) applied to the parameter's current value (strings RAW — the v0.61 rule)
+```
+
+The contract:
+
+- **Placement** — the class is inserted after the `Struct` class (L136–142) and before `export class Void {}` (L144): new value classes append chronologically (the v0.68 `Date` / v0.72 `Struct` precedent), and the `format()` branch slots between the `Struct` branch (L167) and the `Void` branch (L168) — `Void` stays last (every shipped version keeps it there).
+- **Class shape** — a single `value` field: the `Box` class's shape (L69–75) minus the `mutable` flag (Racket's parameter cell has no mutability flag; the constructor takes exactly one argument — the `make-parameter` arity, §v0.75.2).
+- **The render** — `#<parameter 7>` — the `Box` branch's `#<box ${format(v.value)}>` shape name-applied; the content renders through `format(v.value)`, so strings are RAW (the v0.61 rule: `#<parameter abc>`, not `#<parameter "abc">`) and nested values render per their own branch (`#<parameter #<box 5>>`).
+- **The `@typedef` union at L2 is NOT extended** (the v0.68–v0.72 precedent — the union stops at `Vector`; `Box`, `Date`, `Struct` and now `Parameter` are all absent from it).
+- **No `parameter-value` accessor** — Racket has none; `(p)` IS the accessor (§v0.75.3).
+
+### v0.75.2 `make-parameter` + `parameter?` — the two consts (src/builtins.js — the `boxFn` arity template + the `predicateQ` factory, name-applied)
+
+```js
+// v0.75 — make-parameter (Racket's make-parameter — the parameter constructor).
+// The v0.50 boxFn inline 'builtin' arity shape (L2113), name-swapped + new Parameter(args[0]).
+const makeParameterFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `make-parameter expects 1 argument, got ${args.length}`);
+  return new Parameter(args[0]);
+};
+
+// v0.75 — parameter? (Racket's parameter? — true iff v is a Parameter). The v0.69
+// exnQFn factory shape (predicateQ('exn?', (v) => v instanceof Exn), L3481), name-applied.
+const parameterQFn = predicateQ('parameter?', (v) => v instanceof Parameter);
+```
+
+The contract (FIXED by the brief):
+
+- **`make-parameter` arity exactly 1** — `builtin: make-parameter expects 1 argument, got N` — the v0.50 `boxFn` inline `'builtin'` arity template (L2113–2116) copied name-applied (`arguments` hardcoded — the v0.73 citation lesson); returns `new Parameter(args[0])` — the ast.js class, reached via the L2 import (the v0.72 eval.js `Struct`-append precedent: `Parameter` goes at the END of the import list).
+- **`parameter?`** — `const parameterQFn = predicateQ('parameter?', (v) => v instanceof Parameter);` — the v0.69 `exnQFn` factory call (L3481) copied name-applied; returns a JS boolean; `display` renders `#t`/`#f` (the v0.3 contract).
+- **Const placement** — after `stringToDateFn` (ends L3588), before the `// BUILTIN_TABLE entries:` comment (L3590) — the v0.74 placement precedent (new consts live immediately above the comment, chronological order).
+- **Table entries** — `'make-parameter': makeParameterFn,` and `'parameter?': parameterQFn,` appended after `'string->date': stringToDateFn,` (L4093) before the closing `};` (L4094) — the table grows **358 → 360** (verified by execution this session: the patched module's `Object.keys(BUILTIN_TABLE).length` → `360`).
+- **Racket divergence (documented)** — Racket's `make-parameter` takes an optional second `guard-proc` argument; the dialect's arity is exactly 1 (the brief's fixed contract; the `boxFn` template hardcodes `1 argument`).
+
+### v0.75.3 Parameter application — `(p)` / `(p v)` in BOTH evaluators (src/eval.js — the v0.70 both-evaluators rule)
+
+The branch, spliced verbatim into both application paths:
+
+```js
+    if (operator instanceof Parameter) {
+      // v0.75 — (p) → the cell's current value; (p v) → store + return the ASSIGNED
+      // value (the set! case's `return value;` at L231 — the v0.73 correction); >1
+      // argument → eval-phase error (the arity-check position the Closure branch uses, L688).
+      if (args.length > 1) {
+        throw new SxprError('eval', `parameter application expects at most 1 argument, got ${args.length}`);
+      }
+      if (args.length === 1) operator.value = args[0]; // in-place store — the Box set! precedent, no copy-on-write
+      return operator.value; // (p) → current value; (p v) → args[0], the assigned value (L231)
+    }
+```
+
+- **Placement (runLoop)** — between the `args` computation (L684) and the `if (operator instanceof Closure)` check (L686): the position the Macro check (L680–682) and the `Closure` check occupy — the operator-kind dispatch order becomes Macro → Parameter → Closure → JS function → zero-arg → `not a function` (L717).
+- **Placement (evalGen)** — the identical branch after the `args` loop (L1704–1707, the `.map cannot host yield*` loop) and before the `Closure` check (L1709) — the v0.70 both-evaluators rule (every application-path behavior must exist in runLoop AND evalGen; the v0.70/v0.71/v0.72/v0.73 mirror precedent). The branch contains no `yield`, so it is legal in the generator (the v0.9 class boundary).
+- **`(p)`** — returns the cell's current value (`operator.value`).
+- **`(p v)`** — in-place store (`operator.value = args[0]`, the `Box` `set!` precedent — no copy-on-write) and returns the **ASSIGNED** value (the `set!` case's `return value;` at L231 — the v0.73 correction; Racket's parameter application also returns the value it set — the two rules coincide).
+- **`(p a b …)`** — `eval: parameter application expects at most 1 argument, got N` — phase `eval` (the error is composed by eval, not a builtin — the `not a function` L717 shape; Racket raises a contract violation here — wording divergence, §v0.75.5).
+- **`(apply p '(7))`** — `eval: apply expects a function, got #<parameter 5>` — `applyFn` checks `Closure`/JS-function and the Parameter branch lives in the eval application paths, not inside `applyFn` (documented divergence — Racket's `apply` works on parameter procedures; deferred, §v0.75.9).
+
+### v0.75.4 `parameterize` — the special form + `evalParameterize` (src/eval.js — the v0.16 named-function lift + the shipped finally-restore precedents)
+
+`SPECIAL_FORMS` (L50–82) gains `'parameterize',` after `'struct',` → **32** entries (the v0.72 `struct`-append precedent — new forms append at the end of the list). The switch (L181) gains `case 'parameterize': return evalParameterize(expr, frame);` after the `struct` case block, and evalGen gains the mirror line after the `case 'struct'` mirror (L1685) — the v0.70 both-evaluators rule. The body lives in the named function, not in runLoop's frame (the v0.16 frame-size lesson — the `evalDefineValues`/`evalWithHandlers`/`evalStruct` lift precedent; the `test/tco.test.js` regression).
+
+```js
+function evalParameterize(expr, frame) {
+  // (parameterize ((p v) …) body…) — v0.75: Racket's parameterize. The body lives
+  // here, not in runLoop's frame (the v0.16 frame-size lesson — the case
+  // 'define-values'/evalDefineValues lift precedent, the v0.70 release; the
+  // tco.test.js regression). The binding operands are evaluated in the OUTER frame
+  // first (the let L270 parallel pattern), each must be a Parameter instance, then
+  // every prior value is saved and stored, the body runs (the with-handlers
+  // L879–881 body shape), and the prior values are restored in a finally block in
+  // reverse order — even if the body raises (the with-output-to-string L593–599 /
+  // resumeFiber L1087–1091 finally precedent). Returns the body's last value (the
+  // evalWithHandlers `return bodyValue;` L894 precedent) — NOT VOID.
+  if (!Array.isArray(expr[1])) {
+    throw new SxprError('eval', `parameterize bindings must be a list of (parameter value) pairs, got ${format(expr[1])}`);
+  }
+  for (const b of expr[1]) {
+    if (!(Array.isArray(b) && b.length === 2)) {
+      throw new SxprError('eval', `parameterize binding must be a (parameter value) pair, got ${format(b)}`);
+    }
+  }
+  if (expr.length < 3) {
+    throw new SxprError('eval', 'parameterize expected a body expression'); // the with-handlers L870–872 template, name-applied
+  }
+  const pairs = [];
+  for (const b of expr[1]) {
+    const param = evalOperand(b[0], frame); // the operand is EVALUATED (Racket's shape) — a symbol resolves via the frame to the Parameter cell
+    if (!(param instanceof Parameter)) {
+      throw new SxprError('eval', `parameterize: expected a parameter, got ${format(param)}`);
+    }
+    pairs.push([param, evalOperand(b[1], frame)]); // value expr evaluated in the OUTER frame — the let L270 parallel pattern (no binding exists yet)
+  }
+  const restore = [];
+  for (const [param, value] of pairs) {
+    restore.push([param, param.value]); // save the prior value BEFORE the store — duplicate params restore in reverse (Racket's stack semantics)
+    param.value = value; // the Box set! in-place store — the Parameter object itself is the binding (no new Environment)
+  }
+  try {
+    let bodyValue = false;
+    for (let i = 2; i < expr.length; i++) {
+      bodyValue = evalOperand(expr[i], frame); // the with-handlers body pattern L879–881 — every body expr via evalOperand, the last is the form's value
+    }
+    return bodyValue; // the evalWithHandlers `return bodyValue;` L894 precedent — NOT VOID
+  } finally {
+    for (let i = restore.length - 1; i >= 0; i--) {
+      restore[i][0].value = restore[i][1]; // reverse-order restore — correct even when the same param is bound twice
+    }
+  }
+}
+```
+
+The contract (FIXED by the brief):
+
+- **Binding validation order** — shape before evaluation: `expr[1]` must be an array → `eval: parameterize bindings must be a list of (parameter value) pairs, got <format(expr[1])>`; every binding must be a 2-element pair → `eval: parameterize binding must be a (parameter value) pair, got <format(b)>`; the form must have a body (`expr.length ≥ 3`) → `eval: parameterize expected a body expression` (the with-handlers L870–872 template name-applied). All three checks run BEFORE any operand is evaluated (the shipped gate order — arity/shape before evaluation).
+- **The parameter operand is EVALUATED** (Racket's shape — a symbol resolves via the frame to the `Parameter` cell); a non-Parameter → `eval: parameterize: expected a parameter, got <format(param)>` (strings RAW — the v0.61 rule).
+- **All value operands evaluate in the OUTER frame BEFORE any store** (the `let` L270 parallel pattern — no binding exists yet when the values are evaluated; a value expression referring to the parameter sees the PRIOR value).
+- **Save → store → body → restore** — each pair's prior value is pushed onto the `restore` stack before its store; the body runs via `evalOperand` (the with-handlers L879–881 body shape); the `finally` block restores in **reverse order** — correct even when the same parameter is bound twice (Racket's stack semantics) — and the restore runs **even if the body raises** (the `with-output-to-string` L593–599 / `resumeFiber` L1087–1091 finally precedents — the Documentation note).
+- **The form's value is the body's last value** (the `evalWithHandlers` `return bodyValue;` L894 precedent) — NOT VOID; Racket's `parameterize` also returns the body's value (the match). A body-less form is an error (above), so `bodyValue`'s `false` initializer is unreachable.
+- **The binding is cell-mutation, not a new `Environment` frame** — the dialect's parameters are mutable cells (the `Box` model); §v0.75.5 documents the divergence from Racket's dynamic binding.
+
+### v0.75.5 Racket divergences (documented)
+
+1. **`make-parameter`'s optional `guard-proc`** — Racket's second argument is omitted; the dialect's arity is exactly 1 (§v0.75.2).
+2. **The >1-argument application error** — Racket raises a contract violation (`procedure ... expects 1 argument`); the dialect throws `eval: parameter application expects at most 1 argument, got N` (the `not a function` L717 error shape — §v0.75.3). `(p)` and `(p v)` match Racket exactly (value / set-and-return).
+3. **Cell mutation vs dynamic binding** — Racket's `parameterize` rebinds dynamically (the old value is invisible to code outside the dynamic extent); the dialect mutates the shared cell and restores it in `finally`. Observable behavior matches for the common case (any code the body calls sees the new value; after the form, the prior value is back), but a body that mutates the cell itself (`(p 3)` inside the body) leaves the mutation visible until the restore overwrites it — the post-form value is still the pre-body value (the §v0.75.6 nested-mutation row).
+4. **`apply` on a parameter** — Racket's `apply` works on parameter procedures; the dialect's `applyFn` checks `Closure`/JS-function → `eval: apply expects a function, got #<parameter 5>` (deferred, §v0.75.9).
+5. **The `current-*` zoo** — Racket's parameterized globals (`current-output-port`, `current-inexact-milliseconds`, `current-namespace`, …) stay plain builtins in the dialect (the `setWriteSink` L593–599 pattern is the closest precedent; deferred, §v0.75.9).
+
+### v0.75.6 Exact-errors table + the test battery (every v0.75 row — all reproduced by execution this session, the temp verify run → `ALL PIN ROWS OK`)
+
+| form | call | message / result |
+|---|---|---|
+| `make-parameter` | `(make-parameter 5)` | a `Parameter`; `format` → `#<parameter 5>` (the §v0.75.1 branch) |
+| `make-parameter` | `(make-parameter)` / `(make-parameter 1 2)` | `builtin: make-parameter expects 1 argument, got 0` / `got 2` (the `boxFn` L2113 template name-applied) |
+| `make-parameter` | `(make-parameter (make-parameter 5))` | a `Parameter` whose value is a `Parameter` — `format` → `#<parameter #<parameter 5>>` (the nested-render row) |
+| `parameter?` | `(parameter? p)` | `#t`; `(parameter? 5)` / `(parameter? "x")` / `(parameter? (box 1))` → `#f` (the `exnQFn` factory shape; `p` defined via `runSource` — the v0.29 lesson) |
+| application | `(p)` | the cell's current value (`5`) |
+| application | `(p 7)` | `7` — the ASSIGNED value (the `set!` L231 precedent); `(p)` after → `7` (the store is visible — the cell mutated in place) |
+| application | `(p 1 2)` | `eval: parameter application expects at most 1 argument, got 2` (phase `eval` — composed by eval, not a builtin; the `not a function` L717 shape) |
+| application (evalGen) | `(p 7)` evaluated through the generator path | the same result via the evalGen mirror branch (the v0.70 both-evaluators rule — the branch is spliced in both application paths) |
+| `parameterize` | `(parameterize ((p 10)) (display (p)))` | prints `10`; the form's value is `10` (the body's last value — the evalWithHandlers L894 precedent); `p` after the form → `#<parameter 7>` (the prior value restored) |
+| `parameterize` | `(parameterize ((p 10)) (p 3) (p))` | the body's last value `3`; after the form, `(p)` → the pre-body value (the restore overwrites the in-body mutation — the §v0.75.5 cell-mutation row) |
+| `parameterize` | nested: `(parameterize ((p 20)) (parameterize ((p 10)) (p)))` | inner body → `10`; after the inner form (still inside the outer body) `(p)` → `20`; after both → the original (the stack-semantics row) |
+| `parameterize` | duplicate binding `(parameterize ((p 10) (p 20)) (p))` | `20`; after the form → the original (the reverse-order restore — the second pair's prior value is the first pair's stored value `10`, then the first pair's prior `5`) |
+| `parameterize` | `(parameterize () )` → `eval: parameterize expected a body expression`; `(parameterize 5 (display 1))` → `eval: parameterize bindings must be a list of (parameter value) pairs, got 5` | the shape-check rows (the with-handlers L870–872 template name-applied; `format` renders the raw operand — the v0.61 rule) |
+| `parameterize` | `(parameterize ((5 1)) (display 1))` | `eval: parameterize: expected a parameter, got 5` (the pair shape passes; the evaluated operand offends) |
+| `parameterize` | `(parameterize ((p)) (display 1))` | `eval: parameterize binding must be a (parameter value) pair, got (p)` (the pair-shape check — `format(b)` renders the raw pair) |
+| `parameterize` | raising body — `(with-handlers ([exn:fail? (lambda (e) 'caught)]) (parameterize ((p 10)) (car 5)))` | `caught`, and `(p)` after → the original value (the `finally` restore runs even when the body raises — the with-output-to-string L593–599 / resumeFiber L1087–1091 precedents) |
+| `parameterize` | as an expression — `(display (parameterize ((p 10)) 42))` | `42` (the form is usable in operand position — the switch case + evalGen mirror both route it to `evalParameterize`) |
+| `apply` | `(apply p '(7))` | `eval: apply expects a function, got #<parameter 5>` (the `applyFn` Closure check — the Parameter branch lives in the eval application paths, not inside `applyFn`; Racket's `apply` works on parameters — deferred row, §v0.75.9) |
+| v0.74 regression | `(date->string (date 2024 1 15 10 30 0 1 15 -300))` | `2024-01-15 10:30:00` (the v0.74 pair re-run in the new file — `dateToStringFn`/`stringToDateFn` byte-identical) |
+| table | `Object.keys(BUILTIN_TABLE).length` | `360` (358 + the two new keys — verified by execution this session) |
+| SPECIAL_FORMS | the extracted list from `src/eval.js` | `32` entries ending `'parameterize'` (31 + the new form — verified by extraction this session) |
+
+The harness is the `test/struct-mutators.test.js` shape: `import test from 'node:test'; import assert from 'node:assert/strict'; import { installGlobals, runSource, SxprError, tokenize, parseAll, evalProgram } from '../src/index.js'; import { Parameter, format } from '../src/ast.js';` + `const sink = []; const env = installGlobals({ write: (s) => sink.push(s) });` + the `run()` and `throws(fn, message, phase)` helpers (the v0.53 lesson — assert `err.phase` and the composed `phase: body` message, never the bare body). The v0.29 lesson — state built via `runSource` (`define p (make-parameter 5)`) or direct `new Parameter(...)` API calls, never `env.set` (`Environment` defines only `define()`/`get()`). Error rows assert phase `'builtin'` (the two const rows) and `'eval'` (the application + parameterize rows). The live tree is 124 `.test.js` files → **125** with this file (the v0.51 count lesson — 124 counted by listing this session).
+
+### v0.75.7 `examples/v75.sxpr` — the program with pinned stdout
+
+The program is FIXED by the brief — exactly these six lines (the §5 echo rule — `bin/sxpr.js` L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is one silent `define`, three silent `display`s, one echoing `(p 7)` application and one echoing `parameterize` form, so `bin/sxpr.js` needs no change and the program is not altered):
+
+```
+(define p (make-parameter 5))
+(display (p))
+(p 7)
+(parameterize ((p 10)) (display (p)))
+(display p)
+(display (parameter? p))
+```
+
+Pinned expected stdout — exactly 6 lines:
+
+```
+5
+7
+10
+10
+#<parameter 7>
+#t
+```
+
+**Pin derivation (the v0.55.10/v0.70–v0.74 lesson applied at authoring time).** Every pinned line was derived by executing the spec's own edits this session (the live v0.74 runtime with the §v0.75.1–§v0.75.4 edits spliced in, via node — the run printed `ALL PIN ROWS OK`; the patched tree's full suite ran 1408/1408 — zero regressions; the checker was written to temp, leaving no new repo dotfiles — the v0.73/v0.74 precedent): line 1 `(define p (make-parameter 5))` — head `define` → silent; `makeParameterFn` returns `new Parameter(5)`. Line 2 `(display (p))` — head `display` → silent return; `(p)` → the cell's current value `5` (the §v0.75.3 zero-arg row); `display` prints `5\n` RAW (the v0.3 contract). Line 3 `(p 7)` — a bare application form → NOT silent → echoes the form's value: the §v0.75.3 one-arg row returns the ASSIGNED value `7` (the `set!` L231 precedent) → `7\n`. Line 4 `(parameterize ((p 10)) (display (p)))` — a bare `parameterize` form → NOT silent → echoes the form's value (the body's last value — the evalWithHandlers L894 precedent); the body `(display (p))` prints `10` (the store is visible inside the body) AND returns its argument `10` (the v0.70 correction), so the line carries BOTH outputs — the display's `10` and the form's echo `10` (the two `10` lines in the pin). Line 5 `(display p)` — silent return; `format(p)` → `#<parameter 7>` (the §v0.75.1 branch; the value is `7` — the line-3 store survived and the line-4 restore put `7` back) → `#<parameter 7>\n`. Line 6 `(display (parameter? p))` — `parameterQFn` → `#t` → `#t\n`.
+
+### v0.75.8 v0.1–v0.74 compatibility matrix
+
+- `test/struct-mutators.test.js` and every v0.72 test: `evalStruct` byte-identical (the new function is inserted after it; the switch case is appended after the `struct` case) → pass.
+- `test/builtins.test.js`: fixed table — two new keys (358 → 360) → pass (the table-shape tests read the live table).
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: two new table names — the dump gains the `(make-parameter builtin)` and `(parameter? builtin)` entries; the test asserts shape (sorted, typed pairs) and reads the live table via `installGlobals`, not a pinned name list (the v0.68/v0.70/v0.74 table-growth precedent) → pass.
+- `test/tco.test.js`: the `parameterize` case body lives in `evalParameterize`, not in runLoop's frame (the v0.16 frame-size lesson — the regression this rule exists for) → pass.
+- The full patched suite ran **1408 tests / 124 files — all pass** this session (the v0.74 truth count; `test/parameter.test.js` takes the tree to **125**).
+- Every other test: `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/` byte-identical → pass.
+
+### v0.75.9 Deferred to future versions (the v0.72.8-style deferral note)
+
+Racket's `current-*` parameter zoo (`current-output-port`, `current-inexact-milliseconds`, `current-namespace`, …) — the dialect's builtins stay plain functions (the `setWriteSink` L593–599 pattern is the closest precedent); `(apply p '(7))` (the `applyFn` Closure-check row, §v0.75.3); `make-parameter`'s optional `guard-proc` argument (§v0.75.2) — NOT taken this version: the brief's fixed feature set is the class + the two-name pair + the application protocol + the one special form.

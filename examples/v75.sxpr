@@ -1,0 +1,17 @@
+; v75.sxpr — v0.75 feature tour (SPEC.md §v0.75)
+; Run: node bin/sxpr.js examples/v75.sxpr
+; Pinned expected stdout — exactly the 6 lines after this comment block
+; (the §5 echo rule, bin/sxpr.js untouched: exact define and display heads are silent; every other top-level form echoes its value — so the (p 7) line echoes 7 and the parameterize form echoes its body's last value 10)
+; 5
+; 7
+; 10
+; 10
+; #<parameter 7>
+; #t
+
+(define p (make-parameter 5))
+(display (p))
+(p 7)
+(parameterize ((p 10)) (display (p)))
+(display p)
+(display (parameter? p))

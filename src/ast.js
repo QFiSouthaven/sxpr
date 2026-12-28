@@ -141,6 +141,13 @@ export class Struct {
   }
 }
 
+export class Parameter {
+  /** @param {Value} value */
+  constructor(value) {
+    this.value = value; // the current value — the Box class's `value` field (L70–75) single-field shape; Racket's parameter cell
+  }
+}
+
 export class Void {}
 export const VOID = new Void();
 
@@ -165,6 +172,7 @@ export function format(v) {
   if (v instanceof Exn) return '#<exn ' + format(v.message) + '>'; // v0.69 — the brief's pinned '#<exn ' + format(this.message) + '>' (this.message = the instance's message field — v.message in format's scope); the Box branch's raw-content rendering (`#<box hi>` via `format(v.value)`) applied to the message — strings render RAW (the v0.61 rule), so the message content IS the rendering between the brackets
   if (v instanceof Values) return v.values.length === 0 ? '#<values>' : '#<values ' + v.values.map(format).join(' ') + '>'; // v0.70 — the Stream branch's ternary shape name-applied: empty → '#<values>'; else '#<values ' + members joined by spaces + '>' — members rendered via format (strings RAW — the v0.61 rule)
   if (v instanceof Struct) return v.fields.length === 0 ? '#<' + v.name + '>' : '#<' + v.name + ' ' + v.fields.map(format).join(' ') + '>'; // v0.72 — the Stream/Values branches' ternary shape name-applied: fieldless → '#<point>'; else '#<point ' + fields joined by spaces + '>' — fields rendered via format (strings RAW — the v0.61 rule)
+  if (v instanceof Parameter) return '#<parameter ' + format(v.value) + '>'; // v0.75 — the Box branch's raw-content rendering (`#<box 5>` via `format(v.value)`) applied to the parameter's current value (strings RAW — the v0.61 rule)
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);
