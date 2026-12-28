@@ -153,6 +153,8 @@ export class InputPort { constructor(content) { this.content = content; this.pos
 export class Eof {}
 export const EOF = new Eof();
 
+export class OutputPort { constructor() { this.content = ''; } }
+
 export class Void {}
 export const VOID = new Void();
 
@@ -180,6 +182,7 @@ export function format(v) {
   if (v instanceof Parameter) return '#<parameter ' + format(v.value) + '>'; // v0.75 — the Box branch's raw-content rendering (`#<box 5>` via `format(v.value)`) applied to the parameter's current value (strings RAW — the v0.61 rule)
   if (v instanceof InputPort) return '#<input-port ' + format(v.position) + ' ' + format(v.content.length) + '>';
   if (v instanceof Eof) return '#<eof>';
+  if (v instanceof OutputPort) return '#<output-port ' + format(v.content.length) + '>';
   if (v instanceof Void) return '#<void>';
   if (typeof v === 'function') return '#<builtin>';
   return String(v);

@@ -113,8 +113,8 @@ test('print ERROR rows (§v0.49.5)', () => {
 test('newline ERROR rows (§v0.49.5)', () => {
   const sink = [];
   const env = installGlobals({ write: (s) => sink.push(s) });
-  throws(() => env.get('newline')([1]), 'builtin: newline expects 0 arguments, got 1');
-  throws(() => runSource('(newline 1)'), 'builtin: newline expects 0 arguments, got 1');
-  throws(() => env.get('newline')([1, 2]), 'builtin: newline expects 0 arguments, got 2');
-  throws(() => runSource('(newline 1 2)'), 'builtin: newline expects 0 arguments, got 2');
+  throws(() => env.get('newline')([1]), 'builtin: newline expects a port, got 1');
+  throws(() => runSource('(newline 1)'), 'builtin: newline expects a port, got 1');
+  throws(() => env.get('newline')([1, 2]), 'builtin: newline expects at most 1 argument, got 2');
+  throws(() => runSource('(newline 1 2)'), 'builtin: newline expects at most 1 argument, got 2');
 });

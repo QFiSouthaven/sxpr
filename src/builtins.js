@@ -1,5 +1,5 @@
 import { SxprError } from './errors.js';
-import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID, Parameter, InputPort, Eof, EOF } from './ast.js';
+import { format, Closure, Sym, Macro, Fiber, Watcher, HashMap, Vector, Box, Bytes, Promise, Keyword, Stream, Date, Exn, Values, Void, VOID, Parameter, InputPort, Eof, EOF, OutputPort } from './ast.js';
 import { Environment } from './env.js';
 import { apply } from './eval.js';
 import { readFileSync, writeFileSync, existsSync, watch, statSync } from 'node:fs';
@@ -2098,13 +2098,17 @@ const printFn = (args) => {
   return VOID; // the v0.47 singleton — Racket's print returns (void)
 };
 
-// v0.49 — newline (Racket's newline — writes '\n' to the sink and returns VOID).
-// Arity exactly 0 (Racket's optional port argument omitted — the dialect has no port
-// values). No type check (no arguments to check):
+// v0.49/v0.77 — newline (Racket's newline — (newline [out])). v0.77 extends the
+// v0.49 const (L2104) in place with Racket's optional port argument (Corrections 1):
+// 0 args → the v0.49 body verbatim (write('\n') to the module sink + VOID); 1 arg →
+// the OutputPort gate (the v0.76 read-line L3616 gate shape, name-applied) + append
+// '\n' + VOID; ≥2 args → the randomFn at-most-1 arity template (L2679), name-applied.
 const newlineFn = (args) => {
-  if (args.length !== 0) throw new SxprError('builtin', `newline expects 0 arguments, got ${args.length}`); // inline arity; the plural follows checkArity's n === 1 ? '' : 's' rule — n is 0, so 'arguments'
-  write('\n'); // the module sink (line 159)
-  return VOID; // the v0.47 singleton — Racket's newline returns (void)
+  if (args.length > 1) throw new SxprError('builtin', `newline expects at most 1 argument, got ${args.length}`); // the randomFn at-most template (L2679), name-applied — replaces the v0.49 inline 'expects 0 arguments' line
+  if (args.length === 0) { write('\n'); return VOID; } // the v0.49 body verbatim — the module sink (L159) + the v0.47 singleton
+  if (!(args[0] instanceof OutputPort)) throw new SxprError('builtin', `newline expects a port, got ${format(args[0])}`); // the v0.76 read-line gate shape (L3616), name-applied
+  args[0].content += '\n';
+  return VOID;
 };
 
 // v0.50 — box (Racket's box — a mutable one-value container; the Racket box family).
@@ -3667,6 +3671,69 @@ const eofFn = (args) => {
 // predicateQ factory (L515), name-applied — the exnQFn (L3481) form.
 const eofQFn = predicateQ('eof?', (v) => v instanceof Eof);
 
+// v0.77 — open-output-string (Racket's open-output-string — an empty string port).
+// The v0.10 hashFn 0-arg shape (L205), name-applied; returns new OutputPort()
+// (the ast.js §v0.77.1 class — content starts as the empty string).
+const openOutputStringFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `open-output-string expects 0 arguments, got ${args.length}`);
+  return new OutputPort();
+};
+
+// v0.77 — output-port? (Racket's output-port? — true iff v is an OutputPort). The
+// v0.14 predicateQ factory (L515), name-applied — the exnQFn (L3481) / eofQFn (L3668) form.
+const outputPortQFn = predicateQ('output-port?', (v) => v instanceof OutputPort);
+
+// v0.77 — get-output-string (Racket's get-output-string — the port's accumulated
+// content). Inline 1-arg arity + the instanceof OutputPort gate (the v0.76 read-line
+// L3616 gate shape, name-applied); returns the content string — the port is NOT
+// drained (Racket's get-output-string on a string port returns the whole content).
+const getOutputStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `get-output-string expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof OutputPort)) throw new SxprError('builtin', `get-output-string expects a port, got ${format(args[0])}`);
+  return args[0].content;
+};
+
+// v0.77 — display-to-port (Racket's display-with-a-port — the dialect names it
+// display-to-port to avoid the shipped `display` entry, the v0.60 lesson applied
+// preemptively). Inline 2-arg arity (the v0.76 read-string L2137 2-arg template,
+// name-applied); the VALUE is never type-checked (the display precedent — display
+// takes any value); the port gate on args[1] (the read-line L3616 gate shape);
+// appends format(args[0]) — the shipped format, strings RAW per the v0.61 rule —
+// and returns VOID (the displayln L2413 VOID-return precedent).
+const displayToPortFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `display-to-port expects 2 arguments, got ${args.length}`);
+  if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `display-to-port expects a port, got ${format(args[1])}`);
+  args[1].content += format(args[0]); // the shipped format — strings RAW (the v0.61 rule); numbers/lists render per the §3 branches
+  return VOID; // the displayln VOID-return precedent (L2413) — display itself returns args[0]; the port variant returns VOID per the brief
+};
+
+// v0.77 — write-string (Racket's write-string — append a string to a port). Inline
+// 2-arg arity + checkString (L106) on the string BEFORE the port gate (the v0.76
+// read-string count-before-port order, name-applied) + the OutputPort gate; appends
+// the RAW string (Racket's write-string writes the string's characters — NOT
+// writeFn's renderArg JSON quoting, §v0.77.3); returns VOID.
+const writeStringFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `write-string expects 2 arguments, got ${args.length}`);
+  checkString('write-string', args[0]); // the string checked BEFORE the port — pinned
+  if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `write-string expects a port, got ${format(args[1])}`);
+  args[1].content += args[0]; // the raw string — no quoting (the write-vs-display rendering split, §v0.77.3)
+  return VOID;
+};
+
+// v0.77 — write-char (Racket's write-char — append one character to a port). The
+// dialect has no char type — the arg is a string checked via checkString (L106),
+// then an exactly-one-character gate (the v0.76 read-char single-UTF-16-code-unit
+// rule, mirrored); the gate order is string → single-char → port (the read-string
+// count-before-port order, name-applied); appends the character; returns VOID.
+const writeCharFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `write-char expects 2 arguments, got ${args.length}`);
+  checkString('write-char', args[0]); // the string checked FIRST — the read-string gate-order precedent
+  if (args[0].length !== 1) throw new SxprError('builtin', `write-char expects a single character, got ${format(args[0])}`); // the v0.76 read-char single-code-unit rule, mirrored
+  if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `write-char expects a port, got ${format(args[1])}`);
+  args[1].content += args[0];
+  return VOID;
+};
+
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
 
@@ -4179,6 +4246,12 @@ export const BUILTIN_TABLE = {
   'read-char': readCharFn,
   'eof': eofFn,
   'eof?': eofQFn,
+  'open-output-string': openOutputStringFn,
+  'output-port?': outputPortQFn,
+  'get-output-string': getOutputStringFn,
+  'display-to-port': displayToPortFn,
+  'write-string': writeStringFn,
+  'write-char': writeCharFn,
 };
 
 export function installGlobals(opts = {}) {

@@ -91,5 +91,5 @@ test('v0.75 parameter regression (§v0.76.4)', () => {
 });
 
 test('table row (§v0.76.4)', () => {
-  assert.strictEqual(Object.keys(BUILTIN_TABLE).length, 366);
+  assert.strictEqual(Object.keys(BUILTIN_TABLE).length, 372);
 });

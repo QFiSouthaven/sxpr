@@ -1,0 +1,23 @@
+; v77.sxpr — v0.77 feature tour (SPEC.md §v0.77)
+; Run: node bin/sxpr.js examples/v77.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (the define line silent; the four write ops echo their VOID returns; the two
+; display lines emit their values raw — the get-output-string row contains the
+; written newline, so line 7 is empty)
+; #<output-port 0>
+; #<void>
+; #<void>
+; #<void>
+; #<void>
+; hello !
+;
+; #<output-port 8>
+
+(define p (open-output-string))
+(display p)
+(display-to-port "hello" p)
+(write-string " " p)
+(write-char "!" p)
+(newline p)
+(display (get-output-string p))
+(display p)

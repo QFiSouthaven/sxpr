@@ -17586,3 +17586,233 @@ def
 ### v0.76.7 Deferred to future versions (the v0.72.8-style deferral note)
 
 Racket's `read`/`read-syntax` (the s-expression reader over a port), `open-input-file` and file ports, `peek-char`/`peek-string`/`peek-line`, `read-line`'s mode argument (§v0.76.3), `char-ready?`/`byte-ready?`, `current-input-port` (the §v0.75.9 `current-*` zoo row), output ports (`open-output-string`/`write`/`display`-to-port) and the port-as-parameter unification — NOT taken this version: the brief's fixed feature set is the two classes + the six-name set + the battery + the example.
+
+## v0.77 — output ports
+
+**Scope.** v0.77's feature set is FIXED at the output-port half of the tier-2 ports family, mirroring v0.76's input half: the `OutputPort` value class plus its `format()` branch (`src/ast.js` — the v0.76 `InputPort` class-and-branch anatomy, name-applied), the seven builtins `open-output-string` / `output-port?` / `get-output-string` / `display-to-port` / `write-string` / `write-char` / `newline` (`src/builtins.js` — six new consts plus the v0.49 `newlineFn` const modified in place, the table **366 → 372** — the brief's 373 corrected, see Corrections 2), `test/output-port.test.js` (the §v0.77.4 battery), `examples/v77.sxpr` (the §v0.77.5 pinned example), and the three test-pin re-pins (`test/port.test.js` newline error rows, `test/parameter.test.js` and `test/input-port.test.js` table counts — the v0.76 `test/parameter.test.js` pin-bump precedent). The names are FIXED: `OutputPort`, `openOutputStringFn`, `outputPortQFn`, `getOutputStringFn`, `displayToPortFn`, `writeStringFn`, `writeCharFn`, `newlineFn` (the last shared with v0.49 — Corrections 1). `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json` and `web/` stay byte-identical to v0.76 (the v0.68/v0.76 builtin+ast shape — no eval.js change, no new special form). `installGlobals` iterating `Object.entries(BUILTIN_TABLE)` auto-defines the six new names with no `bin` change (the §v0.13–§v0.76 precedent); the barrel exports no new const (the `dateFn`/`makeParameterFn`/`openInputStringFn` precedent). NO close ports this version — `close-input-port`/`close-output-port` deferred, the symmetric v0.76 choice (input ports shipped without close).
+
+**Corrections made at authoring time (the v0.44/v0.53/v0.55/v0.60/v0.61–v0.76 correction-history precedent).** **Two corrections this session** (v0.44's cdddr row, v0.53's `Number.isInfinite` row, v0.55.10's merged-line count, v0.60's four-name collision amended c620f6a, v0.61's `x` vs raw-x row, v0.63's two `fallback:true` reads in full, v0.64's green r2 cdea742, v0.65's green r2, v0.66's bff4e89, v0.67's `builtin:` prefix on throws rows, v0.68's `globalThis.Date.now()` shadowing fix, v0.69's ENETUNREACH resume, v0.70's cases-in-BOTH-evaluators row, v0.71's `errors.js` `opts {line, col}` signature, v0.72's L192→L195 line-drift lesson, v0.73's `set!`-returns-the-ASSIGNED-VALUE row, v0.74's two rows (1408 tests / 124 files), v0.75's `Parameter`/`parameterize` Claude patches (green r2, 1422 / 125) and v0.76's three rows (1432 / 126 is the current truth) remain the corrected launches):
+
+1. **The `newline` name collision (the v0.60 lesson — caught by this session's live-table extraction).** The brief's name-collision check asserts all seven v0.77 names are absent from the table; the extraction (`Object.keys(BUILTIN_TABLE)` from the shipped module via node, this session) returns **366** keys and shows six of the seven absent — but **`newline` is PRESENT**, shipped in v0.49 (const `newlineFn` L2104–L2108, table entry `'newline': newlineFn` L4044, pinned by `test/port.test.js` §v0.49.3 value rows and §v0.49.5 error rows). The brief's fixed v0.77 `newline` (arity exactly 1, port gate) cannot be added as a new key without colliding, and the brief's fixed const name `newlineFn` is already taken. Resolution (the master rule — the codebase wins; the v0.73 `set!`-behavior-change precedent): the v0.77 `newline` is the **v0.49 `newlineFn` const modified in place**, extended with Racket's optional-port argument `(newline [out])` — the 0-arg sink path preserved byte-for-byte (the "preserve every table entry" mandate), the 1-arg port path added, and the arity message moved from the v0.49 `expects 0 arguments` line to the `randomFn` at-most-1 template (L2679). `test/port.test.js`'s two §v0.49.5 newline ERROR rows (L116–L119) are re-pinned to the merged const's messages (the v0.76 `test/parameter.test.js` pin-bump precedent); the §v0.49.3 VALUE rows and the `void?` cross-check stay byte-identical.
+2. **The table count** — the brief says "table 366 to 373"; with `newline` already present, the six new keys take the table **366 → 372** (a duplicate `'newline'` key in the object literal would collapse to 372 anyway). The spec pins **372**; `test/parameter.test.js` L102 and `test/input-port.test.js` L94 are bumped `366` → `372` (the v0.76 fixed-count precedent).
+
+Plus three test-tree fixes (not source corrections): the `test/port.test.js` error-row re-pin (Corrections 1) and the two table-count bumps (Corrections 2).
+
+**Name-collision check (the v0.60 lesson — verified against the live table by execution this session).** `Object.keys(BUILTIN_TABLE)` from the shipped module via node → **366** (the v0.76 count confirmed). Of the seven v0.77 names: `open-output-string`, `output-port?`, `get-output-string`, `display-to-port`, `write-string` and `write-char` are **absent** (six confirmed); **`newline` is PRESENT** (v0.49 — Corrections 1). The brief's "all absent" premise is corrected here; the extraction, never a grep of quoted forms. `src/ast.js` exports no `OutputPort` before this version (the file read in full this session — the class list ends `Parameter` L144–149, `InputPort` L151, `Eof`/`EOF` L153–154, `Void`/`VOID` L156–157).
+
+**Files touched by v0.77** (every other path in the tree stays byte-identical to v0.76):
+
+| path | change |
+|---|---|
+| `src/ast.js` | modify — the `OutputPort` class (§v0.77.1) inserted after `export const EOF = new Eof();` (L154) and before `export class Void {}` (L156) — new value classes append chronologically (the v0.68 `Date` / v0.72 `Struct` / v0.75 `Parameter` / v0.76 `InputPort` precedent) and `Void` stays last; the `format()` branch (§v0.77.1) inserted between the `Eof` branch (L182) and the `Void` branch (L183); the `@typedef` union at L2 NOT extended (the v0.68–v0.76 precedent); every other class, branch and line byte-for-byte |
+| `src/builtins.js` | modify — `OutputPort` appended to the ast.js import at L2 (the v0.72/v0.75/v0.76 end-of-list append precedent); the six new consts `openOutputStringFn` + `outputPortQFn` + `getOutputStringFn` + `displayToPortFn` + `writeStringFn` + `writeCharFn` (§v0.77.2) inserted after `eofQFn` (L3668) and before the `// BUILTIN_TABLE entries:` comment (L3670) — the v0.76 placement precedent; the v0.49 `newlineFn` const (L2104–L2108) modified in place per §v0.77.2 / Corrections 1; the six quoted entries appended after `'eof?': eofQFn,` (L4181; 366 → 372); every other const, entry and module helper byte-for-byte |
+| `test/port.test.js` | modify — the two §v0.49.5 newline ERROR rows (L116–L119) re-pinned to the merged const's messages (Corrections 1); the §v0.49.3 VALUE rows and `void?` cross-check byte-identical (the 0-arg path preserved) |
+| `test/parameter.test.js` | modify — the §v0.75.6 table pin L102 `366` → `372` (Corrections 2); every other line byte-identical |
+| `test/input-port.test.js` | modify — the §v0.76.4 table pin L94 `366` → `372` (Corrections 2); every other line byte-identical |
+| `test/output-port.test.js` | create — the §v0.77.4 battery (full row list in the §v0.77.4 table); the `test/input-port.test.js` harness header (the v0.64–v0.76 shape); the v0.29 lesson — ports built via the `open-output-string` API call, never `env.set`; the live tree is 126 `.test.js` files → **127** with this file (the v0.51 count lesson) |
+| `examples/v77.sxpr` | create — the §v0.77.5 program (FIXED — the six-line header comment + exactly the eight code lines); the header pins the 8-line expected stdout (the `;`-comment style of `examples/v76.sxpr`) |
+| `SPEC.md` | modify — this section appended; the v0.1–v0.76 spec intact |
+| `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.76 test and example | **unchanged** — `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the six new names are auto-defined with no `bin` change (the §v0.13–§v0.76 precedent); `bin/sxpr.js` L61's echo rule exempts exact `define` and `display` heads — the example's eight lines are one silent `define`, four echoing write-ops and two silent `display`s, so the example needs no `bin` change (the §5 rule / v0.70–v0.76 precedent) |
+
+### v0.77.1 The `OutputPort` class + the `format()` branch (src/ast.js — the v0.76 `InputPort` class-and-branch anatomy, name-applied)
+
+```js
+export class OutputPort { constructor() { this.content = ''; } }
+```
+
+```js
+  if (v instanceof OutputPort) return '#<output-port ' + format(v.content.length) + '>';
+```
+
+The contract:
+
+- **Placement** — the class is inserted after `export const EOF = new Eof();` (L154) and before `export class Void {}` (L156): new value classes append chronologically (the v0.68 `Date` / v0.72 `Struct` / v0.75 `Parameter` / v0.76 `InputPort` precedent), and the `format()` branch slots between the `Eof` branch (L182) and the `Void` branch (L183) — `Void` stays last (every shipped version keeps it there).
+- **`OutputPort` shape** — ONE field: `content`, the accumulated string, starting as `''` and growing via writes. The constructor takes NO arguments (the brief's fixed `OutputPort()` shape — unlike `InputPort(content)`, the write port's content is built, not supplied). No `position` field — the write side has no read cursor.
+- **The `format()` branch** — renders `#<output-port N>` where N is `format(v.content.length)` — the `InputPort` branch's length component applied to the write side (the brief's fixed branch; the `InputPort` branch renders `position` then `length`, the `OutputPort` branch renders length only — the example pins `#<output-port 0>` and `#<output-port 8>`, confirming length-only).
+- **The `@typedef` union at L2 is NOT extended** (the v0.68–v0.76 precedent — the union stops at `Vector`).
+
+### v0.77.2 The seven builtins (src/builtins.js — the `hashFn`/`predicateQ`/`checkString`/`unboxFn` templates, name-applied)
+
+Six new consts (inserted after `eofQFn` L3668, before the `// BUILTIN_TABLE entries:` comment L3670 — the v0.75/v0.76 placement precedent):
+
+```js
+// v0.77 — open-output-string (Racket's open-output-string — an empty string port).
+// The v0.10 hashFn 0-arg shape (L205), name-applied; returns new OutputPort()
+// (the ast.js §v0.77.1 class — content starts as the empty string).
+const openOutputStringFn = (args) => {
+  if (args.length !== 0) throw new SxprError('builtin', `open-output-string expects 0 arguments, got ${args.length}`);
+  return new OutputPort();
+};
+
+// v0.77 — output-port? (Racket's output-port? — true iff v is an OutputPort). The
+// v0.14 predicateQ factory (L515), name-applied — the exnQFn (L3481) / eofQFn (L3668) form.
+const outputPortQFn = predicateQ('output-port?', (v) => v instanceof OutputPort);
+
+// v0.77 — get-output-string (Racket's get-output-string — the port's accumulated
+// content). Inline 1-arg arity + the instanceof OutputPort gate (the v0.76 read-line
+// L3616 gate shape, name-applied); returns the content string — the port is NOT
+// drained (Racket's get-output-string on a string port returns the whole content).
+const getOutputStringFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `get-output-string expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof OutputPort)) throw new SxprError('builtin', `get-output-string expects a port, got ${format(args[0])}`);
+  return args[0].content;
+};
+
+// v0.77 — display-to-port (Racket's display-with-a-port — the dialect names it
+// display-to-port to avoid the shipped `display` entry, the v0.60 lesson applied
+// preemptively). Inline 2-arg arity (the v0.76 read-string L2137 2-arg template,
+// name-applied); the VALUE is never type-checked (the display precedent — display
+// takes any value); the port gate on args[1] (the read-line L3616 gate shape);
+// appends format(args[0]) — the shipped format, strings RAW per the v0.61 rule —
+// and returns VOID (the displayln L2413 VOID-return precedent).
+const displayToPortFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `display-to-port expects 2 arguments, got ${args.length}`);
+  if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `display-to-port expects a port, got ${format(args[1])}`);
+  args[1].content += format(args[0]); // the shipped format — strings RAW (the v0.61 rule); numbers/lists render per the §3 branches
+  return VOID; // the displayln VOID-return precedent (L2413) — display itself returns args[0]; the port variant returns VOID per the brief
+};
+
+// v0.77 — write-string (Racket's write-string — append a string to a port). Inline
+// 2-arg arity + checkString (L106) on the string BEFORE the port gate (the v0.76
+// read-string count-before-port order, name-applied) + the OutputPort gate; appends
+// the RAW string (Racket's write-string writes the string's characters — NOT
+// writeFn's renderArg JSON quoting, §v0.77.3); returns VOID.
+const writeStringFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `write-string expects 2 arguments, got ${args.length}`);
+  checkString('write-string', args[0]); // the string checked BEFORE the port — pinned
+  if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `write-string expects a port, got ${format(args[1])}`);
+  args[1].content += args[0]; // the raw string — no quoting (the write-vs-display rendering split, §v0.77.3)
+  return VOID;
+};
+
+// v0.77 — write-char (Racket's write-char — append one character to a port). The
+// dialect has no char type — the arg is a string checked via checkString (L106),
+// then an exactly-one-character gate (the v0.76 read-char single-UTF-16-code-unit
+// rule, mirrored); the gate order is string → single-char → port (the read-string
+// count-before-port order, name-applied); appends the character; returns VOID.
+const writeCharFn = (args) => {
+  if (args.length !== 2) throw new SxprError('builtin', `write-char expects 2 arguments, got ${args.length}`);
+  checkString('write-char', args[0]); // the string checked FIRST — the read-string gate-order precedent
+  if (args[0].length !== 1) throw new SxprError('builtin', `write-char expects a single character, got ${format(args[0])}`); // the v0.76 read-char single-code-unit rule, mirrored
+  if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `write-char expects a port, got ${format(args[1])}`);
+  args[1].content += args[0];
+  return VOID;
+};
+```
+
+And the seventh — the v0.49 `newlineFn` const (L2104–L2108) modified in place (Corrections 1; the v0.49 body's `write('\n')`/`return VOID` lines survive verbatim on the 0-arg path):
+
+```js
+// v0.49/v0.77 — newline (Racket's newline — (newline [out])). v0.77 extends the
+// v0.49 const (L2104) in place with Racket's optional port argument (Corrections 1):
+// 0 args → the v0.49 body verbatim (write('\n') to the module sink + VOID); 1 arg →
+// the OutputPort gate (the v0.76 read-line L3616 gate shape, name-applied) + append
+// '\n' + VOID; ≥2 args → the randomFn at-most-1 arity template (L2679), name-applied.
+const newlineFn = (args) => {
+  if (args.length > 1) throw new SxprError('builtin', `newline expects at most 1 argument, got ${args.length}`); // the randomFn at-most template (L2679), name-applied — replaces the v0.49 inline 'expects 0 arguments' line
+  if (args.length === 0) { write('\n'); return VOID; } // the v0.49 body verbatim — the module sink (L159) + the v0.47 singleton
+  if (!(args[0] instanceof OutputPort)) throw new SxprError('builtin', `newline expects a port, got ${format(args[0])}`); // the v0.76 read-line gate shape (L3616), name-applied
+  args[0].content += '\n';
+  return VOID;
+};
+```
+
+The contract (FIXED by the brief, as corrected):
+
+- **`open-output-string`** — arity exactly 0 (`builtin: open-output-string expects 0 arguments, got N` — the v0.10 `hashFn` L205 0-arg shape name-applied) → `new OutputPort()` (the §v0.77.1 class via the L2 import). Racket's `open-output-string` takes no arguments — the dialect matches.
+- **`output-port?`** — `const outputPortQFn = predicateQ('output-port?', (v) => v instanceof OutputPort);` — the v0.14 `predicateQ` factory (L515) copied name-applied (the `exnQFn`/`eofQFn` form); true iff the arg is an `OutputPort` (an `InputPort` is NOT — the two port classes are distinct); returns a JS boolean; `display` renders `#t`/`#f` (the v0.3 contract).
+- **`get-output-string`** — arity exactly 1 + the `instanceof OutputPort` gate (`builtin: get-output-string expects a port, got <format(args[0])>` — the v0.76 `read-line` L3616 gate shape name-applied); returns the accumulated content string (the port is not drained).
+- **`display-to-port`** — arity exactly 2 (value + port); the value is NEVER type-checked (the `display` precedent — display takes any value); the port gate on `args[1]` (`builtin: display-to-port expects a port, got <format(args[1])>`); appends `format(args[0])` — the shipped `format`, strings RAW per the v0.61 rule — to the port and returns VOID (the `displayln` L2413 VOID-return precedent; the shipped `display` returns its ARGUMENT — the port variant returns VOID per the brief).
+- **`write-string`** — arity exactly 2; `checkString` (L106) on the string BEFORE the port gate (the v0.76 `read-string` count-before-port order, name-applied — `(write-string 5 p)` offends the string check, `(write-string "x" 5)` the port gate); appends the raw string; returns VOID.
+- **`write-char`** — arity exactly 2; `checkString` plus an exactly-one-character gate (`builtin: write-char expects a single character, got <format(args[0])>`) then the port gate; appends the character; returns VOID — the v0.76 `read-char` single-UTF-16-code-unit rule mirrored (the dialect has no char type; a one-character string IS the char — the `string->list` L1141 precedent).
+- **`newline`** — the v0.49 const modified in place (Corrections 1): 0 args → the v0.49 sink path verbatim (`write('\n')` + VOID); 1 arg → the port gate + append `'\n'` + VOID; ≥2 args → `builtin: newline expects at most 1 argument, got N` (the `randomFn` L2679 at-most-1 template name-applied).
+- **Table entries** — the six quoted keys appended after `'eof?': eofQFn,` (the table's last entry, L4181) before the closing `};` — the table grows **366 → 372** (verified by execution this session; the brief's 373 corrected per Corrections 2). The `'newline': newlineFn` entry (L4044) keeps its position and name — the const it points at is the modified one.
+
+### v0.77.3 Racket divergences (documented)
+
+1. **`newline`'s merged arity** — the brief pins "arity exactly 1"; the shipped v0.49 `newline` is arity exactly 0. The merged contract is Racket's `(newline [out])` — arity 0 or 1 — preserving the v0.49 0-arg behavior (the "preserve every table entry" mandate; Corrections 1). Racket's 0-arg default is `(current-output-port)`; the dialect's default is the v0.49 module sink (the `current-*` zoo deferral, §v0.75.9).
+2. **`write-string`'s raw append vs `writeFn`'s quoting** — the dialect's `write` (writeFn L2085) renders strings QUOTED via `renderArg` (JSON.stringify) because Racket's `write` emits read syntax; Racket's `write-string` writes the string's CHARACTERS (no quoting), and the dialect's `write-string` follows Racket — raw. The two renderings differ by design (the v0.45 formatFn `~a`/`~s` split precedent).
+3. **`display-to-port`'s name** — Racket's `(display v [out])` is one procedure; the dialect's shipped `display` is the 1-arg sink form, so the port form is named `display-to-port` (the v0.60 lesson applied preemptively — a new name, never a redefinition of the shipped entry).
+4. **`write-char`'s string-as-char** — Racket has a `char?` type; the dialect's chars are one-character strings (the v0.76 `read-char` precedent), gated by `length !== 1`.
+5. **No close ports** — `close-input-port`/`close-output-port` deferred (the symmetric v0.76 choice — input ports shipped without close); a closed-port error state does not exist, so writes to a "closed" port are not an error surface this version.
+6. **`OutputPort` format renders length only** — `#<output-port 8>` (the brief's fixed branch); the `InputPort` branch renders `position` then `length` because the read side has a cursor; the write side has none.
+7. **No `write-to-port`/`print-to-port`** — Racket's `write`/`print` with a port argument are not taken (the brief's fixed set names only `display-to-port` among the display/write family); deferred, §v0.77.7.
+
+### v0.77.4 Exact-errors table + the test battery (every v0.77 row — the throws rows carry the `builtin:` prefix, the v0.67 lesson)
+
+| form | call | message / result |
+|---|---|---|
+| `open-output-string` | `(open-output-string)` | an `OutputPort`; `format` → `#<output-port 0>` (the §v0.77.1 branch); `(open-output-string 5)` → `builtin: open-output-string expects 0 arguments, got 1` (the `hashFn` L205 shape) |
+| `output-port?` | `(output-port? (open-output-string))` → `#t`; `(output-port? 5)` → `#f`; `(output-port? (open-input-string "a"))` → `#f` (an InputPort is NOT an OutputPort); `(output-port?)` / `(output-port? 5 6)` → `builtin: output-port? expects 1 argument, got 0` / `got 2` (the `predicateQ` L515 factory) |
+| `get-output-string` | on a fresh port → `''`; after `(display-to-port "hi" p)` → `'hi'`; `(get-output-string 5)` → `builtin: get-output-string expects a port, got 5`; `(get-output-string)` / `(get-output-string p 5)` → `expects 1 argument, got 0` / `got 2` (the v0.76 read-line gate shape) |
+| `display-to-port` | `(display-to-port "hello" p)` → VOID, port gains `'hello'`; `(display-to-port 5 p)` → VOID, port gains `'5'` (the value is never checked — the display precedent); `(display-to-port "x" 5)` → `builtin: display-to-port expects a port, got 5`; `(display-to-port "x")` / `(display-to-port "x" p 5)` → `expects 2 arguments, got 1` / `got 3` |
+| `write-string` | `(write-string "ab" p)` → VOID, port gains `'ab'` RAW (no quoting — §v0.77.3); `(write-string 5 p)` → `builtin: write-string expects a string, got 5` (the string checked BEFORE the port — the read-string gate order); `(write-string "x" 5)` → `builtin: write-string expects a port, got 5`; `(write-string "x")` / `(write-string "x" p 5)` → `expects 2 arguments, got 1` / `got 3` |
+| `write-char` | `(write-char "!" p)` → VOID, port gains `'!'`; `(write-char "ab" p)` → `builtin: write-char expects a single character, got ab`; `(write-char 5 p)` → `builtin: write-char expects a string, got 5` (checkString first); `(write-char "x" 5)` → `builtin: write-char expects a port, got 5`; `(write-char "x")` / `(write-char "x" p 5)` → `expects 2 arguments, got 1` / `got 3` |
+| `newline` | `(newline)` → VOID + sink `'\n'` (the v0.49 path preserved — Corrections 1); `(newline p)` → VOID, port gains `'\n'`; `(newline 5)` → `builtin: newline expects a port, got 5`; `(newline 1 2)` → `builtin: newline expects at most 1 argument, got 2` (the `randomFn` L2679 template) |
+| format rows | `format(new OutputPort())` / `format(port-after-8-writes)` | `#<output-port 0>` / `#<output-port 8>` (the §v0.77.1 branch — length-only) |
+| source row | `(define p (open-output-string)) (display p)` via `runSource` | the `define` is silent; `(display p)` prints `#<output-port 0>` (the v0.29 lesson — state built via `runSource`, never `env.set`) |
+| v0.76 regression | `(open-input-string "abc")` | `#<input-port 0 3>` (the v0.76 set re-run in the new file — `openInputStringFn` byte-identical) |
+| v0.49 regression | `(newline)` via `env.get('newline')([])` | VOID + sink `'\n'` (the merged const's 0-arg path — the `test/port.test.js` §v0.49.3 rows re-run) |
+| table | `Object.keys(BUILTIN_TABLE).length` | `372` (366 + the six new keys; `'newline'` already present — Corrections 2; `test/parameter.test.js` L102 and `test/input-port.test.js` L94 bumped to match) |
+
+The harness is the `test/input-port.test.js` shape: `import test from 'node:test'; import assert from 'node:assert/strict'; import { installGlobals, runSource, SxprError } from '../src/index.js'; import { OutputPort, format } from '../src/ast.js'; import { BUILTIN_TABLE } from '../src/builtins.js';` + `const env = installGlobals({ write: () => {} });` + the `throws(fn, message, phase = 'builtin')` helper (the v0.53 lesson — assert `err instanceof SxprError`, `err.phase` and the composed `phase: body` message, never the bare body) + the `port()` helper (`env.get('open-output-string')([])` — the v0.29 lesson, ports built via the API, never `env.set`). The live tree is 126 `.test.js` files → **127** with this file (the v0.51 count lesson).
+
+### v0.77.5 `examples/v77.sxpr` — the program with pinned stdout
+
+The program is FIXED — exactly these lines (the §5 echo rule — `bin/sxpr.js` L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is one silent `define`, four echoing write-ops and two silent `display`s, so `bin/sxpr.js` needs no change and the program is not altered):
+
+```
+; v77.sxpr — v0.77 feature tour (SPEC.md §v0.77)
+; Run: node bin/sxpr.js examples/v77.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (the define line silent; the four write ops echo their VOID returns; the two
+; display lines emit their values raw — the get-output-string row contains the
+; written newline, so line 7 is empty)
+; #<output-port 0>
+; #<void>
+; #<void>
+; #<void>
+; #<void>
+; hello !
+;
+; #<output-port 8>
+
+(define p (open-output-string))
+(display p)
+(display-to-port "hello" p)
+(write-string " " p)
+(write-char "!" p)
+(newline p)
+(display (get-output-string p))
+(display p)
+```
+
+Pinned expected stdout — exactly 8 lines:
+
+```
+#<output-port 0>
+#<void>
+#<void>
+#<void>
+#<void>
+hello !
+
+#<output-port 8>
+```
+
+**Pin derivation (the v0.55.10/v0.70–v0.76 lesson applied at authoring time — the spec's own algorithm executed on each line).** Line 1 `(define p (open-output-string))` — head `define` → silent; `openOutputStringFn` returns `new OutputPort()` (content `''`). Line 2 `(display p)` — head `display` → silent echo; `display` writes `format(p)` + `'\n'` → `#<output-port 0>` (the §v0.77.1 branch). Line 3 `(display-to-port "hello" p)` — head `display-to-port` → echoes its return: VOID → `#<void>`; content `'hello'`. Line 4 `(write-string " " p)` — echoes `#<void>`; content `'hello '`. Line 5 `(write-char "!" p)` — echoes `#<void>`; content `'hello !'`. Line 6 `(newline p)` — echoes `#<void>`; content `'hello !\n'` (8 code units). Line 7 `(display (get-output-string p))` — head `display` → silent echo; `display` writes `'hello !\n'` RAW + its own `'\n'` → the text line `hello !` followed by an EMPTY line (the written newline ends the `hello !` line; display's own newline produces the empty line — the v0.3 contract, strings raw). Line 8 `(display p)` — writes `#<output-port 8>` (the §v0.77.1 branch — content length 8). Total: exactly 8 lines, matching the header pin.
+
+### v0.77.6 v0.1–v0.76 compatibility matrix
+
+- `test/port.test.js`: the two §v0.49.5 newline ERROR rows re-pinned to the merged const's messages (Corrections 1); the §v0.49.3 VALUE rows and `void?` cross-check byte-identical (the 0-arg path preserved) → pass.
+- `test/parameter.test.js`: the §v0.75.6 table pin bumped 366 → 372 (the only change — the v0.76 fixed-count precedent) → pass.
+- `test/input-port.test.js`: the §v0.76.4 table pin bumped 366 → 372 (the only change) → pass.
+- `test/builtins.test.js` and every table-shape test: six new keys (366 → 372) — the table-shape tests read the live table (the v0.68–v0.76 table-growth precedent) → pass.
+- `test/cli.test.js`: `bin/sxpr.js` and `package.json` untouched → `sxpr 0.1.0`, the usage text, and the square/fib stdouts unaffected.
+- `test/heap.test.js`: six new table names — the dump gains the six `(name builtin)` entries; the test asserts shape (sorted, typed pairs) and reads the live table via `installGlobals`, not a pinned name list (the v0.68/v0.70/v0.74/v0.75/v0.76 table-growth precedent) → pass.
+- The full patched suite must run green with **127 files** (the v0.76 truth was 1432 tests / 126 files; `test/output-port.test.js` adds the §v0.77.4 rows — the implementer recounts, the v0.51 lesson).
+- Every other test: `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/` byte-identical to v0.76 → pass.
+
+### v0.77.7 Deferred to future versions (the v0.72.8-style deferral note)
+
+Racket's `close-input-port`/`close-output-port` (the brief's fixed choice — the symmetric v0.76 deferral), `write-to-port`/`print-to-port` (Racket's `write`/`print` with a port argument — §v0.77.3 row 7), `current-output-port` (the §v0.75.9 `current-*` zoo row), file output ports (`open-output-file`), the port-as-parameter unification (ports as `Parameter` cells — ties to v0.75), a unified `port?` predicate over `InputPort`/`OutputPort`, and byte ports — NOT taken this version: the brief's fixed feature set is the one class + the seven-name set (six new keys + the merged `newline`) + the battery + the example.
