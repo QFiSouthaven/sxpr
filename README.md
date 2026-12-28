@@ -1,8 +1,8 @@
 # Sxpr
 
-**A zero-dependency Lisp whose value model is the AST — 17 value classes, 372 builtins, and 1,444 passing tests across 77 versions.**
+**A zero-dependency Lisp whose value model is the AST — 17 value classes, 375 builtins, and 1,454 passing tests across 78 versions.**
 
-From v0.1 to v0.77: 127 test files, 81 examples and 372 builtins in a pure Node.js ESM Lisp with zero dependencies, built continuously by a two-agent pipeline.
+From v0.1 to v0.78: 128 test files, 82 examples and 375 builtins in a pure Node.js ESM Lisp with zero dependencies, built continuously by a two-agent pipeline.
 
 **Live demo:** [https://qfisouthaven.github.io/sxpr/](https://qfisouthaven.github.io/sxpr/) — the browser playground, running the same `src/index.js` as the CLI.
 
@@ -15,7 +15,7 @@ Sxpr is a Lisp written in pure Node.js ESM with zero dependencies — no package
 ```sh
 git clone https://github.com/QFiSouthaven/sxpr.git
 cd sxpr
-node bin/sxpr.js examples/v77.sxpr
+node bin/sxpr.js examples/v78.sxpr
 ```
 
 Run the test suite (Node's own runner, no test framework installed):
@@ -152,11 +152,12 @@ Every version, one line each, from the SPEC headings:
 | v0.75 | parameters (Parameter class, make-parameter/parameter?, parameterize) |
 | v0.76 | input ports (InputPort class, open-input-string/read-line/read-string/read-char, eof/eof?) |
 | v0.77 | output ports (OutputPort class, open-output-string/output-port?/get-output-string, display-to-port/write-string/write-char, newline port arg) |
+| v0.78 | port close (close-input-port/close-output-port, port?, closed fields + closed-checks) |
 
 ## Testing
 
-- **1,444 passing tests across 127 test files**, run by `node --test` with `node:test` + `node:assert/strict` — zero test-framework dependencies.
-- **81 example programs**, each with its stdout pinned byte-for-byte in the spec; the examples are the contract, not decoration.
+- **1,454 passing tests across 128 test files**, run by `node --test` with `node:test` + `node:assert/strict` — zero test-framework dependencies.
+- **82 example programs**, each with its stdout pinned byte-for-byte in the spec; the examples are the contract, not decoration.
 - **Adversarial verification:** every version's implementation is checked against its spec section before it is accepted — the verifier's job is to find where the code diverges from the pinned contract (exact error strings, exact stdout), not to confirm it runs.
 
 ## Build method
