@@ -2,17 +2,17 @@
 ; Exercises: variadic +, fractional division, unary - and /, = and <,
 ; the "only #f is falsy" rule, and the CLI echo rule for bare non-define/display forms (§5).
 ;
-; expected stdout — note: file mode runs evalProgram to completion before the
-; echo loop (SPEC §5), so the four display lines print first and the four
-; echoed bare-form results follow, regardless of source order:
-; #t
-; #f
-; yes
-; #f
+; expected stdout — the CLI echoes per-form in source order (the v0.3 echo
+; implementation in bin/sxpr.js): bare forms echo their value, display lines
+; print their argument:
 ; 6
 ; 2.5
 ; -10
 ; 0.125
+; #t
+; #f
+; yes
+; #f
 
 (+ 1 2 3)                      ; 6   — variadic fold, echoed (bare form, not define/display)
 (/ 10 4)                       ; 2.5 — IEEE-754 double via JS Number
