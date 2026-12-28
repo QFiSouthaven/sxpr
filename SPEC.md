@@ -17816,3 +17816,207 @@ hello !
 ### v0.77.7 Deferred to future versions (the v0.72.8-style deferral note)
 
 Racket's `close-input-port`/`close-output-port` (the brief's fixed choice — the symmetric v0.76 deferral), `write-to-port`/`print-to-port` (Racket's `write`/`print` with a port argument — §v0.77.3 row 7), `current-output-port` (the §v0.75.9 `current-*` zoo row), file output ports (`open-output-file`), the port-as-parameter unification (ports as `Parameter` cells — ties to v0.75), a unified `port?` predicate over `InputPort`/`OutputPort`, and byte ports — NOT taken this version: the brief's fixed feature set is the one class + the seven-name set (six new keys + the merged `newline`) + the battery + the example.
+
+## v0.78 — port close
+
+**Scope.** The close pair that v0.76 and v0.77 both deferred — §v0.76.7 named `close-input-port`, §v0.77.7 named `close-input-port`/`close-output-port` *and* "a unified `port?` predicate over `InputPort`/`OutputPort`" — shipped together, completing the tier-2 ports family. The fixed feature set: a `closed` field on both port classes (§v0.78.1, `format()` unchanged); three builtins `close-input-port`, `close-output-port`, `port?` (§v0.78.2 — three new consts, table 372 → 375); six in-place closed-check insertions into the existing port consumers (§v0.78.2); `test/port-close.test.js` (§v0.78.4); `examples/v78.sxpr` (§v0.78.5); and three test-pin bumps (parameter/input-port/output-port, 372 → 375, §v0.78.6). The function names are fixed by the brief: `closeInputPortFn`, `closeOutputPortFn`, `portQFn`. No `src/eval.js` change and no new special form — the v0.68/v0.76/v0.77 builtin+ast shape; `installGlobals` iterates `Object.entries(BUILTIN_TABLE)`, so the three new names are auto-defined with no `bin/sxpr.js` change (the §v0.13–§v0.77 precedent), and the barrel exports no new const.
+
+**Corrections made at authoring time.** **Zero corrections this session.** The v0.44 → v0.77 chain (v0.53 — JS has no `Number.isInfinite`; v0.55 — pin miss; v0.60 — one-builtin-under-five-name headline; v0.67 — throws rows need the `builtin:` prefix; v0.72 — cite CURRENT line numbers, the L192→L195 drift; v0.77 — the seven-entry brief became six-new-plus-one-extended, the codebase-wins rule) remains the corrected-launch record. Every brief premise was verified against the live codebase this session; one line-number drift is documented below (the v0.72 lesson applied).
+
+**Name-collision check (the v0.60 lesson — extracted from the live table, never a grep of quoted forms).** `Object.keys(BUILTIN_TABLE)` executed against the shipped `src/builtins.js` this session → **372** (the v0.77 count confirmed). `close-input-port` → **absent**. `close-output-port` → **absent**. `port?` → **absent**. All three names are free, and the const names `closeInputPortFn`, `closeOutputPortFn`, `portQFn` are likewise absent from the module. The table grows **372 → 375**.
+
+**Line-drift note (the v0.72 lesson applied at authoring time).** The brief cites "the v0.76 read-line gate shape (builtins.js L3616)" — the v0.76-era position. The v0.77 `newlineFn` merge (L2101–L2112) added two lines above it, and the current shipped `readLineFn` const sits at **L3618** with its gate at **L3620**. Every line number in this section is the CURRENT shipped position; the brief's L3616 is noted here once and not repeated.
+
+**Files touched by v0.78**
+
+| file | action | what changes |
+|---|---|---|
+| `src/ast.js` | modify | the `closed` field added to the `InputPort` constructor (L151) and the `OutputPort` constructor (L156), each initialized `false` (§v0.78.1); `format()` UNCHANGED — every branch byte-identical (§v0.78.3 row 1); every other class and line byte-for-byte |
+| `src/builtins.js` | modify | the three new consts `closeInputPortFn` + `closeOutputPortFn` + `portQFn` (§v0.78.2) inserted after `writeCharFn` (L3728–L3735) and before the `// BUILTIN_TABLE entries:` comment (L3737) — the v0.75–v0.77 placement precedent; the six in-place closed-check insertions (§v0.78.2 table), one line each, every other line of each body byte-identical; the three quoted entries appended after `'write-char': writeCharFn,` (L4254; 372 → 375); the import line (L2) already imports `InputPort` and `OutputPort` — no import change; every other const, entry and helper byte-for-byte |
+| `test/parameter.test.js` | modify | the §v0.75.6 table pin L102 `372` → `375`; every other line byte-identical (§v0.78.6) |
+| `test/input-port.test.js` | modify | the §v0.76.4 table pin L94 `372` → `375`; every other line byte-identical (§v0.78.6) |
+| `test/output-port.test.js` | modify | the §v0.77.4 table pin L23 `372` → `375`; every other line byte-identical (§v0.78.6) |
+| `test/port-close.test.js` | create | the §v0.78.4 battery; the `test/output-port.test.js` harness header (the v0.64–v0.77 shape); the v0.29 lesson — ports built via API calls, never `env.set`; the live tree is 127 `.test.js` files → **128** with this file (the v0.51 count lesson) |
+| `examples/v78.sxpr` | create | the §v0.78.5 program (FIXED — the six-line `;` header comment + exactly the ten code lines); the header pins the 8-line expected stdout (the `examples/v77.sxpr` style) |
+| `SPEC.md` | modify | this section appended; the v0.1–v0.77 spec intact |
+| `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/`, every other v0.1–v0.77 test and example | **unchanged** | byte-identical to v0.77 |
+
+### v0.78.1 The `closed` field on both port classes (src/ast.js — the Watcher L50 precedent; `format()` unchanged)
+
+```js
+export class InputPort { constructor(content) { this.content = content; this.position = 0; this.closed = false; } }
+
+export class OutputPort { constructor() { this.content = ''; this.closed = false; } }
+```
+
+- **Placement.** The field is added inside each existing constructor; the class positions (L151 / L156), the `Eof`/`EOF` pair (L153–L154), the `Void`/`VOID` pair (L158–L159) and every other class stay byte-identical.
+- **The `closed` field.** A boolean initialized `false`, set to `true` by the matching close builtin and never reset — close is one-way (no reopen; §v0.78.7). The shipped precedent for a boolean `closed` field on a value class is the v0.11 `Watcher` class (ast.js L50, `this.closed = false;`).
+- **`format()` UNCHANGED.** The `InputPort` branch (L183) and the `OutputPort` branch (L185) are byte-identical: a closed port renders exactly as an open one (`#<input-port 0 2>` / `#<output-port 2>`), because `content` and `position` survive closing untouched — the documented divergence from Racket (§v0.78.3 row 1).
+- The `@typedef` union at L2 is NOT extended (the v0.68–v0.77 precedent).
+
+### v0.78.2 The three new builtins + the six in-place closed-check insertions (src/builtins.js)
+
+The three new consts, inserted after `writeCharFn` (L3728–L3735) and before the `// BUILTIN_TABLE entries:` comment (L3737) — the v0.75/v0.76/v0.77 placement precedent:
+
+```js
+// v0.78 — close-input-port (Racket's close-input-port). The v0.76 read-line
+// inline-arity template (L3618, name-applied) + the instanceof InputPort gate
+// (the unboxFn L2131 shape — the gate noun names the class the name names:
+// 'an input port', so an OutputPort arg is rejected) + the watch-close
+// already-closed check (L3924 shape, name-applied) + closed = true + VOID (the
+// v0.47 singleton).
+const closeInputPortFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `close-input-port expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `close-input-port expects an input port, got ${format(args[0])}`);
+  if (args[0].closed) throw new SxprError('builtin', 'close-input-port: port is already closed');
+  args[0].closed = true;
+  return VOID;
+};
+
+// v0.78 — close-output-port (Racket's close-output-port). The closeInputPortFn
+// shape, class-swapped: the instanceof OutputPort gate ('an output port' — an
+// InputPort arg is rejected) + the double-close check + closed = true + VOID.
+const closeOutputPortFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `close-output-port expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof OutputPort)) throw new SxprError('builtin', `close-output-port expects an output port, got ${format(args[0])}`);
+  if (args[0].closed) throw new SxprError('builtin', 'close-output-port: port is already closed');
+  args[0].closed = true;
+  return VOID;
+};
+
+// v0.78 — port? (Racket's port?). The v0.69 predicateQ factory (L515),
+// name-applied — the first predicate spanning two value classes (every prior
+// predicateQ call tests exactly one class); the format() branches stay
+// separate — port? unifies the question, not the rendering.
+const portQFn = predicateQ('port?', (v) => v instanceof InputPort || v instanceof OutputPort);
+```
+
+- **`close-input-port`** — arity exactly 1 (`builtin: close-input-port expects 1 argument, got N` — the read-line L3618 inline arity template, name-applied); the `instanceof InputPort` gate (`builtin: close-input-port expects an input port, got <format(v)>` — the `unboxFn` L2131 gate shape; an `OutputPort` arg is rejected with `got #<output-port 0>`); double-close throws `builtin: close-input-port: port is already closed` (the `watch-close` L3924 / `set-box!` L2143 state-check shape, name-applied); sets `closed = true`; returns `VOID` (the v0.47 singleton — Racket's `close-input-port` returns `(void)`).
+- **`close-output-port`** — symmetric: the `instanceof OutputPort` gate ('an output port'; an `InputPort` arg is rejected with `got #<input-port 0 2>`); double-close `builtin: close-output-port: port is already closed`; sets `closed = true`; returns `VOID`.
+- **`port?`** — `predicateQ('port?', (v) => v instanceof InputPort || v instanceof OutputPort)` — the v0.69 factory (L515) copied name-applied; returns a JS boolean (`display` renders `#t`/`#f`, the v0.3 contract); an `Eof` value is NOT a port (`(port? (eof))` → `#f`).
+- **Table entries** — the three quoted keys appended after `'write-char': writeCharFn,` (L4254) before the closing `};` (L4255): `'close-input-port': closeInputPortFn,`, `'close-output-port': closeOutputPortFn,`, `'port?': portQFn,` — the table grows **372 → 375**.
+
+The six in-place closed-check insertions — one line per existing const, placed immediately after each const's existing port gate; every other line of each body byte-identical (the v0.77 `newlineFn` in-place-extension precedent, now applied as a one-line insertion):
+
+| const | current lines | inserted line |
+|---|---|---|
+| `readLineFn` | L3618–L3629 | `if (args[0].closed) throw new SxprError('builtin', 'read-line: port is closed'); // v0.78` — after the gate L3620 |
+| `readStringFn` | L3638–L3649 | `if (port.closed) throw new SxprError('builtin', 'read-string: port is closed'); // v0.78` — after the gate L3642, using the destructured `port` (L3641) |
+| `readCharFn` | L3653–L3661 | `if (args[0].closed) throw new SxprError('builtin', 'read-char: port is closed'); // v0.78` — after the gate L3655 |
+| `displayToPortFn` | L3703–L3708 | `if (args[1].closed) throw new SxprError('builtin', 'display-to-port: port is closed'); // v0.78` — after the gate L3705 |
+| `writeStringFn` | L3715–L3721 | `if (args[1].closed) throw new SxprError('builtin', 'write-string: port is closed'); // v0.78` — after the port gate L3718 |
+| `writeCharFn` | L3728–L3735 | `if (args[1].closed) throw new SxprError('builtin', 'write-char: port is closed'); // v0.78` — after the port gate L3732 |
+
+- **Gate order per consumer (pinned):** arity → value checks (`checkString` / `checkNumberB` / single-char) → port gate → **closed-check** → body. The closed-check precedes every body branch, so `(read-string 0 closedPort)` throws (the v0.76 `count === 0` → `''` branch is unreachable on a closed port — the state check wins, the `set-box!` immutable-box precedent).
+- **Exemptions (FIXED by the brief).** `getOutputStringFn` (L3690) does NOT check closed — Racket's `get-output-string` works on closed string ports (returns the accumulated content; §v0.78.3 row 2). `newlineFn`'s 1-arg port path (L2106–L2112) does NOT check closed — the brief's six insertions name only the read/write consumers; `(newline closedOut)` appends `'\n'` and returns VOID (Racket would error — §v0.78.3 row 3); the 0-arg sink path (L2108) is untouched.
+
+### v0.78.3 Divergences from Racket (documented)
+
+1. **Closed-port rendering.** Racket renders a closed port differently from an open one; the dialect's `format()` is unchanged — a closed port renders exactly as an open one (`#<input-port 0 2>` / `#<output-port 2>`), because `content`/`position` survive closing untouched (the brief's fixed choice).
+2. **`get-output-string` on a closed port works** (Racket parity) — the only port consumer that does not check `closed` among the read/write family.
+3. **`newline` on a closed OutputPort** appends `'\n'` and returns VOID (the brief's six insertions exclude `newlineFn`); Racket raises.
+4. **Gate-noun lineage.** The close pair's gate nouns are class-specific ('an input port' / 'an output port' — the `unboxFn` 'a box' pattern: the gate names the class the builtin's name names), while the v0.76 read-* family keeps its bare 'a port' wording byte-identical (the v0.76 correction 3).
+5. **`(port? (eof))` → `#f`** — the `Eof` singleton and `VOID` are not ports.
+6. **No `current-input-port`/`current-output-port`** (the §v0.75.9 zoo row) — closing is per-port only.
+
+### v0.78.4 Exact-errors table + the test battery (throws rows carry the `builtin:` prefix — the v0.67 lesson)
+
+| form | call | message / result |
+|---|---|---|
+| `close-input-port` | on an open port | `VOID`; `closed === true`; `format` unchanged `#<input-port 0 2>` (the §v0.78.1 unchanged branch) |
+| `close-input-port` | again on the same port | `builtin: close-input-port: port is already closed` (the watch-close L3924 shape) |
+| `close-input-port` | `(close-input-port 5)` | `builtin: close-input-port expects an input port, got 5` |
+| `close-input-port` | an `OutputPort` arg | `builtin: close-input-port expects an input port, got #<output-port 0>` (the cross-class rejection) |
+| `close-input-port` | `(close-input-port)` / `(close-input-port p 5)` | `builtin: close-input-port expects 1 argument, got 0` / `got 2` (the read-line L3618 arity template) |
+| `close-output-port` | symmetric rows | VOID + `closed === true` + `format` unchanged `#<output-port 2>`; double-close `builtin: close-output-port: port is already closed`; `(close-output-port 5)` → `builtin: close-output-port expects an output port, got 5`; an `InputPort` arg → `... got #<input-port 0 2>`; arity rows `got 0` / `got 2` |
+| `port?` | `(port? (open-output-string))` / `(port? (open-input-string "a"))` | `#t` / `#t` (the first two-class predicate) |
+| `port?` | `(port? 5)` / `(port? (void))` / `(port? (eof))` | `#f` / `#f` / `#f` |
+| `port?` | `(port?)` / `(port? 5 6)` | `builtin: port? expects 1 argument, got 0` / `got 2` (the predicateQ L515 factory) |
+| closed consumers | `(read-line closedIn)` / `(read-char closedIn)` | `builtin: read-line: port is closed` / `builtin: read-char: port is closed` |
+| closed consumers | `(read-string 1 closedIn)` / `(read-string 0 closedIn)` | `builtin: read-string: port is closed` both (the closed-check precedes the count-0 branch) |
+| closed consumers | `(display-to-port "x" closedOut)` / `(write-string "x" closedOut)` / `(write-char "x" closedOut)` | `builtin: display-to-port: port is closed` / `builtin: write-string: port is closed` / `builtin: write-char: port is closed` |
+| exempt consumers | `(get-output-string closedOut)` | the accumulated content (works — Racket parity, §v0.78.3 row 2) |
+| exempt consumers | `(newline closedOut)` | VOID + content gains `'\n'` (no check — §v0.78.3 row 3); the 0-arg `(newline)` sink path byte-identical |
+| format rows | `format(closedInputPort)` / `format(closedOutputPort)` | `#<input-port 0 2>` / `#<output-port 2>` — identical to the open rendering (§v0.78.1) |
+| source row | `(define p (open-output-string)) (write-string "hi" p) (close-output-port p)` via `runSource` | the `define` is silent; the write and close lines echo `#<void>` (the v0.29 lesson — state built via `runSource` / direct API calls, never `env.set`) |
+| v0.77 regression | `(open-output-string)` | `#<output-port 0>` (the v0.77 set re-run — `openOutputStringFn` byte-identical apart from the §v0.78.2 insertion) |
+| v0.76 regression | `(open-input-string "abc")` | `#<input-port 0 3>` (the v0.76 set re-run) |
+| table | `Object.keys(BUILTIN_TABLE).length` | `375` (372 + the three new keys — the v0.76/v0.77 fixed-count precedent) |
+
+**Harness.** The `test/output-port.test.js` header shape (the v0.64–v0.77 template): `import test from 'node:test'`, `import assert from 'node:assert/strict'`, `installGlobals({ write: () => {} })`, the `throws(fn, message, phase = 'builtin')` helper (the v0.67 lesson — `SxprError` composes `phase: body`), and port builders `env.get('open-input-string')(['ab'])` / `env.get('open-output-string')([])` (the v0.29 lesson — never `env.set`). The live tree is 127 `.test.js` files → **128** with this file (the v0.51 count lesson).
+
+### v0.78.5 examples/v78.sxpr — the program with pinned stdout
+
+The program is FIXED — exactly these lines (the §5 echo rule, `bin/sxpr.js` L61 — echoes every top-level form EXCEPT exact `define` and `display` heads; the program is two silent `define`s, one echoing `write-string` line, two echoing `close` lines and five silent `display`s, so `bin/sxpr.js` needs no change and the program is not altered):
+
+```
+; v78.sxpr — v0.78 feature tour (SPEC.md §v0.78)
+; Run: node bin/sxpr.js examples/v78.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (the two define lines silent; the two close lines echo their VOID returns;
+; the four display lines emit their values raw)
+; #<output-port 0>
+; #<void>
+; #<output-port 2>
+; #<void>
+; #t
+; #t
+; #<void>
+; #f
+
+(define p (open-output-string))
+(display p)
+(write-string "hi" p)
+(display p)
+(close-output-port p)
+(display (port? p))
+(define q (open-input-string "ab"))
+(display (port? q))
+(close-input-port q)
+(display (port? 5))
+```
+
+Pinned expected stdout — exactly 8 lines:
+
+```
+#<output-port 0>
+#<void>
+#<output-port 2>
+#<void>
+#t
+#t
+#<void>
+#f
+```
+
+**Pin derivation (the v0.55.10 / v0.70–v0.77 lesson applied at authoring time — the spec's own algorithm executed on each line).**
+1. `(define p (open-output-string))` — head `define` → **silent**; `openOutputStringFn` returns `new OutputPort()` (content `''`, `closed` `false`).
+2. `(display p)` — head `display` → silent echo; `display` writes `format(p)` + `'\n'` → **`#<output-port 0>`** (the L185 branch).
+3. `(write-string "hi" p)` — head `write-string` → echoes its return: VOID → **`#<void>`**; content `'hi'`.
+4. `(display p)` — writes **`#<output-port 2>`** (content length 2).
+5. `(close-output-port p)` — echoes VOID → **`#<void>`**; `p.closed = true`.
+6. `(display (port? p))` — `portQFn` → true (a closed OutputPort is still an OutputPort — §v0.78.2) → **`#t`**.
+7. `(define q (open-input-string "ab"))` — head `define` → **silent**.
+8. `(display (port? q))` — `portQFn` → true → **`#t`**.
+9. `(close-input-port q)` — echoes VOID → **`#<void>`**.
+10. `(display (port? 5))` — `portQFn(5)` → false → **`#f`**.
+
+Total: exactly 8 lines, matching the header pin. (The header comment is quoted verbatim from the brief; its parenthetical names the two `close` echoes and four of the five `display` values — the derivation above is the executable truth over all ten forms.)
+
+### v0.78.6 v0.1–v0.77 compatibility matrix
+
+| file | action | effect |
+|---|---|---|
+| `test/parameter.test.js` | modify | §v0.75.6 pin L102 `372` → `375` → pass |
+| `test/input-port.test.js` | modify | §v0.76.4 pin L94 `372` → `375` → pass |
+| `test/output-port.test.js` | modify | §v0.77.4 pin L23 `372` → `375` → pass |
+| `test/builtins.test.js` + every table-shape test | unchanged | reads the live table (372 → 375) → pass |
+| `test/cli.test.js` | unchanged | `bin/sxpr.js` + `package.json` untouched → pass |
+| `test/heap.test.js` | unchanged | the dump gains three `(name builtin)` entries; the test reads the live table (the v0.68–v0.77 table-growth precedent) → pass |
+| the six modified consumer consts | — | every existing row in `test/input-port.test.js` and `test/output-port.test.js` re-runs green: the closed-check only fires when `closed === true`, and no prior test closes a port (the v0.77 `newlineFn` in-place precedent — the merged const keeps every prior row green) |
+| every other test | unchanged | `src/eval.js`, `src/errors.js`, `src/lexer.js`, `src/parser.js`, `src/env.js`, `src/index.js`, `bin/sxpr.js`, `package.json`, `web/` byte-identical to v0.77 → pass |
+| suite total | — | the v0.77 truth is 1444 tests / 127 files; `test/port-close.test.js` adds the §v0.78.4 battery → **128 files**; the implementer recounts (the v0.51 lesson) |
+
+### v0.78.7 Deferred to future versions (the v0.72.8-style deferral note)
+
+File ports (`open-input-file` / `open-output-file` — closed-file ports), byte ports, `input-port?`/`output-port?` beyond the unified `port?`, `read-line`'s mode argument (§v0.76.3), `peek-char`/`peek-string`/`peek-line`, `char-ready?`/`byte-ready?`, `write-to-port`/`print-to-port` (§v0.77.3 row 7), `current-input-port`/`current-output-port` (the §v0.75.9 zoo row + the v0.75/v0.77 port-as-parameter row), re-opening a closed port (the dialect's close is one-way — no reopen), and ports as `Parameter` cells (the v0.75 tie) — NOT taken this version: the brief's fixed feature set is the two `closed` fields + the three-name close pair + the six in-place closed-checks + the battery + the example.

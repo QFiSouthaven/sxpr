@@ -1,0 +1,24 @@
+; v78.sxpr — v0.78 feature tour (SPEC.md §v0.78)
+; Run: node bin/sxpr.js examples/v78.sxpr
+; Pinned expected stdout — exactly the 8 lines after this comment block
+; (the two define lines silent; the two close lines echo their VOID returns;
+; the four display lines emit their values raw)
+; #<output-port 0>
+; #<void>
+; #<output-port 2>
+; #<void>
+; #t
+; #t
+; #<void>
+; #f
+
+(define p (open-output-string))
+(display p)
+(write-string "hi" p)
+(display p)
+(close-output-port p)
+(display (port? p))
+(define q (open-input-string "ab"))
+(display (port? q))
+(close-input-port q)
+(display (port? 5))

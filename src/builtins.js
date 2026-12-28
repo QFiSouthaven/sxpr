@@ -3618,6 +3618,7 @@ const openInputStringFn = (args) => {
 const readLineFn = (args) => {
   if (args.length !== 1) throw new SxprError('builtin', `read-line expects 1 argument, got ${args.length}`);
   if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `read-line expects a port, got ${format(args[0])}`);
+  if (args[0].closed) throw new SxprError('builtin', 'read-line: port is closed'); // v0.78
   const port = args[0];
   if (port.position >= port.content.length) return EOF; // end-of-input → the Eof singleton
   const line = /^[^\n\r]*/.exec(port.content.slice(port.position))[0]; // chars up to the next \n or \r — may be empty
@@ -3640,6 +3641,7 @@ const readStringFn = (args) => {
   checkNumberB('read-string', args[0]); // count checked BEFORE the port — pinned
   const [count, port] = args;
   if (!(port instanceof InputPort)) throw new SxprError('builtin', `read-string expects a port, got ${format(port)}`);
+  if (port.closed) throw new SxprError('builtin', 'read-string: port is closed'); // v0.78
   if (count === 0) return ''; // count 0 → '' — even at end-of-input
   if (count < 0) { const whole = port.content; port.position = port.content.length; return whole; } // count < 0 → the whole content, port drained (§v0.76.3)
   if (port.position >= port.content.length) return EOF; // end-of-input → the Eof singleton
@@ -3653,6 +3655,7 @@ const readStringFn = (args) => {
 const readCharFn = (args) => {
   if (args.length !== 1) throw new SxprError('builtin', `read-char expects 1 argument, got ${args.length}`);
   if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `read-char expects a port, got ${format(args[0])}`);
+  if (args[0].closed) throw new SxprError('builtin', 'read-char: port is closed'); // v0.78
   const port = args[0];
   if (port.position >= port.content.length) return EOF;
   const ch = port.content[port.position];
@@ -3703,6 +3706,7 @@ const getOutputStringFn = (args) => {
 const displayToPortFn = (args) => {
   if (args.length !== 2) throw new SxprError('builtin', `display-to-port expects 2 arguments, got ${args.length}`);
   if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `display-to-port expects a port, got ${format(args[1])}`);
+  if (args[1].closed) throw new SxprError('builtin', 'display-to-port: port is closed'); // v0.78
   args[1].content += format(args[0]); // the shipped format — strings RAW (the v0.61 rule); numbers/lists render per the §3 branches
   return VOID; // the displayln VOID-return precedent (L2413) — display itself returns args[0]; the port variant returns VOID per the brief
 };
@@ -3716,6 +3720,7 @@ const writeStringFn = (args) => {
   if (args.length !== 2) throw new SxprError('builtin', `write-string expects 2 arguments, got ${args.length}`);
   checkString('write-string', args[0]); // the string checked BEFORE the port — pinned
   if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `write-string expects a port, got ${format(args[1])}`);
+  if (args[1].closed) throw new SxprError('builtin', 'write-string: port is closed'); // v0.78
   args[1].content += args[0]; // the raw string — no quoting (the write-vs-display rendering split, §v0.77.3)
   return VOID;
 };
@@ -3730,9 +3735,41 @@ const writeCharFn = (args) => {
   checkString('write-char', args[0]); // the string checked FIRST — the read-string gate-order precedent
   if (args[0].length !== 1) throw new SxprError('builtin', `write-char expects a single character, got ${format(args[0])}`); // the v0.76 read-char single-code-unit rule, mirrored
   if (!(args[1] instanceof OutputPort)) throw new SxprError('builtin', `write-char expects a port, got ${format(args[1])}`);
+  if (args[1].closed) throw new SxprError('builtin', 'write-char: port is closed'); // v0.78
   args[1].content += args[0];
   return VOID;
 };
+
+// v0.78 — close-input-port (Racket's close-input-port). The v0.76 read-line
+// inline-arity template (L3618, name-applied) + the instanceof InputPort gate
+// (the unboxFn L2131 shape — the gate noun names the class the name names:
+// 'an input port', so an OutputPort arg is rejected) + the watch-close
+// already-closed check (L3924 shape, name-applied) + closed = true + VOID (the
+// v0.47 singleton).
+const closeInputPortFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `close-input-port expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof InputPort)) throw new SxprError('builtin', `close-input-port expects an input port, got ${format(args[0])}`);
+  if (args[0].closed) throw new SxprError('builtin', 'close-input-port: port is already closed');
+  args[0].closed = true;
+  return VOID;
+};
+
+// v0.78 — close-output-port (Racket's close-output-port). The closeInputPortFn
+// shape, class-swapped: the instanceof OutputPort gate ('an output port' — an
+// InputPort arg is rejected) + the double-close check + closed = true + VOID.
+const closeOutputPortFn = (args) => {
+  if (args.length !== 1) throw new SxprError('builtin', `close-output-port expects 1 argument, got ${args.length}`);
+  if (!(args[0] instanceof OutputPort)) throw new SxprError('builtin', `close-output-port expects an output port, got ${format(args[0])}`);
+  if (args[0].closed) throw new SxprError('builtin', 'close-output-port: port is already closed');
+  args[0].closed = true;
+  return VOID;
+};
+
+// v0.78 — port? (Racket's port?). The v0.69 predicateQ factory (L515),
+// name-applied — the first predicate spanning two value classes (every prior
+// predicateQ call tests exactly one class); the format() branches stay
+// separate — port? unifies the question, not the rendering.
+const portQFn = predicateQ('port?', (v) => v instanceof InputPort || v instanceof OutputPort);
 
 // BUILTIN_TABLE entries: hash: hashFn, 'hash-set!': hashSetFn, 'hash-ref': hashRefFn,
 // 'hash-has?': hashHasFn, 'hash-size': hashSizeFn, 'hash->list': hashToListFn
@@ -4252,6 +4289,9 @@ export const BUILTIN_TABLE = {
   'display-to-port': displayToPortFn,
   'write-string': writeStringFn,
   'write-char': writeCharFn,
+  'close-input-port': closeInputPortFn,
+  'close-output-port': closeOutputPortFn,
+  'port?': portQFn,
 };
 
 export function installGlobals(opts = {}) {

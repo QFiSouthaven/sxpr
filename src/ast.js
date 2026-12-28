@@ -148,12 +148,12 @@ export class Parameter {
   }
 }
 
-export class InputPort { constructor(content) { this.content = content; this.position = 0; } }
+export class InputPort { constructor(content) { this.content = content; this.position = 0; this.closed = false; } }
 
 export class Eof {}
 export const EOF = new Eof();
 
-export class OutputPort { constructor() { this.content = ''; } }
+export class OutputPort { constructor() { this.content = ''; this.closed = false; } }
 
 export class Void {}
 export const VOID = new Void();

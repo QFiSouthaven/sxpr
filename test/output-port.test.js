@@ -20,4 +20,4 @@ test('format rows (§v0.77.4)', () => { assert.strictEqual(format(new OutputPort
 test('define p via source (§v0.77.4)', () => { const sink = []; runSource('(define p (open-output-string)) (display p)', { write: (s) => sink.push(s) }); assert.strictEqual(sink.join(''), '#<output-port 0>\n'); });
 test('v0.76 regression (§v0.77.4)', () => { assert.strictEqual(format(env.get('open-input-string')(['abc'])), '#<input-port 0 3>'); });
 test('v0.49 regression (§v0.77.4)', () => { const sink = []; const env49 = installGlobals({ write: (s) => sink.push(s) }); assert.strictEqual(format(env49.get('newline')([])), '#<void>'); assert.strictEqual(sink.join(''), '\n'); });
-test('table row (§v0.77.4)', () => { assert.strictEqual(Object.keys(BUILTIN_TABLE).length, 372); });
+test('table row (§v0.77.4)', () => { assert.strictEqual(Object.keys(BUILTIN_TABLE).length, 375); });

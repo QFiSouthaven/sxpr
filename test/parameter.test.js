@@ -99,5 +99,5 @@ test('v0.74 date regression (§v0.75.6)', () => {
 });
 
 test('table row (§v0.75.6)', () => {
-  assert.strictEqual(Object.keys(BUILTIN_TABLE).length, 372);
+  assert.strictEqual(Object.keys(BUILTIN_TABLE).length, 375);
 });
